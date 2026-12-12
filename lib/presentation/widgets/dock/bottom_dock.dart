@@ -127,13 +127,15 @@ class BottomDock extends StatelessWidget {
                                         style: TextStyle(
                                           fontSize: 14,
                                           fontWeight: FontWeight.w700,
-                                          color:
-                                              isToday ? t.onSurface : t.primary,
+                                          color: isToday
+                                              ? t.onSurface
+                                              : t.primary,
                                         ),
                                       ),
                                       Text(
                                         ZuoyetieDateUtils.formatDisplay(
-                                            activeDate),
+                                          activeDate,
+                                        ),
                                         style: TextStyle(
                                           fontSize: 11,
                                           color: t.onSurfaceVariant,
@@ -187,6 +189,12 @@ class BottomDock extends StatelessWidget {
                                       : Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: <Widget>[
+                                            Image.asset(
+                                              'assets/icons/icon64.png',
+                                              width: 25,
+                                              height: 25,
+                                            ),
+                                            const SizedBox(width: 7),
                                             Text(
                                               verText,
                                               style: TextStyle(
@@ -200,7 +208,8 @@ class BottomDock extends StatelessWidget {
                                               height: 14,
                                               margin:
                                                   const EdgeInsets.symmetric(
-                                                      horizontal: 8),
+                                                    horizontal: 8,
+                                                  ),
                                               color: t.outlineVariant,
                                             ),
                                             Container(
@@ -209,7 +218,9 @@ class BottomDock extends StatelessWidget {
                                               decoration: BoxDecoration(
                                                 shape: BoxShape.circle,
                                                 color: _syncDotColor(
-                                                    t, syncStatus),
+                                                  t,
+                                                  syncStatus,
+                                                ),
                                               ),
                                             ),
                                             const SizedBox(width: 6),
@@ -228,8 +239,9 @@ class BottomDock extends StatelessWidget {
                               Container(
                                 width: 1,
                                 height: 22,
-                                margin:
-                                    const EdgeInsets.symmetric(horizontal: 4),
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                ),
                                 color: t.outlineVariant.withValues(alpha: 0.7),
                               ),
                               InkWell(
@@ -249,8 +261,8 @@ class BottomDock extends StatelessWidget {
                                         color: aiLabError
                                             ? t.error
                                             : (aiLabActive
-                                                ? t.primary
-                                                : t.onSurfaceVariant),
+                                                  ? t.primary
+                                                  : t.onSurfaceVariant),
                                       ),
                                       const SizedBox(width: 5),
                                       Text(
@@ -261,7 +273,8 @@ class BottomDock extends StatelessWidget {
                                           color: t.onSurface,
                                         ),
                                       ),
-                                      if (aiLabActive || aiLabError) ...<Widget>[
+                                      if (aiLabActive ||
+                                          aiLabError) ...<Widget>[
                                         const SizedBox(width: 6),
                                         Container(
                                           width: 8,
@@ -365,7 +378,7 @@ class BottomDock extends StatelessWidget {
                 height: AppConstants.dockHeight,
                 child: Material(
                   color: ringOpen ? t.surfaceContainerHighest : t.primary,
-                  elevation: ringOpen ? 10 : 4,
+                  elevation: ringOpen ? 2 : 1,
                   shadowColor: Colors.black.withValues(
                     alpha: t.isDark ? 0.55 : 0.22,
                   ),
@@ -413,8 +426,8 @@ class BottomDock extends StatelessWidget {
   Color _syncDotColor(ZuoyetieTokens t, SyncIndicatorStatus status) {
     return switch (status) {
       SyncIndicatorStatus.ok => const Color(0xFF2E9E5B),
-      SyncIndicatorStatus.pending || SyncIndicatorStatus.syncing =>
-        const Color(0xFFE09F1F),
+      SyncIndicatorStatus.pending ||
+      SyncIndicatorStatus.syncing => const Color(0xFFE09F1F),
       SyncIndicatorStatus.error => t.error,
       SyncIndicatorStatus.off => t.outline,
     };
@@ -471,10 +484,7 @@ class ZoomSliderPopover extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                TextButton(
-                  onPressed: onReset,
-                  child: const Text('恢复 100%'),
-                ),
+                TextButton(onPressed: onReset, child: const Text('恢复 100%')),
               ],
             ),
             Slider(
@@ -488,12 +498,18 @@ class ZoomSliderPopover extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: <Widget>[
-                Text('80%',
-                    style: TextStyle(fontSize: 11, color: t.onSurfaceVariant)),
-                Text('拖动实时预览 · 松手自动保存',
-                    style: TextStyle(fontSize: 11, color: t.onSurfaceVariant)),
-                Text('180%',
-                    style: TextStyle(fontSize: 11, color: t.onSurfaceVariant)),
+                Text(
+                  '80%',
+                  style: TextStyle(fontSize: 11, color: t.onSurfaceVariant),
+                ),
+                Text(
+                  '拖动实时预览 · 松手自动保存',
+                  style: TextStyle(fontSize: 11, color: t.onSurfaceVariant),
+                ),
+                Text(
+                  '180%',
+                  style: TextStyle(fontSize: 11, color: t.onSurfaceVariant),
+                ),
               ],
             ),
           ],

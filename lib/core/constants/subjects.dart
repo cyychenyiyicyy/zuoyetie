@@ -14,11 +14,7 @@ enum BookKind {
 }
 
 class BookEntry {
-  const BookEntry({
-    required this.name,
-    required this.kind,
-    this.id,
-  });
+  const BookEntry({required this.name, required this.kind, this.id});
 
   final String? id;
   final String name;
@@ -33,9 +29,10 @@ class BookEntry {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'name': name,
-        'kind': kind.value,
-      };
+    if (id != null) 'id': id,
+    'name': name,
+    'kind': kind.value,
+  };
 
   static BookEntry? fromJson(dynamic raw) {
     if (raw is! Map) return null;
@@ -92,9 +89,7 @@ const List<SubjectConfig> kSubjects = <SubjectConfig>[
       BookEntry(id: 'tbxl_pj', name: '同步学与练·评价作业', kind: BookKind.page),
       BookEntry(id: 'daoxue', name: '导学案', kind: BookKind.lesson),
     ],
-    defaultWords: <String>[
-      '默写', '背诵', '翻译', '预习', '作文', '小练笔', '周练', '课本思考题',
-    ],
+    defaultWords: <String>['默写', '背诵', '翻译', '预习', '作文', '小练笔', '周练', '课本思考题'],
   ),
   SubjectConfig(
     id: 'math',

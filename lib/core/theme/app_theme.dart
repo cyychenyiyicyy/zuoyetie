@@ -45,16 +45,40 @@ class AppTheme {
     final baseText =
         (t.isDark ? Typography.whiteMountainView : Typography.blackMountainView)
             .apply(
-      fontFamilyFallback: ZuoyetieTokens.cjkFontFallback,
-      bodyColor: t.onSurface,
-      displayColor: t.onSurface,
-    );
+              fontFamilyFallback: ZuoyetieTokens.cjkFontFallback,
+              bodyColor: t.onSurface,
+              displayColor: t.onSurface,
+            );
 
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
       scaffoldBackgroundColor: t.surface,
       textTheme: baseText,
+      dividerTheme: DividerThemeData(
+        color: t.outlineVariant.withValues(alpha: .5),
+        thickness: 1,
+      ),
+      tooltipTheme: TooltipThemeData(
+        waitDuration: const Duration(milliseconds: 350),
+        decoration: BoxDecoration(
+          color: t.inverseSurface,
+          borderRadius: BorderRadius.circular(10),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: t.surfaceContainerLow,
+        selectedColor: t.primaryContainer,
+        side: BorderSide(color: t.outlineVariant.withValues(alpha: .65)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+      ),
       cardTheme: CardThemeData(
         color: t.surfaceContainerLow,
         elevation: 0,
@@ -66,8 +90,8 @@ class AppTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: t.surfaceContainerHigh,
         surfaceTintColor: Colors.transparent,
-        elevation: 20,
-        shadowColor: Colors.black.withValues(alpha: t.isDark ? 0.65 : 0.28),
+        elevation: 2,
+        shadowColor: Colors.black.withValues(alpha: t.isDark ? 0.34 : 0.10),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(28),
           side: BorderSide(
@@ -96,8 +120,10 @@ class AppTheme {
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: t.primary, width: 1.8),
         ),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 12,
+        ),
       ),
       extensions: <ThemeExtension<dynamic>>[t],
     );

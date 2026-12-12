@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../application/providers/ai_lab_controller.dart';
 import '../../../application/providers/desktop_shell_controller.dart';
-import '../../../core/constants/subjects.dart';
+import '../../../application/providers/homework_controller.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../domain/entities/ai_lab_models.dart';
 
@@ -51,7 +51,7 @@ class _AiLabDialogState extends ConsumerState<AiLabDialog> {
                   ),
                   const Spacer(),
                   Text(
-                    '关闭弹窗不影响后台持续监听',
+                    lab.isRunning ? '正在监听 · 关闭弹窗后仍会继续运行' : '麦克风未开启',
                     style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
                   ),
                   const SizedBox(width: 8),
@@ -84,10 +84,13 @@ class _AiLabDialogState extends ConsumerState<AiLabDialog> {
                           height: 44,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: (lab.phase == AiLabPhase.error
-                                    ? t.error
-                                    : (lab.isRunning ? t.primary : t.outline))
-                                .withValues(alpha: 0.18),
+                            color:
+                                (lab.phase == AiLabPhase.error
+                                        ? t.error
+                                        : (lab.isRunning
+                                              ? t.primary
+                                              : t.outline))
+                                    .withValues(alpha: 0.18),
                           ),
                           child: Icon(
                             lab.isRunning
@@ -121,23 +124,31 @@ class _AiLabDialogState extends ConsumerState<AiLabDialog> {
                               if (lab.lastError.isNotEmpty)
                                 Text(
                                   lab.lastError,
-                                  style:
-                                      TextStyle(fontSize: 12, color: t.error),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: t.error,
+                                  ),
                                 ),
                             ],
                           ),
                         ),
                         FilledButton.icon(
-                          onPressed: lab.isRunning ? labCtrl.stop : labCtrl.start,
+                          onPressed: lab.isRunning
+                              ? labCtrl.stop
+                              : labCtrl.start,
                           style: FilledButton.styleFrom(
-                            backgroundColor:
-                                lab.isRunning ? t.error : t.primary,
-                            foregroundColor:
-                                lab.isRunning ? Colors.white : t.onPrimary,
+                            backgroundColor: lab.isRunning
+                                ? t.error
+                                : t.primary,
+                            foregroundColor: lab.isRunning
+                                ? Colors.white
+                                : t.onPrimary,
                           ),
-                          icon: Icon(lab.isRunning
-                              ? Icons.stop_rounded
-                              : Icons.play_arrow_rounded),
+                          icon: Icon(
+                            lab.isRunning
+                                ? Icons.stop_rounded
+                                : Icons.play_arrow_rounded,
+                          ),
                           label: Text(lab.isRunning ? '停止识别' : '开启识别'),
                         ),
                       ],
@@ -162,7 +173,8 @@ class _AiLabDialogState extends ConsumerState<AiLabDialog> {
                         const SizedBox(width: 24),
                         Checkbox(
                           value: shell.autoStartEnabled,
-                          onChanged: (v) => shellCtrl.setOsAutoStart(v ?? false),
+                          onChanged: (v) =>
+                              shellCtrl.setOsAutoStart(v ?? false),
                         ),
                         const Text('开机后台静默自启（--background）'),
                       ],
@@ -192,16 +204,16 @@ class _AiLabDialogState extends ConsumerState<AiLabDialog> {
                                 '实时累计批次（${lab.livePartCount} 段 · ${lab.liveTranscript.length} 字'
                                 '${lab.nextFlushEtaSec != null ? ' · 预计 ${lab.nextFlushEtaSec}s 后识别' : ''}）',
                                 style: const TextStyle(
-                                    fontWeight: FontWeight.w700),
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                               const Spacer(),
                               TextButton(
                                 onPressed: lab.liveTranscript.isEmpty
                                     ? null
                                     : () => Clipboard.setData(
-                                          ClipboardData(
-                                              text: lab.liveTranscript),
-                                        ),
+                                        ClipboardData(text: lab.liveTranscript),
+                                      ),
                                 child: const Text('复制实时'),
                               ),
                               FilledButton.tonal(
@@ -247,12 +259,16 @@ class _AiLabDialogState extends ConsumerState<AiLabDialog> {
                     if (lab.batches.isNotEmpty) ...<Widget>[
                       Row(
                         children: <Widget>[
-                          const Text('历史批次记录',
-                              style: TextStyle(fontWeight: FontWeight.w700)),
+                          const Text(
+                            '历史批次记录',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
                           const SizedBox(width: 12),
                           DropdownButton<int>(
                             value: _selectedBatchIdx.clamp(
-                                0, lab.batches.length - 1),
+                              0,
+                              lab.batches.length - 1,
+                            ),
                             items: <DropdownMenuItem<int>>[
                               for (var i = 0; i < lab.batches.length; i++)
                                 DropdownMenuItem<int>(
@@ -292,8 +308,10 @@ class _AiLabDialogState extends ConsumerState<AiLabDialog> {
                         ),
                         if (selectedBatch.rawModelOutput.isNotEmpty)
                           ExpansionTile(
-                            title: const Text('查看模型 JSON 输出',
-                                style: TextStyle(fontSize: 13)),
+                            title: const Text(
+                              '查看模型 JSON 输出',
+                              style: TextStyle(fontSize: 13),
+                            ),
                             children: <Widget>[
                               Container(
                                 width: double.infinity,
@@ -302,7 +320,9 @@ class _AiLabDialogState extends ConsumerState<AiLabDialog> {
                                 child: SelectableText(
                                   selectedBatch.rawModelOutput,
                                   style: const TextStyle(
-                                      fontFamily: 'monospace', fontSize: 11),
+                                    fontFamily: 'monospace',
+                                    fontSize: 11,
+                                  ),
                                 ),
                               ),
                             ],
@@ -313,35 +333,51 @@ class _AiLabDialogState extends ConsumerState<AiLabDialog> {
 
                     // Auto-added items history
                     if (lab.history.isNotEmpty) ...<Widget>[
-                      const Text('自动添加记录',
-                          style: TextStyle(fontWeight: FontWeight.w700)),
+                      const Text(
+                        '自动添加记录',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
                       const SizedBox(height: 6),
                       for (final row in lab.history.take(10))
                         ListTile(
                           dense: true,
                           leading: Icon(
-                            subjectById(row.subjectId)?.icon ??
+                            ref
+                                    .watch(homeworkControllerProvider)
+                                    .db
+                                    .subject(row.subjectId)
+                                    ?.icon ??
                                 Icons.check_circle_outline,
                             size: 18,
-                            color: subjectById(row.subjectId)
+                            color: ref
+                                .watch(homeworkControllerProvider)
+                                .db
+                                .subject(row.subjectId)
                                 ?.accentForTheme(t.themeId),
                           ),
                           title: Text('${row.book} ${row.detail} ${row.due}'),
-                          subtitle: Text('原话依据：${row.evidence}',
-                              maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text(
+                            '原话依据：${row.evidence}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                     ],
 
                     // Collapsible Debug Events
                     ExpansionTile(
-                      title: Text('调试流水（${lab.events.length}）',
-                          style: const TextStyle(fontSize: 13)),
+                      title: Text(
+                        '调试流水（${lab.events.length}）',
+                        style: const TextStyle(fontSize: 13),
+                      ),
                       children: <Widget>[
                         for (final ev in lab.events)
                           ListTile(
                             dense: true,
-                            title: Text('[${ev.level}] ${ev.message}',
-                                style: const TextStyle(fontSize: 12)),
+                            title: Text(
+                              '[${ev.level}] ${ev.message}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
                           ),
                       ],
                     ),

@@ -66,15 +66,18 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
       _ringOpen = false;
       _zoomPopoverOpen = false;
     });
-    unawaited(showZuoyetieDialog<void>(
-      context: context,
-      builder: (_) => HomeworkEditorDialog(
-        subjectId: subjectId,
-        onBackToRing: () {
-          if (mounted) _toggleRing();
-        },
+    unawaited(
+      showZuoyetieDialog<void>(
+        barrierDismissible: false,
+        context: context,
+        builder: (_) => HomeworkEditorDialog(
+          subjectId: subjectId,
+          onBackToRing: () {
+            if (mounted) _toggleRing();
+          },
+        ),
       ),
-    ));
+    );
   }
 
   void _openSettings({int initialTab = 0}) {
@@ -82,64 +85,74 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
       _ringOpen = false;
       _zoomPopoverOpen = false;
     });
-    unawaited(showZuoyetieDialog<void>(
-      context: context,
-      builder: (_) => SettingsDialog(initialTab: initialTab),
-    ));
+    unawaited(
+      showZuoyetieDialog<void>(
+        context: context,
+        builder: (_) => SettingsDialog(initialTab: initialTab),
+      ),
+    );
   }
 
   void _openCalendar() {
     final hw = ref.read(homeworkControllerProvider);
     setState(() => _zoomPopoverOpen = false);
-    unawaited(showZuoyetieDialog<void>(
-      context: context,
-      builder: (_) => CalendarDialog(
-        db: hw.db,
-        activeDate: hw.activeDate,
-        onSelectDate: (dk) =>
-            ref.read(homeworkControllerProvider.notifier).setDate(dk),
+    unawaited(
+      showZuoyetieDialog<void>(
+        context: context,
+        builder: (_) => CalendarDialog(
+          db: hw.db,
+          activeDate: hw.activeDate,
+          onSelectDate: (dk) =>
+              ref.read(homeworkControllerProvider.notifier).setDate(dk),
+        ),
       ),
-    ));
+    );
   }
 
   void _openOverview() {
     final hw = ref.read(homeworkControllerProvider);
     setState(() => _zoomPopoverOpen = false);
-    unawaited(showZuoyetieDialog<void>(
-      context: context,
-      builder: (_) => WeeklyOverviewDialog(
-        db: hw.db,
-        activeDate: hw.activeDate,
-        onJumpDate: (dk) =>
-            ref.read(homeworkControllerProvider.notifier).setDate(dk),
+    unawaited(
+      showZuoyetieDialog<void>(
+        context: context,
+        builder: (_) => WeeklyOverviewDialog(
+          db: hw.db,
+          activeDate: hw.activeDate,
+          onJumpDate: (dk) =>
+              ref.read(homeworkControllerProvider.notifier).setDate(dk),
+        ),
       ),
-    ));
+    );
   }
 
   void _openAiAdd() {
     setState(() => _zoomPopoverOpen = false);
-    unawaited(showZuoyetieDialog<void>(
-      context: context,
-      builder: (_) => const AiAddDialog(),
-    ));
+    unawaited(
+      showZuoyetieDialog<void>(
+        context: context,
+        builder: (_) => const AiAddDialog(),
+      ),
+    );
   }
 
   void _openAiLab() {
     setState(() => _zoomPopoverOpen = false);
-    unawaited(showZuoyetieDialog<void>(
-      context: context,
-      builder: (_) => const AiLabDialog(),
-    ));
+    unawaited(
+      showZuoyetieDialog<void>(
+        context: context,
+        builder: (_) => const AiLabDialog(),
+      ),
+    );
   }
 
   Future<void> _copyYesterday() async {
-    final count =
-        await ref.read(homeworkControllerProvider.notifier).copyFromYesterday();
+    final count = await ref
+        .read(homeworkControllerProvider.notifier)
+        .copyFromYesterday();
     if (!mounted) return;
     if (count == 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('昨天没有可沿用的新作业')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('昨天没有可沿用的新作业')));
     }
   }
 
@@ -273,6 +286,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
             Positioned.fill(
               child: DualRingSubjectMenu(
                 visible: _ringOpen,
+                subjects: hwState.db.subjects,
                 fabCenter: _fabCenter,
                 activeCounts: activeCounts,
                 onSelectSubject: _openSubjectEditor,
@@ -333,7 +347,17 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                 onOpenSyncSettings: () => _openSettings(initialTab: 2),
                 onOpenAiLab: _openAiLab,
                 onCopyYesterday: _copyYesterday,
-                onClearDay: hwCtrl.clearCurrentDay,
+                onClearDay: () async {
+                  if (hwState.activeTotalCount > 0 &&
+                      await confirmAction(
+                        context,
+                        '清空当日作业？',
+                        '将移除 ${hwState.activeDate} 的 ${hwState.activeTotalCount} 条作业。',
+                        '清空',
+                      )) {
+                    await hwCtrl.clearCurrentDay();
+                  }
+                },
                 onToggleZoomPopover: () =>
                     setState(() => _zoomPopoverOpen = !_zoomPopoverOpen),
                 onZoomPreviewChanged: (v) => setState(() => _draggingScale = v),

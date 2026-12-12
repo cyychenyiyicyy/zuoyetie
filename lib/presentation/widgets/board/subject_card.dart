@@ -1,5 +1,8 @@
 import 'dart:math' as math;
 
+import '../../../domain/entities/card_style.dart';
+import 'designed_card.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/bubble_themes.dart';
@@ -23,6 +26,7 @@ class SubjectCard extends StatelessWidget {
     required this.fontPx,
     required this.onTap,
     this.bgConfig,
+    this.style,
     this.isHot = false,
   });
 
@@ -31,6 +35,7 @@ class SubjectCard extends StatelessWidget {
   final double fontPx;
   final VoidCallback onTap;
   final CardBgConfig? bgConfig;
+  final CardStyle? style;
   final bool isHot;
 
   static const BorderRadius _bubbleRadius = BorderRadius.only(
@@ -48,6 +53,17 @@ class SubjectCard extends StatelessWidget {
         ? kBubbleThemeMap[bgConfig!.theme]
         : null;
 
+    if (style != null) {
+      return DesignedCard(
+        style: style!,
+        subject: subject,
+        items: items,
+        font: fontPx,
+        theme: bubbleTheme,
+        onTap: onTap,
+        hot: isHot,
+      );
+    }
     final cardBg = bubbleTheme != null
         ? bubbleTheme.bgForTheme(t.themeId)
         : t.surfaceContainerLow;
@@ -88,8 +104,9 @@ class SubjectCard extends StatelessWidget {
           ),
           boxShadow: <BoxShadow>[
             BoxShadow(
-              color: (isHot ? accent : Colors.black)
-                  .withValues(alpha: isHot ? 0.24 : (t.isDark ? 0.34 : 0.07)),
+              color: (isHot ? accent : Colors.black).withValues(
+                alpha: isHot ? 0.24 : (t.isDark ? 0.34 : 0.07),
+              ),
               blurRadius: isHot ? 18 : 14,
               offset: const Offset(0, 4),
             ),
@@ -296,7 +313,8 @@ class _HomeworkItemRow extends StatelessWidget {
 
     final detailCombined = <String>[
       if (item.detail.isNotEmpty) item.detail,
-      if (item.lessonTitle.isNotEmpty && !item.detail.contains(item.lessonTitle))
+      if (item.lessonTitle.isNotEmpty &&
+          !item.detail.contains(item.lessonTitle))
         item.lessonTitle,
     ].join(' ');
 
@@ -304,9 +322,7 @@ class _HomeworkItemRow extends StatelessWidget {
       decoration: hasUrgency
           ? BoxDecoration(
               borderRadius: BorderRadius.circular(10),
-              border: Border(
-                left: BorderSide(color: dueColor, width: 3.2),
-              ),
+              border: Border(left: BorderSide(color: dueColor, width: 3.2)),
               gradient: LinearGradient(
                 colors: <Color>[
                   dueColor.withValues(alpha: t.isDark ? 0.14 : 0.10),
@@ -375,8 +391,9 @@ class _HomeworkItemRow extends StatelessWidget {
                           vertical: fontPx * 0.08,
                         ),
                         decoration: BoxDecoration(
-                          color:
-                              dueColor.withValues(alpha: t.isDark ? 0.22 : 0.14),
+                          color: dueColor.withValues(
+                            alpha: t.isDark ? 0.22 : 0.14,
+                          ),
                           borderRadius: BorderRadius.circular(999),
                           border: Border.all(
                             color: dueColor.withValues(alpha: 0.42),
@@ -398,10 +415,7 @@ class _HomeworkItemRow extends StatelessWidget {
           ),
           if (item.note.isNotEmpty)
             Padding(
-              padding: EdgeInsets.only(
-                left: fontPx * 1.12,
-                top: fontPx * 0.18,
-              ),
+              padding: EdgeInsets.only(left: fontPx * 1.12, top: fontPx * 0.18),
               child: Text(
                 item.note,
                 strutStyle: ZuoyetieTokens.cjkStrut,
@@ -413,10 +427,7 @@ class _HomeworkItemRow extends StatelessWidget {
             ),
           if (item.isFromAiLab)
             Padding(
-              padding: EdgeInsets.only(
-                left: fontPx * 1.12,
-                top: fontPx * 0.2,
-              ),
+              padding: EdgeInsets.only(left: fontPx * 1.12, top: fontPx * 0.2),
               child: Container(
                 padding: EdgeInsets.symmetric(
                   horizontal: fontPx * 0.42,

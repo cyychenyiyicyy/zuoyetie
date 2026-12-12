@@ -4,10 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../application/providers/homework_controller.dart';
-import '../../../core/constants/subjects.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../data/audio/audio_capture_service.dart';
 import '../../../domain/entities/ai_lab_models.dart';
+import '../../common/modal_dialog_helper.dart';
 
 /// AI Add dialog: press-to-record -> ASR -> LLM parse -> editable rows -> batch add.
 class AiAddDialog extends ConsumerStatefulWidget {
@@ -41,6 +41,7 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
 
     if (!_recording) {
       final ok = await _capture.startSingleShot();
+      if (!mounted) return;
       if (!ok) {
         setState(() => _status = '无法打开麦克风，请检查系统录音权限');
         return;
@@ -59,6 +60,7 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
     });
     try {
       final wav = await _capture.stopSingleShotWav();
+      if (!mounted) return;
       if (wav == null || wav.length <= 44) {
         setState(() {
           _busy = false;
@@ -69,9 +71,11 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
       final text = await ref
           .read(aiServiceRepositoryProvider)
           .transcribeWav(aiCfg, wav);
+      if (!mounted) return;
       _transcriptCtrl.text = text;
       await _parseTranscript();
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _busy = false;
         _status = '语音转写失败：$e';
@@ -105,6 +109,7 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
       final res = await ref
           .read(aiServiceRepositoryProvider)
           .parseManualHomework(aiCfg, text);
+      if (!mounted) return;
       setState(() {
         _busy = false;
         _items = res.items;
@@ -113,6 +118,7 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
             : '已拆解出 ${res.items.length} 条作业，核对后点击确认添加';
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _busy = false;
         _status = 'AI 整理失败：$e';
@@ -122,7 +128,9 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
 
   Future<void> _confirmAddAll() async {
     final ctrl = ref.read(homeworkControllerProvider.notifier);
-    for (final item in _items) {
+    if (_busy) return;
+    setState(() => _busy = true);
+    for (final item in _items.toList()) {
       await ctrl.addHomework(
         subjectId: item.subjectId,
         book: item.book,
@@ -132,9 +140,9 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
       );
     }
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已添加 ${_items.length} 条 AI 识别作业')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('已添加 ${_items.length} 条 AI 识别作业')));
       Navigator.of(context).pop();
     }
   }
@@ -142,6 +150,7 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
+    final subjects = ref.watch(homeworkControllerProvider).db.subjects;
     return Dialog(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760, maxHeight: 700),
@@ -180,17 +189,18 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
                       onPressed: _busy ? null : _toggleRecord,
                       style: FilledButton.styleFrom(
                         backgroundColor: _recording ? t.error : t.primary,
-                        foregroundColor:
-                            _recording ? Colors.white : t.onPrimary,
+                        foregroundColor: _recording
+                            ? Colors.white
+                            : t.onPrimary,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 20,
                           vertical: 14,
                         ),
                       ),
-                      icon: Icon(_recording
-                          ? Icons.stop_rounded
-                          : Icons.mic_rounded),
-                      label: Text(_recording ? '停止录音' : '按住 / 点击口述'),
+                      icon: Icon(
+                        _recording ? Icons.stop_rounded : Icons.mic_rounded,
+                      ),
+                      label: Text(_recording ? '停止录音' : '开始口述'),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -245,17 +255,18 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
                               children: <Widget>[
                                 DropdownButton<String>(
                                   value: item.subjectId,
-                                  items: kSubjects
-                                      .map((s) => DropdownMenuItem<String>(
-                                            value: s.id,
-                                            child: Text(s.name),
-                                          ))
+                                  items: subjects
+                                      .map(
+                                        (s) => DropdownMenuItem<String>(
+                                          value: s.id,
+                                          child: Text(s.name),
+                                        ),
+                                      )
                                       .toList(),
                                   onChanged: (v) {
                                     if (v == null) return;
                                     setState(() {
-                                      _items[idx] =
-                                          item.copyWith(subjectId: v);
+                                      _items[idx] = item.copyWith(subjectId: v);
                                     });
                                   },
                                 ),
@@ -267,14 +278,45 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
                                     '${item.due.isNotEmpty ? ' [${item.due}]' : ''}'
                                     '${item.note.isNotEmpty ? '（${item.note}）' : ''}',
                                     style: const TextStyle(
-                                        fontWeight: FontWeight.w600),
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                                 IconButton(
-                                  onPressed: () =>
-                                      setState(() => _items.removeAt(idx)),
-                                  icon: Icon(Icons.delete_outline_rounded,
-                                      color: t.error, size: 20),
+                                  tooltip: '核对作业',
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 20,
+                                  ),
+                                  onPressed: _busy
+                                      ? null
+                                      : () async {
+                                          final updated =
+                                              await showZuoyetieDialog<
+                                                AiParsedItem
+                                              >(
+                                                context: context,
+                                                builder: (_) =>
+                                                    _CheckItem(item),
+                                              );
+                                          if (updated != null && mounted) {
+                                            setState(
+                                              () => _items[idx] = updated,
+                                            );
+                                          }
+                                        },
+                                ),
+                                IconButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => setState(
+                                          () => _items.removeAt(idx),
+                                        ),
+                                  icon: Icon(
+                                    Icons.delete_outline_rounded,
+                                    color: t.error,
+                                    size: 20,
+                                  ),
                                 ),
                               ],
                             ),
@@ -288,12 +330,11 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
                 children: <Widget>[
                   OutlinedButton(
                     onPressed: _busy ? null : _parseTranscript,
-                    child: const Text('重新整理'),
+                    child: Text(_items.isEmpty ? '整理作业' : '重新整理'),
                   ),
                   const SizedBox(width: 10),
                   FilledButton.icon(
-                    onPressed:
-                        _items.isEmpty || _busy ? null : _confirmAddAll,
+                    onPressed: _items.isEmpty || _busy ? null : _confirmAddAll,
                     icon: const Icon(Icons.check_rounded),
                     label: Text('确认添加 (${_items.length})'),
                   ),
@@ -305,4 +346,64 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
       ),
     );
   }
+}
+
+class _CheckItem extends StatefulWidget {
+  const _CheckItem(this.item);
+  final AiParsedItem item;
+  @override
+  State<_CheckItem> createState() => _CheckItemState();
+}
+
+class _CheckItemState extends State<_CheckItem> {
+  late AiParsedItem value = widget.item;
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('核对作业'),
+    scrollable: true,
+    content: SizedBox(
+      width: 420,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextFormField(
+            initialValue: value.book,
+            decoration: const InputDecoration(labelText: '作业本或任务'),
+            onChanged: (s) =>
+                setState(() => value = value.copyWith(book: s.trim())),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            initialValue: value.detail,
+            decoration: const InputDecoration(labelText: '作业内容'),
+            onChanged: (s) => value = value.copyWith(detail: s.trim()),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            initialValue: value.due,
+            decoration: const InputDecoration(labelText: '截止时间'),
+            onChanged: (s) => value = value.copyWith(due: s.trim()),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            initialValue: value.note,
+            decoration: const InputDecoration(labelText: '备注要求'),
+            onChanged: (s) => value = value.copyWith(note: s.trim()),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('取消'),
+      ),
+      FilledButton(
+        onPressed: value.book.isEmpty
+            ? null
+            : () => Navigator.pop(context, value),
+        child: const Text('应用'),
+      ),
+    ],
+  );
 }

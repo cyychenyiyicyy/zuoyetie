@@ -13,24 +13,17 @@ import '../../data/repositories/textbook_asset_repository.dart';
 import '../../data/repositories/tiecloud_ai_repository.dart';
 import '../../domain/entities/homework_db.dart';
 import '../../domain/entities/homework_item.dart';
+import '../../domain/entities/subject_profile.dart';
+import '../../domain/entities/card_style.dart';
 import '../../domain/repositories/ai_service_repository.dart';
 import '../../domain/repositories/cloud_sync_repository.dart';
 import '../../domain/repositories/homework_repository.dart';
 import '../../domain/repositories/update_repository.dart';
 
-enum SyncIndicatorStatus {
-  off,
-  pending,
-  syncing,
-  ok,
-  error,
-}
+enum SyncIndicatorStatus { off, pending, syncing, ok, error }
 
 class UndoSnapshot {
-  const UndoSnapshot({
-    required this.label,
-    required this.previousDb,
-  });
+  const UndoSnapshot({required this.label, required this.previousDb});
 
   final String label;
   final HomeworkDb previousDb;
@@ -79,8 +72,9 @@ class HomeworkState {
       db: db ?? this.db,
       activeDate: activeDate ?? this.activeDate,
       loaded: loaded ?? this.loaded,
-      hotSubjectId:
-          clearHotSubject ? null : (hotSubjectId ?? this.hotSubjectId),
+      hotSubjectId: clearHotSubject
+          ? null
+          : (hotSubjectId ?? this.hotSubjectId),
       syncStatus: syncStatus ?? this.syncStatus,
       syncStatusText: syncStatusText ?? this.syncStatusText,
       dockNotice: dockNotice ?? this.dockNotice,
@@ -109,7 +103,9 @@ final cloudSyncRepositoryProvider = Provider<CloudSyncRepository>((ref) {
 });
 
 final aiServiceRepositoryProvider = Provider<AiServiceRepository>((ref) {
-  return TieCloudAiRepository();
+  return TieCloudAiRepository(
+    subjects: () => ref.read(homeworkControllerProvider).db.subjects,
+  );
 });
 
 final updateRepositoryProvider = Provider<UpdateRepository>((ref) {
@@ -246,10 +242,9 @@ class HomeworkController extends Notifier<HomeworkState> {
 
   /// Called ONLY on slider release (`onChangeEnd`) or keyboard step, keeping drag 60fps.
   Future<void> setZoomScale(double scale) async {
-    final clamped =
-        scale.clamp(AppConstants.minScale, AppConstants.maxScale);
-    final snapped = (clamped / AppConstants.scaleStep).round() *
-        AppConstants.scaleStep;
+    final clamped = scale.clamp(AppConstants.minScale, AppConstants.maxScale);
+    final snapped =
+        (clamped / AppConstants.scaleStep).round() * AppConstants.scaleStep;
     await _commit(
       state.db.copyWith(prefs: state.db.prefs.copyWith(scale: snapped)),
       triggerSync: false,
@@ -275,7 +270,11 @@ class HomeworkController extends Notifier<HomeworkState> {
     String? dateKey,
   }) async {
     final cleanBook = book.trim();
-    if (cleanBook.isEmpty || !kSubjectMap.containsKey(subjectId)) return;
+    if (cleanBook.isEmpty ||
+        state.db.subject(subjectId) == null ||
+        state.db.archived.contains(subjectId)) {
+      return;
+    }
     final dk = dateKey ?? state.activeDate;
 
     final item = HomeworkItem(
@@ -290,7 +289,10 @@ class HomeworkController extends Notifier<HomeworkState> {
     );
 
     final nextDays = _cloneDays(state.db.days);
-    final dayMap = nextDays.putIfAbsent(dk, () => <String, List<HomeworkItem>>{});
+    final dayMap = nextDays.putIfAbsent(
+      dk,
+      () => <String, List<HomeworkItem>>{},
+    );
     final list = dayMap.putIfAbsent(subjectId, () => <HomeworkItem>[]);
     list.add(item);
 
@@ -365,7 +367,7 @@ class HomeworkController extends Notifier<HomeworkState> {
     nextDays[dk]?.remove(subjectId);
     if (nextDays[dk]?.isEmpty ?? false) nextDays.remove(dk);
 
-    final subName = subjectById(subjectId)?.name ?? subjectId;
+    final subName = prev.subject(subjectId)?.name ?? subjectId;
     await _commit(
       prev.copyWith(days: nextDays),
       undo: UndoSnapshot(
@@ -395,7 +397,10 @@ class HomeworkController extends Notifier<HomeworkState> {
 
     final prevDb = state.db;
     final nextDays = _cloneDays(prevDb.days);
-    final targetDay = nextDays.putIfAbsent(dk, () => <String, List<HomeworkItem>>{});
+    final targetDay = nextDays.putIfAbsent(
+      dk,
+      () => <String, List<HomeworkItem>>{},
+    );
     var added = 0;
 
     for (final e in yesterdayMap.entries) {
@@ -405,11 +410,13 @@ class HomeworkController extends Notifier<HomeworkState> {
           (x) => x.book == item.book && x.detail == item.detail,
         );
         if (!exists) {
-          list.add(item.copyWith(
-            id: IdGenerator.next(),
-            ts: DateTime.now().millisecondsSinceEpoch,
-            clearSource: true,
-          ));
+          list.add(
+            item.copyWith(
+              id: IdGenerator.next(),
+              ts: DateTime.now().millisecondsSinceEpoch,
+              clearSource: true,
+            ),
+          );
           added++;
         }
       }
@@ -431,11 +438,55 @@ class HomeworkController extends Notifier<HomeworkState> {
 
   // --- Books, Quick Words & Card Bubble Backgrounds ---
 
-  Future<void> setSubjectBooks(String subjectId, List<BookEntry> entries) async {
-    if (entries.isEmpty) return;
+  Future<void> setSubjectBooks(
+    String subjectId,
+    List<BookEntry> entries,
+  ) async {
+    if (state.db.subject(subjectId) == null) return;
     final nextBooks = Map<String, List<BookEntry>>.from(state.db.books);
     nextBooks[subjectId] = List<BookEntry>.from(entries);
     await _commit(state.db.copyWith(books: nextBooks));
+  }
+
+  Future<void> saveProfile(SubjectProfile p) async {
+    final db = state.db;
+    if (db.allSubjects.any((s) => s.id != p.id && s.name == p.name)) {
+      throw ArgumentError('已存在同名科目');
+    }
+    await _commit(
+      db.copyWith(profiles: {...db.profiles, p.id: p}, aiOrder: const {}),
+    );
+  }
+
+  Future<void> archiveSubject(String id, bool remove) async {
+    final db = state.db;
+    final next = {...db.archived};
+    if (remove) {
+      next.add(id);
+    } else {
+      next.remove(id);
+    }
+    if (db.allSubjects.every((s) => next.contains(s.id))) return;
+    await _commit(db.copyWith(archived: next));
+  }
+
+  Future<void> saveStyle(String id, CardStyle? style, String? theme) async {
+    final db = state.db;
+    final styles = {...db.styles}..remove(id);
+    final bg = {...db.cardBg}..remove(id);
+    if (style != null) styles[id] = style;
+    if (theme != null) bg[id] = CardBgConfig(on: 1, theme: theme);
+    await _commit(db.copyWith(styles: styles, cardBg: bg));
+  }
+
+  Future<void> resetMaterials(String id) async {
+    final db = state.db;
+    await _commit(
+      db.copyWith(
+        books: {...db.books}..remove(id),
+        words: {...db.words}..remove(id),
+      ),
+    );
   }
 
   Future<void> resetDefaultBooks() async {
@@ -463,10 +514,7 @@ class HomeworkController extends Notifier<HomeworkState> {
   Future<void> updateSyncConfig(SyncConfig config) async {
     final nextDb = state.db.copyWith(sync: config);
     final status = _computeInitialSyncStatus(nextDb);
-    state = state.copyWith(
-      syncStatus: status.$1,
-      syncStatusText: status.$2,
-    );
+    state = state.copyWith(syncStatus: status.$1, syncStatusText: status.$2);
     await _commit(nextDb, triggerSync: false);
   }
 
@@ -502,7 +550,9 @@ class HomeworkController extends Notifier<HomeworkState> {
     });
   }
 
-  Future<CloudSyncResult> syncUploadNow({bool writeDailySnapshot = false}) async {
+  Future<CloudSyncResult> syncUploadNow({
+    bool writeDailySnapshot = false,
+  }) async {
     state = state.copyWith(
       syncStatus: SyncIndicatorStatus.syncing,
       syncStatusText: '同步中',
@@ -512,7 +562,10 @@ class HomeworkController extends Notifier<HomeworkState> {
       writeDailySnapshot: writeDailySnapshot,
     );
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final nextSync = state.db.sync.copyWith(lastAt: nowMs, lastMsg: res.message);
+    final nextSync = state.db.sync.copyWith(
+      lastAt: nowMs,
+      lastMsg: res.message,
+    );
     if (res.ok) {
       _lastSyncedHash = _syncRepo.computeSyncHash(state.db);
     }

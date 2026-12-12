@@ -55,22 +55,25 @@ class HomeworkBoard extends StatelessWidget {
         final rawFontPx = 16.0 * screenScale * previewScale;
 
         final aiOrder = db.aiOrder[activeDate];
-        final showAiOrder = aiOrder != null &&
+        final showAiOrder =
+            aiOrder != null &&
             dayMap.length <= 5 &&
             db.totalCountForDate(activeDate) >= 2 &&
             db.aiHidden?.date != activeDate;
 
         final layout = BoardLptBalancer.balance(
           dayMap: dayMap,
-          subjectOrder: kSubjects.map((s) => s.id).toList(),
+          subjectOrder: db.allSubjects.map((s) => s.id).toList(),
           viewportWidth: width,
           availableHeight: height - AppConstants.dockHeight - 40,
           baseFontPx: rawFontPx,
           includeAiOrderCard: showAiOrder,
         );
 
-        final effectiveFontPx =
-            (rawFontPx * layout.autoFitScale).clamp(12.0, 44.0);
+        final effectiveFontPx = (rawFontPx * layout.autoFitScale).clamp(
+          12.0,
+          44.0,
+        );
         final compactAiOrder = layout.autoFitScale < 0.82;
         final canRenderAiOrder = showAiOrder && layout.autoFitScale >= 0.72;
 
@@ -94,9 +97,10 @@ class HomeworkBoard extends StatelessWidget {
                     children: <Widget>[
                       for (final metric in layout.columns[c]) ...<Widget>[
                         SubjectCard(
-                          subject: subjectById(metric.subjectId)!,
+                          subject: db.subject(metric.subjectId)!,
                           items: metric.items,
                           fontPx: effectiveFontPx,
+                          style: db.styles[metric.subjectId],
                           bgConfig: db.cardBg[metric.subjectId],
                           isHot: hotSubjectId == metric.subjectId,
                           onTap: () => onOpenSubject(metric.subjectId),
@@ -159,17 +163,18 @@ class _AiOrderSuggestionCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: t.tertiaryContainer.withValues(alpha: t.isDark ? 0.55 : 0.72),
           borderRadius: BorderRadius.circular(22),
-          border: Border.all(
-            color: t.primary.withValues(alpha: 0.25),
-          ),
+          border: Border.all(color: t.primary.withValues(alpha: 0.25)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Row(
               children: <Widget>[
-                Icon(Icons.auto_awesome_rounded,
-                    size: fontPx * 1.1, color: t.onTertiaryContainer),
+                Icon(
+                  Icons.auto_awesome_rounded,
+                  size: fontPx * 1.1,
+                  color: t.onTertiaryContainer,
+                ),
                 SizedBox(width: fontPx * 0.4),
                 Expanded(
                   child: Text(
@@ -279,9 +284,13 @@ class _EmptyBoardHero extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              // Date & brand pill
+              Image.asset('assets/icons/icon256.png', width: 76, height: 76),
+              const SizedBox(height: 18),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 7,
+                ),
                 decoration: BoxDecoration(
                   color: t.primaryContainer.withValues(alpha: 0.85),
                   borderRadius: BorderRadius.circular(999),
@@ -297,7 +306,9 @@ class _EmptyBoardHero extends StatelessWidget {
               ),
               const SizedBox(height: 18),
               Text(
-                '今天还没有布置作业',
+                activeDate == ZuoyetieDateUtils.todayKey()
+                    ? '今天还没有布置作业'
+                    : '这一天还没有布置作业',
                 style: TextStyle(
                   fontSize: 34,
                   fontWeight: FontWeight.w800,
@@ -309,11 +320,8 @@ class _EmptyBoardHero extends StatelessWidget {
               Text(
                 weekTotal > 0
                     ? '本周已累计布置 $weekTotal 项作业，点击下方科目直接录入'
-                    : '点击下方任意科目卡片，或使用右下角「添加作业」双环菜单快速录入',
-                style: TextStyle(
-                  fontSize: 16,
-                  color: t.onSurfaceVariant,
-                ),
+                    : '选择科目开始录入，或按 N 打开选科轮盘',
+                style: TextStyle(fontSize: 16, color: t.onSurfaceVariant),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 22),
@@ -369,7 +377,7 @@ class _EmptyBoardHero extends StatelessWidget {
                 runSpacing: 12,
                 alignment: WrapAlignment.center,
                 children: <Widget>[
-                  for (final s in kSubjects)
+                  for (final s in db.subjects)
                     _QuickSubjectTile(
                       subject: s,
                       bookCount: db.booksOf(s.id).length,
@@ -411,9 +419,7 @@ class _QuickSubjectTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: accent.withValues(alpha: 0.28),
-            ),
+            border: Border.all(color: accent.withValues(alpha: 0.28)),
           ),
           child: Row(
             children: <Widget>[
@@ -445,10 +451,7 @@ class _QuickSubjectTile extends StatelessWidget {
                     ),
                     Text(
                       '$bookCount 本作业本',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: t.onSurfaceVariant,
-                      ),
+                      style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
                     ),
                   ],
                 ),

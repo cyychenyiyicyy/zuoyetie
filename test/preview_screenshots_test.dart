@@ -193,15 +193,17 @@ Future<void> _captureToFile(
   GlobalKey boundaryKey,
   String filename,
 ) async {
-  final outDir = Directory('screenshots');
+  final outDir = Directory(
+    Platform.environment['SCREENSHOT_DIR'] ?? 'screenshots',
+  );
   if (!outDir.existsSync()) outDir.createSync(recursive: true);
 
   await tester.runAsync(() async {
-    final boundary = boundaryKey.currentContext!.findRenderObject()
-        as RenderRepaintBoundary;
+    final boundary =
+        boundaryKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
     final image = await boundary.toImage(pixelRatio: 1.0);
     final byteData = await image.toByteData(format: ImageByteFormat.png);
-    await File('screenshots/$filename')
+    await File('${outDir.path}/$filename')
         .writeAsBytes(byteData!.buffer.asUint8List(), flush: true);
     image.dispose();
   });
@@ -231,8 +233,9 @@ void main() {
           ProviderScope(
             key: ValueKey<String>(sceneId),
             overrides: [
-              homeworkRepositoryProvider
-                  .overrideWithValue(_InMemoryHomeworkRepo(db)),
+              homeworkRepositoryProvider.overrideWithValue(
+                _InMemoryHomeworkRepo(db),
+              ),
             ],
             child: RepaintBoundary(
               key: key,
@@ -248,10 +251,12 @@ void main() {
           ),
         );
         await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 140)));
+          () => Future<void>.delayed(const Duration(milliseconds: 140)),
+        );
         await tester.pump(const Duration(milliseconds: 250));
         await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 140)));
+          () => Future<void>.delayed(const Duration(milliseconds: 140)),
+        );
         await tester.pump(const Duration(milliseconds: 250));
         return key;
       }
@@ -308,11 +313,67 @@ void main() {
       await tester.tap(find.text('数学').first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('校本作业').first);
+      await tester.tap(
+        find
+            .descendant(of: find.byType(Dialog), matching: find.text('校本作业'))
+            .first,
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       await _captureToFile(tester, k5, '05-wizard-step2.png');
 
+      Future<void> click(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      await click(find.text('选择题号').first);
+      await _captureToFile(tester, k5, '08-questions.png');
+
+      final settingsKey = await mountApp(
+        sceneId: 'settings',
+        size: const Size(1440, 900),
+        db: lightDb,
+        home: const MainBoardScreen(),
+      );
+      await click(find.text('设置').first);
+      await _captureToFile(tester, settingsKey, '09-settings.png');
+      await click(find.text('科目与作业本').first);
+      await _captureToFile(tester, settingsKey, '10-subjects.png');
+      await click(find.text('新增科目').first);
+      await _captureToFile(tester, settingsKey, '11-new-subject.png');
+      await click(find.text('取消').last);
+      await click(find.text('作业本设置').at(1));
+      await _captureToFile(tester, settingsKey, '12-books.png');
+      await click(find.text('完成').last);
+      await click(find.text('卡片样式').first);
+      await click(find.text('设计卡片').at(1));
+      await _captureToFile(tester, settingsKey, '13-card-studio.png');
+      await click(find.text('备注').last);
+      await _captureToFile(tester, settingsKey, '14-card-layer.png');
+      await click(find.text('保存样式').last);
+      await click(find.byIcon(Icons.close_rounded).last);
+      await _captureToFile(tester, settingsKey, '15-styled-board.png');
+
+      await click(find.byTooltip('日历').first);
+      await _captureToFile(tester, settingsKey, '16-calendar.png');
+      await click(find.text('关闭').last);
+      await click(find.text('AI 添加').first);
+      await _captureToFile(tester, settingsKey, '17-ai-entry.png');
+      await click(find.byIcon(Icons.close_rounded).last);
+      await click(find.text('AI 实验室').first);
+      await _captureToFile(tester, settingsKey, '18-ai-lab.png');
+      await click(find.byIcon(Icons.close_rounded).last);
+      await click(find.text('设置').first);
+      await click(find.text('云同步与 AI').first);
+      await _captureToFile(tester, settingsKey, '19-cloud.png');
+      await click(find.text('数据管理').first);
+      await _captureToFile(tester, settingsKey, '20-data.png');
+      await click(find.text('预览导出').first);
+      await _captureToFile(tester, settingsKey, '21-share.png');
       // 6. Real Modal Weekly Overview OVER Live Board (translucent frosted scrim!)
       final k6 = await mountApp(
         sceneId: '06-overview-modal',

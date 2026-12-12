@@ -26,8 +26,10 @@ class _AiRoute {
 /// TieCloud (`/yitieapi`), MiniMax, and Custom OpenAI-compatible AI repository,
 /// including strict anti-hallucination validation for AI Lab extraction.
 class TieCloudAiRepository implements AiServiceRepository {
-  TieCloudAiRepository({http.Client? client})
-      : _client = client ?? http.Client();
+  final List<SubjectConfig> Function()? subjects;
+  List<SubjectConfig> get _subjects => subjects?.call() ?? kSubjects;
+  TieCloudAiRepository({http.Client? client, this.subjects})
+    : _client = client ?? http.Client();
 
   final http.Client _client;
   String _cloudAsrModel = AppConstants.aiDefaultAsrModel;
@@ -185,11 +187,9 @@ class TieCloudAiRepository implements AiServiceRepository {
     );
     req.headers['Authorization'] = 'Bearer ${route.key}';
     req.fields['model'] = route.model;
-    req.files.add(http.MultipartFile.fromBytes(
-      'file',
-      wavBytes,
-      filename: filename,
-    ));
+    req.files.add(
+      http.MultipartFile.fromBytes('file', wavBytes, filename: filename),
+    );
 
     final streamed = await _client.send(req).timeout(timeout);
     final res = await http.Response.fromStream(streamed);
@@ -201,7 +201,9 @@ class TieCloudAiRepository implements AiServiceRepository {
     if (baseResp is Map &&
         baseResp['status_code'] != null &&
         baseResp['status_code'] != 0) {
-      throw Exception('ASR 错误：${baseResp['status_msg'] ?? baseResp['status_code']}');
+      throw Exception(
+        'ASR 错误：${baseResp['status_msg'] ?? baseResp['status_code']}',
+      );
     }
     final data = body['data'];
     final text = data is Map && data['text'] != null
@@ -229,7 +231,8 @@ class TieCloudAiRepository implements AiServiceRepository {
         <String, String>{'role': 'user', 'content': userPrompt},
       ],
       'max_tokens': maxTokens,
-      if (jsonMode) 'response_format': const <String, String>{'type': 'json_object'},
+      if (jsonMode)
+        'response_format': const <String, String>{'type': 'json_object'},
     };
 
     final res = await _client
@@ -255,8 +258,10 @@ class TieCloudAiRepository implements AiServiceRepository {
     if (jsonMode && first['finish_reason'] == 'length') {
       throw Exception('模型输出被截断（length）');
     }
-    final msg = first['message'] as Map<String, dynamic>? ?? const <String, dynamic>{};
-    final content = (msg['content'] ?? msg['reasoning_content'] ?? '').toString();
+    final msg =
+        first['message'] as Map<String, dynamic>? ?? const <String, dynamic>{};
+    final content = (msg['content'] ?? msg['reasoning_content'] ?? '')
+        .toString();
     return content.trim();
   }
 
@@ -265,7 +270,7 @@ class TieCloudAiRepository implements AiServiceRepository {
     AiConfig config,
     String transcript,
   ) async {
-    final subjectPairs = kSubjects.map((s) => '${s.id}=${s.name}').join(', ');
+    final subjectPairs = _subjects.map((s) => '${s.id}=${s.name}').join(', ');
     final raw = await _chatCompletion(
       config: config,
       systemPrompt:
@@ -277,21 +282,27 @@ class TieCloudAiRepository implements AiServiceRepository {
     );
 
     final parsed = _extractJsonObject(raw);
-    final rawItems =
-        parsed['items'] is List ? parsed['items'] as List<dynamic> : const <dynamic>[];
+    final rawItems = parsed['items'] is List
+        ? parsed['items'] as List<dynamic>
+        : const <dynamic>[];
     final out = <AiParsedItem>[];
     for (final entry in rawItems.take(15)) {
       if (entry is! Map) continue;
-      final sub = subjectByName((entry['subject'] ?? '').toString());
+      final key = (entry['subject'] ?? '').toString().trim();
+      final sub = _subjects
+          .where((s) => s.id == key || s.name == key || s.shortName == key)
+          .firstOrNull;
       final book = (entry['book'] ?? '').toString().trim();
       if (sub == null || book.isEmpty) continue;
-      out.add(AiParsedItem(
-        subjectId: sub.id,
-        book: book,
-        detail: (entry['detail'] ?? '').toString().trim(),
-        due: (entry['due'] ?? '').toString().trim(),
-        note: (entry['note'] ?? '').toString().trim(),
-      ));
+      out.add(
+        AiParsedItem(
+          subjectId: sub.id,
+          book: book,
+          detail: (entry['detail'] ?? '').toString().trim(),
+          due: (entry['due'] ?? '').toString().trim(),
+          note: (entry['note'] ?? '').toString().trim(),
+        ),
+      );
     }
     return AiParseResult(items: out, rawOutput: raw);
   }
@@ -304,7 +315,7 @@ class TieCloudAiRepository implements AiServiceRepository {
     required Map<String, List<dynamic>> existingBoardSummary,
   }) async {
     final userPayload = jsonEncode(<String, dynamic>{
-      'subjects': kSubjects.map((s) => <String>[s.id, s.name]).toList(),
+      'subjects': _subjects.map((s) => <String>[s.id, s.name]).toList(),
       'existing': existingBoardSummary.entries
           .expand((e) => e.value)
           .take(20)
@@ -324,18 +335,24 @@ class TieCloudAiRepository implements AiServiceRepository {
       jsonMode: true,
     );
 
-    final items = validateAiLabResponse(rawJsonText: raw, transcript: transcript);
+    final items = validateAiLabResponse(
+      rawJsonText: raw,
+      transcript: transcript,
+      allowed: _subjects,
+    );
     return AiParseResult(items: items, rawOutput: raw);
   }
 
   /// Strict anti-hallucination validator migrated from yitie's `parseAiLabItems`.
   static List<AiParsedItem> validateAiLabResponse({
     required String rawJsonText,
+    List<SubjectConfig> allowed = kSubjects,
     required String transcript,
   }) {
     final obj = _extractJsonObject(rawJsonText);
-    final rawItems =
-        obj['items'] is List ? obj['items'] as List<dynamic> : const <dynamic>[];
+    final rawItems = obj['items'] is List
+        ? obj['items'] as List<dynamic>
+        : const <dynamic>[];
     final normTranscript = normalizeForMatch(transcript);
     final out = <AiParsedItem>[];
 
@@ -344,7 +361,7 @@ class TieCloudAiRepository implements AiServiceRepository {
       if (raw['uncertain'] != false) continue;
 
       final sid = (raw['subject'] ?? '').toString().trim();
-      if (!kSubjectMap.containsKey(sid)) continue;
+      if (!allowed.any((s) => s.id == sid)) continue;
 
       final book = (raw['book'] ?? '').toString().trim();
       final detail = (raw['detail'] ?? '').toString().trim();
@@ -393,14 +410,16 @@ class TieCloudAiRepository implements AiServiceRepository {
           .where((c) => c.isNotEmpty && !_logisticsClauseRe.hasMatch(c))
           .join('；');
 
-      out.add(AiParsedItem(
-        subjectId: sid,
-        book: book,
-        detail: detail,
-        due: due,
-        note: cleanNote,
-        evidence: evidence,
-      ));
+      out.add(
+        AiParsedItem(
+          subjectId: sid,
+          book: book,
+          detail: detail,
+          due: due,
+          note: cleanNote,
+          evidence: evidence,
+        ),
+      );
     }
 
     return out;
@@ -415,9 +434,10 @@ class TieCloudAiRepository implements AiServiceRepository {
   }
 
   static String normalizeForMatch(String input) {
-    return input
-        .toLowerCase()
-        .replaceAll(RegExp(r'[\s\p{P}\p{S}]', unicode: true), '');
+    return input.toLowerCase().replaceAll(
+      RegExp(r'[\s\p{P}\p{S}]', unicode: true),
+      '',
+    );
   }
 
   static Set<int> extractArabicNumbers(String s) {
@@ -431,8 +451,18 @@ class TieCloudAiRepository implements AiServiceRepository {
   static Set<int> extractNumbers(String s) {
     final out = extractArabicNumbers(s);
     const digits = <String, int>{
-      '零': 0, '〇': 0, '一': 1, '二': 2, '两': 2, '三': 3,
-      '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9,
+      '零': 0,
+      '〇': 0,
+      '一': 1,
+      '二': 2,
+      '两': 2,
+      '三': 3,
+      '四': 4,
+      '五': 5,
+      '六': 6,
+      '七': 7,
+      '八': 8,
+      '九': 9,
     };
     const units = <String, int>{'十': 10, '百': 100, '千': 1000};
 
@@ -480,9 +510,12 @@ class TieCloudAiRepository implements AiServiceRepository {
       if (dayMap.length < 2) return null;
       final lines = <String>[];
       for (final e in dayMap.entries) {
-        final name = subjectById(e.key)?.name ?? e.key;
+        final name = db.subject(e.key)?.name ?? e.key;
         final summary = e.value
-            .map((i) => '${i.book}${i.detail.isNotEmpty ? ' ${i.detail}' : ''}${i.due.isNotEmpty ? '(${i.due})' : ''}')
+            .map(
+              (i) =>
+                  '${i.book}${i.detail.isNotEmpty ? ' ${i.detail}' : ''}${i.due.isNotEmpty ? '(${i.due})' : ''}',
+            )
             .join('、');
         lines.add('$name：$summary');
       }

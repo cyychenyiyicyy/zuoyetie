@@ -6,7 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_constants.dart';
-import '../../../core/constants/subjects.dart';
+import '../board/subject_card.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/homework_db.dart';
@@ -33,8 +33,9 @@ class _SharePreviewDialogState extends State<SharePreviewDialog> {
   Future<void> _exportPng() async {
     setState(() => _saving = true);
     try {
-      final boundary = _boundaryKey.currentContext?.findRenderObject()
-          as RenderRepaintBoundary?;
+      final boundary =
+          _boundaryKey.currentContext?.findRenderObject()
+              as RenderRepaintBoundary?;
       if (boundary == null) return;
       final image = await boundary.toImage(pixelRatio: 2.0);
       final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -48,21 +49,17 @@ class _SharePreviewDialogState extends State<SharePreviewDialog> {
       );
       if (location == null) return;
 
-      await File(location.path).writeAsBytes(
-        byteData.buffer.asUint8List(),
-        flush: true,
-      );
+      await File(location.path)
+          .writeAsBytes(byteData.buffer.asUint8List(), flush: true);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已导出高清分享图：${location.path}')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('已导出高清分享图：${location.path}')));
         Navigator.of(context).pop();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('导出 PNG 失败：$e')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('导出 PNG 失败：$e')));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -123,6 +120,12 @@ class _SharePreviewDialogState extends State<SharePreviewDialog> {
                                 ),
                               ),
                               const Spacer(),
+                              Image.asset(
+                                'assets/icons/icon64.png',
+                                width: 24,
+                                height: 24,
+                              ),
+                              const SizedBox(width: 6),
                               Text(
                                 AppConstants.appName,
                                 style: TextStyle(
@@ -134,52 +137,19 @@ class _SharePreviewDialogState extends State<SharePreviewDialog> {
                             ],
                           ),
                           const SizedBox(height: 16),
-                          for (final s in kSubjects)
-                            if ((dayMap[s.id] ?? const []).isNotEmpty) ...<Widget>[
-                              Container(
-                                margin: const EdgeInsets.only(bottom: 12),
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: t.surfaceContainerLow,
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                    color: s
-                                        .accentForTheme(t.themeId)
-                                        .withValues(alpha: 0.3),
-                                  ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: <Widget>[
-                                    Text(
-                                      s.name,
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w800,
-                                        color: s.accentForTheme(t.themeId),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    for (final item in dayMap[s.id]!)
-                                      Padding(
-                                        padding:
-                                            const EdgeInsets.only(bottom: 4),
-                                        child: Text(
-                                          '• ${item.book}'
-                                          '${item.detail.isNotEmpty ? ' ${item.detail}' : ''}'
-                                          '${item.lessonTitle.isNotEmpty && !item.detail.contains(item.lessonTitle) ? ' ${item.lessonTitle}' : ''}'
-                                          '${item.due.isNotEmpty ? ' [${item.due}]' : ''}'
-                                          '${item.note.isNotEmpty ? '（${item.note}）' : ''}',
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            color: t.onSurface,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
+                          for (final s in widget.db.allSubjects)
+                            if (dayMap[s.id]?.isNotEmpty ?? false)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 14),
+                                child: SubjectCard(
+                                  subject: s,
+                                  items: dayMap[s.id]!,
+                                  fontPx: 16,
+                                  onTap: () {},
+                                  style: widget.db.styles[s.id],
+                                  bgConfig: widget.db.cardBg[s.id],
                                 ),
                               ),
-                            ],
                         ],
                       ),
                     ),

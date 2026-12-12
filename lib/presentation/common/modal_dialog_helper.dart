@@ -42,3 +42,29 @@ Future<T?> showZuoyetieDialog<T>({
     },
   );
 }
+
+Future<bool> confirmAction(
+  BuildContext context,
+  String title,
+  String message,
+  String action,
+) async {
+  return await showZuoyetieDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(action),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+}

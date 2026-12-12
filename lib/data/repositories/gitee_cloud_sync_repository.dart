@@ -11,7 +11,7 @@ import '../../domain/repositories/cloud_sync_repository.dart';
 /// `projects/yitie` and `projects/homework-site` (`sync/data.b64`).
 class GiteeCloudSyncRepository implements CloudSyncRepository {
   GiteeCloudSyncRepository({http.Client? client})
-      : _client = client ?? http.Client();
+    : _client = client ?? http.Client();
 
   final http.Client _client;
 
@@ -48,8 +48,10 @@ class GiteeCloudSyncRepository implements CloudSyncRepository {
         () => <String, List<HomeworkItem>>{},
       );
       for (final sEntry in dEntry.value.entries) {
-        final targetList =
-            targetDay.putIfAbsent(sEntry.key, () => <HomeworkItem>[]);
+        final targetList = targetDay.putIfAbsent(
+          sEntry.key,
+          () => <HomeworkItem>[],
+        );
         final existingIds = targetList.map((e) => e.id).toSet();
         for (final item in sEntry.value) {
           if (!existingIds.contains(item.id)) {
@@ -63,27 +65,28 @@ class GiteeCloudSyncRepository implements CloudSyncRepository {
 
     // Run through HomeworkDb.fromJson sanitizer to guarantee invariants
     final sanitized = HomeworkDb.fromJson(
-      local.copyWith(days: mergedDays).toJson(),
+      local.mergeSettings(remote).copyWith(days: mergedDays).toJson(),
     );
     return (sanitized, added);
   }
 
   @override
   String computeSyncHash(HomeworkDb db) {
-    return jsonEncode(db.toSafeExportJson());
+    return jsonEncode(db.toSafeExportJson(withImages: false));
   }
 
   Uri _contentsUri(SyncConfig cfg, String filePath, {bool withQuery = false}) {
-    final encodedPath =
-        filePath.split('/').map(Uri.encodeComponent).join('/');
+    final encodedPath = filePath.split('/').map(Uri.encodeComponent).join('/');
     final base = Uri.parse(
       'https://gitee.com/api/v5/repos/${Uri.encodeComponent(cfg.owner)}/${Uri.encodeComponent(cfg.repo)}/contents/$encodedPath',
     );
     if (!withQuery) return base;
-    return base.replace(queryParameters: <String, String>{
-      'access_token': cfg.token,
-      'ref': cfg.branch,
-    });
+    return base.replace(
+      queryParameters: <String, String>{
+        'access_token': cfg.token,
+        'ref': cfg.branch,
+      },
+    );
   }
 
   @override
@@ -98,7 +101,7 @@ class GiteeCloudSyncRepository implements CloudSyncRepository {
 
     try {
       final content = encodeDoubleBase64(
-        db.toSafeExportJson(includeSyncMeta: true),
+        db.toSafeExportJson(includeSyncMeta: true, withImages: false),
       );
       final ok = await _upsertFile(
         cfg: cfg,
@@ -204,11 +207,11 @@ class GiteeCloudSyncRepository implements CloudSyncRepository {
     };
     final res = sha != null
         ? await _client
-            .put(uri, headers: headers, body: jsonEncode(payload))
-            .timeout(const Duration(seconds: 25))
+              .put(uri, headers: headers, body: jsonEncode(payload))
+              .timeout(const Duration(seconds: 25))
         : await _client
-            .post(uri, headers: headers, body: jsonEncode(payload))
-            .timeout(const Duration(seconds: 25));
+              .post(uri, headers: headers, body: jsonEncode(payload))
+              .timeout(const Duration(seconds: 25));
     return res.statusCode >= 200 && res.statusCode < 300;
   }
 }

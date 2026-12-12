@@ -40,7 +40,9 @@ class _CalendarDialogState extends State<CalendarDialog> {
 
     var monthTotal = 0;
     for (var d = 1; d <= daysInMonth; d++) {
-      final k = ZuoyetieDateUtils.formatKey(DateTime(_month.year, _month.month, d));
+      final k = ZuoyetieDateUtils.formatKey(
+        DateTime(_month.year, _month.month, d),
+      );
       monthTotal += widget.db.totalCountForDate(k);
     }
 
@@ -99,76 +101,79 @@ class _CalendarDialogState extends State<CalendarDialog> {
                     .toList(),
               ),
               const SizedBox(height: 8),
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 7,
-                  mainAxisSpacing: 6,
-                  crossAxisSpacing: 6,
-                ),
-                itemCount: firstWeekdaySun0 + daysInMonth,
-                itemBuilder: (context, index) {
-                  if (index < firstWeekdaySun0) return const SizedBox.shrink();
-                  final day = index - firstWeekdaySun0 + 1;
-                  final dateKey = ZuoyetieDateUtils.formatKey(
-                    DateTime(_month.year, _month.month, day),
-                  );
-                  final count = widget.db.totalCountForDate(dateKey);
-                  final isActive = dateKey == widget.activeDate;
-                  final isToday = dateKey == todayKey;
+              Flexible(
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  physics: const ClampingScrollPhysics(),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 7,
+                    mainAxisSpacing: 6,
+                    crossAxisSpacing: 6,
+                  ),
+                  itemCount: firstWeekdaySun0 + daysInMonth,
+                  itemBuilder: (context, index) {
+                    if (index < firstWeekdaySun0) {
+                      return const SizedBox.shrink();
+                    }
+                    final day = index - firstWeekdaySun0 + 1;
+                    final dateKey = ZuoyetieDateUtils.formatKey(
+                      DateTime(_month.year, _month.month, day),
+                    );
+                    final count = widget.db.totalCountForDate(dateKey);
+                    final isActive = dateKey == widget.activeDate;
+                    final isToday = dateKey == todayKey;
 
-                  return InkWell(
-                    onTap: () {
-                      widget.onSelectDate(dateKey);
-                      Navigator.of(context).pop();
-                    },
-                    borderRadius: BorderRadius.circular(14),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: isActive
-                            ? t.primary
-                            : (isToday
-                                ? t.primaryContainer
-                                : Colors.transparent),
-                        borderRadius: BorderRadius.circular(14),
-                        border: isToday && !isActive
-                            ? Border.all(color: t.primary, width: 1.5)
-                            : null,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: <Widget>[
-                          Text(
-                            '$day',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: isActive || isToday
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: isActive
-                                  ? t.onPrimary
-                                  : (isToday
-                                      ? t.onPrimaryContainer
-                                      : t.onSurface),
-                            ),
-                          ),
-                          if (count > 0) ...<Widget>[
-                            const SizedBox(height: 3),
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: isActive ? t.onPrimary : t.primary,
+                    return InkWell(
+                      onTap: () {
+                        widget.onSelectDate(dateKey);
+                        Navigator.of(context).pop();
+                      },
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: isActive
+                              ? t.primary
+                              : (isToday
+                                    ? t.primaryContainer
+                                    : Colors.transparent),
+                          borderRadius: BorderRadius.circular(14),
+                          border: isToday && !isActive
+                              ? Border.all(color: t.primary, width: 1.5)
+                              : null,
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: <Widget>[
+                            Text(
+                              '$day',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: isActive || isToday
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: isActive
+                                    ? t.onPrimary
+                                    : (isToday
+                                          ? t.onPrimaryContainer
+                                          : t.onSurface),
                               ),
                             ),
+                            if (count > 0) ...<Widget>[
+                              Text(
+                                '$count 项',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: isActive ? t.onPrimary : t.primary,
+                                ),
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
               const SizedBox(height: 16),
               Row(

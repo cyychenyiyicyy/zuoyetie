@@ -2,12 +2,11 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/constants/subjects.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/homework_db.dart';
 
-/// Mon–Fri Weekly Overview dialog with 4 KPI cards, 5-day vertical bars,
+/// Mon–Sun Weekly Overview dialog with 4 KPI cards, 7-day vertical bars,
 /// and per-subject horizontal breakdown.
 class WeeklyOverviewDialog extends StatelessWidget {
   const WeeklyOverviewDialog({
@@ -25,7 +24,11 @@ class WeeklyOverviewDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
     final today = ZuoyetieDateUtils.todayKey();
-    final weekKeys = ZuoyetieDateUtils.workWeekKeys(activeDate);
+    final monday = ZuoyetieDateUtils.workWeekKeys(activeDate).first;
+    final weekKeys = List<String>.generate(
+      7,
+      (i) => ZuoyetieDateUtils.shiftKey(monday, i),
+    );
 
     final dayCounts = <int>[];
     final subjectCounts = <String, int>{};
@@ -52,13 +55,15 @@ class WeeklyOverviewDialog extends StatelessWidget {
     }
 
     final avg = activeDays == 0 ? 0.0 : total / activeDays;
-    final busiestLabel =
-        maxDayVal == 0 ? '—' : '${ZuoyetieDateUtils.weekdayLabels[maxDayIdx]} ($maxDayVal)';
+    final busiestLabel = maxDayVal == 0
+        ? '—'
+        : '${ZuoyetieDateUtils.weekdayLabels[maxDayIdx]} ($maxDayVal)';
 
     final sortedSubjects = subjectCounts.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
-    final maxSubjectCount =
-        sortedSubjects.isEmpty ? 1 : math.max(1, sortedSubjects.first.value);
+    final maxSubjectCount = sortedSubjects.isEmpty
+        ? 1
+        : math.max(1, sortedSubjects.first.value);
 
     return Dialog(
       child: ConstrainedBox(
@@ -85,7 +90,7 @@ class WeeklyOverviewDialog extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          '${weekKeys.first} ~ ${weekKeys.last}（周一至周五）',
+                          '${weekKeys.first} ~ ${weekKeys.last}（周一至周日）',
                           style: TextStyle(
                             fontSize: 13,
                             color: t.onSurfaceVariant,
@@ -107,7 +112,7 @@ class WeeklyOverviewDialog extends StatelessWidget {
                 children: <Widget>[
                   _KpiTile(label: '本周总条数', value: '$total'),
                   const SizedBox(width: 10),
-                  _KpiTile(label: '日均条数', value: avg.toStringAsFixed(1)),
+                  _KpiTile(label: '有作业日均', value: avg.toStringAsFixed(1)),
                   const SizedBox(width: 10),
                   _KpiTile(label: '最多的一天', value: busiestLabel),
                   const SizedBox(width: 10),
@@ -151,18 +156,27 @@ class WeeklyOverviewDialog extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 6),
                                 SizedBox(
-                                  height: 110,
+                                  height:
+                                      MediaQuery.sizeOf(context).height < 700
+                                      ? 70
+                                      : 110,
                                   child: Align(
                                     alignment: Alignment.bottomCenter,
                                     child: AnimatedContainer(
-                                      duration:
-                                          const Duration(milliseconds: 280),
+                                      duration: const Duration(
+                                        milliseconds: 280,
+                                      ),
                                       width: 34,
                                       height: maxDayVal == 0
                                           ? 6
                                           : math.max(
                                               6,
-                                              110 * (dayCounts[i] / maxDayVal),
+                                              (MediaQuery.sizeOf(context)
+                                                              .height <
+                                                          700
+                                                      ? 70
+                                                      : 110) *
+                                                  (dayCounts[i] / maxDayVal),
                                             ),
                                       decoration: BoxDecoration(
                                         color: weekKeys[i] == today
@@ -219,7 +233,7 @@ class WeeklyOverviewDialog extends StatelessWidget {
                         separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, idx) {
                           final e = sortedSubjects[idx];
-                          final sub = subjectById(e.key);
+                          final sub = db.subject(e.key);
                           if (sub == null) return const SizedBox.shrink();
                           final accent = sub.accentForTheme(t.themeId);
                           final ratio = e.value / maxSubjectCount;
@@ -292,7 +306,10 @@ class _KpiTile extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(label, style: TextStyle(fontSize: 12, color: t.onSurfaceVariant)),
+            Text(
+              label,
+              style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
+            ),
             const SizedBox(height: 4),
             Text(
               value,

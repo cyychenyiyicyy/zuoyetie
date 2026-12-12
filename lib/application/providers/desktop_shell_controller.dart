@@ -46,8 +46,8 @@ class DesktopShellState {
 
 final desktopShellControllerProvider =
     NotifierProvider<DesktopShellController, DesktopShellState>(
-  DesktopShellController.new,
-);
+      DesktopShellController.new,
+    );
 
 /// Desktop shell controller managing:
 /// - Single-window seamless morphing between Full Board Mode & Always-on-Top Mini Mode
@@ -103,7 +103,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
     try {
       trayManager.addListener(this);
       final iconPath = Platform.isWindows
-          ? 'assets/icons/tray32.png'
+          ? 'assets/icons/tray.ico'
           : 'assets/icons/tray24.png';
       await trayManager.setIcon(iconPath);
       await trayManager.setToolTip(AppConstants.appName);
@@ -120,10 +120,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
         items: <MenuItem>[
           MenuItem(key: 'show', label: '打开 ${AppConstants.appName}'),
           MenuItem.separator(),
-          MenuItem(
-            key: 'mini',
-            label: state.isMiniMode ? '还原大屏看板' : '切换小窗置顶',
-          ),
+          MenuItem(key: 'mini', label: state.isMiniMode ? '还原大屏看板' : '切换小窗置顶'),
           MenuItem(
             key: 'ai_lab',
             label: aiRunning ? '停止 AI 后台监听' : '开启 AI 后台监听',
@@ -154,7 +151,8 @@ class DesktopShellController extends Notifier<DesktopShellState>
           );
           await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
           await windowManager.setAlwaysOnTop(state.isMiniPinned);
-          final target = _savedMiniBounds ??
+          final target =
+              _savedMiniBounds ??
               const Rect.fromLTWH(
                 1040,
                 120,
@@ -167,7 +165,10 @@ class DesktopShellController extends Notifier<DesktopShellState>
           await windowManager.setAlwaysOnTop(false);
           await windowManager.setTitleBarStyle(TitleBarStyle.normal);
           await windowManager.setMinimumSize(
-            const Size(AppConstants.minWindowWidth, AppConstants.minWindowHeight),
+            const Size(
+              AppConstants.minWindowWidth,
+              AppConstants.minWindowHeight,
+            ),
           );
           if (_savedNormalBounds != null) {
             await windowManager.setBounds(_savedNormalBounds!);
@@ -231,7 +232,9 @@ class DesktopShellController extends Notifier<DesktopShellState>
   }
 
   Future<void> openDataDirectory() async {
-    final dir = await ref.read(homeworkRepositoryProvider).getDataDirectoryPath();
+    final dir = await ref
+        .read(homeworkRepositoryProvider)
+        .getDataDirectoryPath();
     try {
       if (Platform.isWindows) {
         await Process.start('explorer.exe', <String>[dir]);
@@ -247,7 +250,8 @@ class DesktopShellController extends Notifier<DesktopShellState>
   Future<void> setOsAutoStart(bool enabled) async {
     try {
       if (Platform.isLinux) {
-        final xdg = Platform.environment['XDG_CONFIG_HOME'] ??
+        final xdg =
+            Platform.environment['XDG_CONFIG_HOME'] ??
             p.join(Platform.environment['HOME'] ?? '', '.config');
         final autostartDir = Directory(p.join(xdg, 'autostart'));
         final desktopFile = File(p.join(autostartDir.path, 'zuoyetie.desktop'));
@@ -300,9 +304,11 @@ class DesktopShellController extends Notifier<DesktopShellState>
   Future<bool> _readOsAutoStart() async {
     try {
       if (Platform.isLinux) {
-        final xdg = Platform.environment['XDG_CONFIG_HOME'] ??
+        final xdg =
+            Platform.environment['XDG_CONFIG_HOME'] ??
             p.join(Platform.environment['HOME'] ?? '', '.config');
-        return await File(p.join(xdg, 'autostart', 'zuoyetie.desktop')).exists();
+        return await File(p.join(xdg, 'autostart', 'zuoyetie.desktop'))
+            .exists();
       }
       if (Platform.isWindows) {
         final r = await Process.run('reg', <String>[

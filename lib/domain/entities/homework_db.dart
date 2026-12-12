@@ -4,6 +4,8 @@ import '../../core/constants/subjects.dart';
 import '../../core/utils/date_utils.dart';
 import '../../core/utils/id_generator.dart';
 import 'homework_item.dart';
+import 'subject_profile.dart';
+import 'card_style.dart';
 
 class UserPrefs {
   const UserPrefs({
@@ -14,20 +16,20 @@ class UserPrefs {
   final String theme; // 'light' | 'dark'
   final double scale; // [0.8, 1.8]
 
-  UserPrefs copyWith({
-    String? theme,
-    double? scale,
-  }) {
+  UserPrefs copyWith({String? theme, double? scale}) {
     return UserPrefs(
       theme: theme ?? this.theme,
-      scale: (scale ?? this.scale).clamp(AppConstants.minScale, AppConstants.maxScale),
+      scale: (scale ?? this.scale).clamp(
+        AppConstants.minScale,
+        AppConstants.maxScale,
+      ),
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'theme': theme,
-        'scale': double.parse(scale.toStringAsFixed(2)),
-      };
+    'theme': theme,
+    'scale': double.parse(scale.toStringAsFixed(2)),
+  };
 
   factory UserPrefs.fromJson(dynamic raw) {
     if (raw is! Map) return const UserPrefs();
@@ -38,7 +40,7 @@ class UserPrefs {
     final scaleVal = rawScale is num
         ? rawScale.toDouble()
         : (double.tryParse(rawScale?.toString() ?? '') ??
-            AppConstants.defaultScale);
+              AppConstants.defaultScale);
     return UserPrefs(
       theme: validTheme,
       scale: scaleVal.clamp(AppConstants.minScale, AppConstants.maxScale),
@@ -47,20 +49,14 @@ class UserPrefs {
 }
 
 class CardBgConfig {
-  const CardBgConfig({
-    required this.on,
-    required this.theme,
-  });
+  const CardBgConfig({required this.on, required this.theme});
 
   final int on;
   final String theme;
 
   bool get enabled => on != 0 && kBubbleThemeMap.containsKey(theme);
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
-        'on': on,
-        'theme': theme,
-      };
+  Map<String, dynamic> toJson() => <String, dynamic>{'on': on, 'theme': theme};
 
   static CardBgConfig? fromJson(dynamic raw) {
     if (raw is! Map) return null;
@@ -125,20 +121,24 @@ class SyncConfig {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'on': on,
-        'owner': owner,
-        'repo': repo,
-        'branch': branch.isEmpty ? AppConstants.defaultSyncBranch : branch,
-        'token': token,
-        'path': path.isEmpty ? AppConstants.defaultSyncPath : path,
-        'lastAt': lastAt,
-        'lastMsg': lastMsg,
-      };
+    'on': on,
+    'owner': owner,
+    'repo': repo,
+    'branch': branch.isEmpty ? AppConstants.defaultSyncBranch : branch,
+    'token': token,
+    'path': path.isEmpty ? AppConstants.defaultSyncPath : path,
+    'lastAt': lastAt,
+    'lastMsg': lastMsg,
+  };
 
   factory SyncConfig.fromJson(dynamic raw) {
     if (raw is! Map) return const SyncConfig();
-    final branch = (raw['branch'] ?? AppConstants.defaultSyncBranch).toString().trim();
-    final path = (raw['path'] ?? AppConstants.defaultSyncPath).toString().trim();
+    final branch = (raw['branch'] ?? AppConstants.defaultSyncBranch)
+        .toString()
+        .trim();
+    final path = (raw['path'] ?? AppConstants.defaultSyncPath)
+        .toString()
+        .trim();
     return SyncConfig(
       on: raw['on'] == 1 || raw['on'] == true ? 1 : 0,
       owner: (raw['owner'] ?? '').toString().trim(),
@@ -215,17 +215,17 @@ class AiConfig {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'provider': provider,
-        'key': key,
-        'model': model,
-        'base': base.replaceAll(RegExp(r'/+$'), ''),
-        'asrProvider': asrProvider,
-        'llmProvider': llmProvider,
-        'asrModel': asrModel,
-        'miniMaxModel': miniMaxModel,
-        'cloudToken': cloudToken,
-        'speech': speech,
-      };
+    'provider': provider,
+    'key': key,
+    'model': model,
+    'base': base.replaceAll(RegExp(r'/+$'), ''),
+    'asrProvider': asrProvider,
+    'llmProvider': llmProvider,
+    'asrModel': asrModel,
+    'miniMaxModel': miniMaxModel,
+    'cloudToken': cloudToken,
+    'speech': speech,
+  };
 
   factory AiConfig.fromJson(dynamic raw) {
     if (raw is! Map) return const AiConfig();
@@ -239,7 +239,9 @@ class AiConfig {
         .toString()
         .trim()
         .replaceAll(RegExp(r'/+$'), '');
-    final legacyProvider = (raw['provider'] ?? 'server-proxy').toString().trim();
+    final legacyProvider = (raw['provider'] ?? 'server-proxy')
+        .toString()
+        .trim();
     final defaultRoute = legacyProvider == 'minimax'
         ? 'minimax'
         : (legacyProvider == 'server-proxy' ? 'cloud' : 'custom');
@@ -250,9 +252,12 @@ class AiConfig {
       base: base.isEmpty ? AppConstants.aiDefaultBase : base,
       asrProvider: normProvider(raw['asrProvider'], defaultRoute),
       llmProvider: normProvider(raw['llmProvider'], defaultRoute),
-      asrModel: (raw['asrModel'] ?? AppConstants.aiMiniMaxAsrModel).toString().trim(),
-      miniMaxModel:
-          (raw['miniMaxModel'] ?? AppConstants.aiMiniMaxModel).toString().trim(),
+      asrModel: (raw['asrModel'] ?? AppConstants.aiMiniMaxAsrModel)
+          .toString()
+          .trim(),
+      miniMaxModel: (raw['miniMaxModel'] ?? AppConstants.aiMiniMaxModel)
+          .toString()
+          .trim(),
       cloudToken: (raw['cloudToken'] ?? '').toString().trim(),
       speech: raw['speech'] == 1 || raw['speech'] == true ? 1 : 0,
     );
@@ -265,9 +270,9 @@ class AiOrderStep {
   final String why;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'subject': subject,
-        'why': why,
-      };
+    'subject': subject,
+    'why': why,
+  };
 
   static AiOrderStep? fromJson(dynamic raw) {
     if (raw is! Map) return null;
@@ -295,11 +300,11 @@ class AiOrderCache {
   final int at;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'order': order.map((e) => e.toJson()).toList(),
-        'tip': tip,
-        'sig': sig,
-        'at': at,
-      };
+    'order': order.map((e) => e.toJson()).toList(),
+    'tip': tip,
+    'sig': sig,
+    'at': at,
+  };
 
   static AiOrderCache? fromJson(dynamic raw) {
     if (raw is! Map) return null;
@@ -334,10 +339,10 @@ class AiPickEntry {
   final int at;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'names': names,
-        'oneoff': oneoff,
-        'at': at,
-      };
+    'names': names,
+    'oneoff': oneoff,
+    'at': at,
+  };
 
   static AiPickEntry? fromJson(dynamic raw) {
     if (raw is! Map) return null;
@@ -349,7 +354,9 @@ class AiPickEntry {
         .take(3)
         .toList();
     if (names.isEmpty) return null;
-    final rawOneoff = raw['oneoff'] is List ? raw['oneoff'] as List<dynamic> : const <dynamic>[];
+    final rawOneoff = raw['oneoff'] is List
+        ? raw['oneoff'] as List<dynamic>
+        : const <dynamic>[];
     final oneoff = rawOneoff
         .map((e) => e.toString().trim())
         .where((e) => e.isNotEmpty)
@@ -368,10 +375,7 @@ class AiHiddenMarker {
   final String date;
   final int at;
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
-        'date': date,
-        'at': at,
-      };
+  Map<String, dynamic> toJson() => <String, dynamic>{'date': date, 'at': at};
 
   static AiHiddenMarker? fromJson(dynamic raw) {
     if (raw is! Map) return null;
@@ -389,6 +393,9 @@ class HomeworkDb {
   const HomeworkDb({
     this.version = AppConstants.dbVersion,
     this.days = const <String, Map<String, List<HomeworkItem>>>{},
+    this.profiles = const {},
+    this.archived = const {},
+    this.styles = const {},
     this.prefs = const UserPrefs(),
     this.recentPages = const <String, List<String>>{},
     this.aiPick = const <String, Map<String, AiPickEntry>>{},
@@ -404,6 +411,31 @@ class HomeworkDb {
   final int version;
   final Map<String, Map<String, List<HomeworkItem>>> days;
   final UserPrefs prefs;
+  final Map<String, SubjectProfile> profiles;
+  final Set<String> archived;
+  final Map<String, CardStyle> styles;
+
+  SubjectConfig? subject(String id) => profiles[id]?.config ?? subjectById(id);
+  List<SubjectConfig> get allSubjects => [
+    for (final s in kSubjects) subject(s.id)!,
+    for (final p in profiles.values)
+      if (!kSubjectMap.containsKey(p.id)) p.config,
+  ];
+  List<SubjectConfig> get subjects =>
+      allSubjects.where((s) => !archived.contains(s.id)).toList();
+
+  // Merge missing definitions before sanitizing days. Existing local choices win.
+  HomeworkDb mergeSettings(HomeworkDb other) => copyWith(
+    profiles: {...other.profiles, ...profiles},
+    archived: profiles.isEmpty && archived.isEmpty && days.isEmpty
+        ? other.archived
+        : archived,
+    books: {...other.books, ...books},
+    words: {...other.words, ...words},
+    styles: {...other.styles, ...styles},
+    cardBg: {...other.cardBg, ...cardBg},
+    recentPages: {...other.recentPages, ...recentPages},
+  );
   final Map<String, List<String>> recentPages;
   final Map<String, Map<String, AiPickEntry>> aiPick;
   final Map<String, AiOrderCache> aiOrder;
@@ -418,14 +450,14 @@ class HomeworkDb {
 
   List<BookEntry> booksOf(String subjectId) {
     final custom = books[subjectId];
-    if (custom != null && custom.isNotEmpty) return custom;
-    return subjectById(subjectId)?.defaultBooks ?? const <BookEntry>[];
+    if (custom != null) return custom;
+    return subject(subjectId)?.defaultBooks ?? const <BookEntry>[];
   }
 
   List<String> wordsOf(String subjectId) {
     final custom = words[subjectId];
-    if (custom != null && custom.isNotEmpty) return custom;
-    return subjectById(subjectId)?.defaultWords ?? const <String>['订正', '临时练习'];
+    if (custom != null) return custom;
+    return subject(subjectId)?.defaultWords ?? const <String>['订正', '临时练习'];
   }
 
   Map<String, List<HomeworkItem>> dayMap(String dateKey) =>
@@ -458,6 +490,9 @@ class HomeworkDb {
   HomeworkDb copyWith({
     int? version,
     Map<String, Map<String, List<HomeworkItem>>>? days,
+    Map<String, SubjectProfile>? profiles,
+    Set<String>? archived,
+    Map<String, CardStyle>? styles,
     UserPrefs? prefs,
     Map<String, List<String>>? recentPages,
     Map<String, Map<String, AiPickEntry>>? aiPick,
@@ -473,6 +508,9 @@ class HomeworkDb {
     return HomeworkDb(
       version: version ?? this.version,
       days: days ?? this.days,
+      profiles: profiles ?? this.profiles,
+      archived: archived ?? this.archived,
+      styles: styles ?? this.styles,
       prefs: prefs ?? this.prefs,
       recentPages: recentPages ?? this.recentPages,
       aiPick: aiPick ?? this.aiPick,
@@ -487,10 +525,18 @@ class HomeworkDb {
   }
 
   /// Strips secrets (`sync` & `ai`) for JSON export or Gitee cloud sync.
-  Map<String, dynamic> toSafeExportJson({bool includeSyncMeta = false}) {
+  Map<String, dynamic> toSafeExportJson({
+    bool includeSyncMeta = false,
+    bool withImages = true,
+  }) {
     final json = toJson()
       ..remove('sync')
       ..remove('ai');
+    if (!withImages && styles.isNotEmpty) {
+      json['cardStyles'] = styles.map(
+        (key, v) => MapEntry(key, v.toJson(withImage: false)),
+      );
+    }
     if (includeSyncMeta) {
       json['_exportedAt'] = DateTime.now().toUtc().toIso8601String();
       json['_version'] = '1.0';
@@ -504,8 +550,9 @@ class HomeworkDb {
       final subJson = <String, dynamic>{};
       for (final subEntry in entry.value.entries) {
         if (subEntry.value.isNotEmpty) {
-          subJson[subEntry.key] =
-              subEntry.value.map((item) => item.toJson()).toList();
+          subJson[subEntry.key] = subEntry.value
+              .map((item) => item.toJson())
+              .toList();
         }
       }
       if (subJson.isNotEmpty) {
@@ -515,16 +562,14 @@ class HomeworkDb {
 
     final booksJson = <String, dynamic>{};
     for (final e in books.entries) {
-      if (e.value.isNotEmpty) {
-        booksJson[e.key] = e.value.map((b) => b.toJson()).toList();
-      }
+      booksJson[e.key] = e.value.map((b) => b.toJson()).toList();
     }
 
     final wordsJson = <String, dynamic>{};
     for (final e in words.entries) {
-      if (e.value.isNotEmpty) {
-        wordsJson[e.key] = e.value.map((w) => <String, String>{'name': w}).toList();
-      }
+      wordsJson[e.key] = e.value
+          .map((w) => <String, String>{'name': w})
+          .toList();
     }
 
     final cardBgJson = <String, dynamic>{};
@@ -549,6 +594,11 @@ class HomeworkDb {
     return <String, dynamic>{
       'version': version,
       'days': daysJson,
+      if (profiles.isNotEmpty)
+        'subjects': profiles.values.map((e) => e.toJson()).toList(),
+      if (archived.isNotEmpty) 'archivedSubjects': archived.toList(),
+      if (styles.isNotEmpty)
+        'cardStyles': styles.map((key, value) => MapEntry(key, value.toJson())),
       'prefs': prefs.toJson(),
       'recentPages': recentPages,
       'aiPick': aiPickJson,
@@ -566,6 +616,34 @@ class HomeworkDb {
   factory HomeworkDb.fromJson(dynamic raw) {
     if (raw is! Map) return HomeworkDb.blank();
 
+    final profiles = <String, SubjectProfile>{};
+    if (raw['subjects'] is List) {
+      for (final p
+          in (raw['subjects'] as List<dynamic>)
+              .map(SubjectProfile.parse)
+              .whereType<SubjectProfile>()) {
+        profiles[p.id] = p;
+      }
+    }
+    final known = {...kSubjectMap.keys, ...profiles.keys};
+    final archived = raw['archivedSubjects'] is List
+        ? (raw['archivedSubjects'] as List<dynamic>)
+              .whereType<String>()
+              .where(known.contains)
+              .toSet()
+        : <String>{};
+    if (archived.length == known.length) archived.remove(known.first);
+    final styles = <String, CardStyle>{};
+    final rawStyles = raw['cardStyles'];
+    if (rawStyles is Map) {
+      for (final e in rawStyles.entries) {
+        final key = e.key.toString();
+        if (known.contains(key) && e.value is Map) {
+          styles[key] = CardStyle.fromJson(e.value);
+        }
+      }
+    }
+
     // 1. Days
     final days = <String, Map<String, List<HomeworkItem>>>{};
     final rawDays = raw['days'];
@@ -578,7 +656,7 @@ class HomeworkDb {
         final subMap = <String, List<HomeworkItem>>{};
         for (final sEntry in rawSub.entries) {
           final sid = sEntry.key.toString();
-          if (!kSubjectMap.containsKey(sid)) continue;
+          if (!known.contains(sid)) continue;
           final rawList = sEntry.value;
           if (rawList is! List) continue;
           final seenIds = <String>{};
@@ -586,8 +664,9 @@ class HomeworkDb {
           for (final rawItem in rawList) {
             final item = HomeworkItem.fromJson(rawItem);
             if (item == null) continue;
-            final uniqueId =
-                seenIds.contains(item.id) ? IdGenerator.next() : item.id;
+            final uniqueId = seenIds.contains(item.id)
+                ? IdGenerator.next()
+                : item.id;
             seenIds.add(uniqueId);
             list.add(uniqueId == item.id ? item : item.copyWith(id: uniqueId));
           }
@@ -622,18 +701,19 @@ class HomeworkDb {
     final aiPick = <String, Map<String, AiPickEntry>>{};
     final rawPick = raw['aiPick'];
     if (rawPick is Map) {
-      final validDates = rawPick.keys
-          .map((k) => k.toString())
-          .where(ZuoyetieDateUtils.isValidDateKey)
-          .toList()
-        ..sort((a, b) => b.compareTo(a));
+      final validDates =
+          rawPick.keys
+              .map((k) => k.toString())
+              .where(ZuoyetieDateUtils.isValidDateKey)
+              .toList()
+            ..sort((a, b) => b.compareTo(a));
       for (final dk in validDates.take(3)) {
         final subRaw = rawPick[dk];
         if (subRaw is! Map) continue;
         final subMap = <String, AiPickEntry>{};
         for (final se in subRaw.entries) {
           final sid = se.key.toString();
-          if (!kSubjectMap.containsKey(sid)) continue;
+          if (!known.contains(sid)) continue;
           final parsed = AiPickEntry.fromJson(se.value);
           if (parsed != null) subMap[sid] = parsed;
         }
@@ -645,11 +725,12 @@ class HomeworkDb {
     final aiOrder = <String, AiOrderCache>{};
     final rawOrder = raw['aiOrder'];
     if (rawOrder is Map) {
-      final validDates = rawOrder.keys
-          .map((k) => k.toString())
-          .where(ZuoyetieDateUtils.isValidDateKey)
-          .toList()
-        ..sort((a, b) => b.compareTo(a));
+      final validDates =
+          rawOrder.keys
+              .map((k) => k.toString())
+              .where(ZuoyetieDateUtils.isValidDateKey)
+              .toList()
+            ..sort((a, b) => b.compareTo(a));
       for (final dk in validDates.take(5)) {
         final parsed = AiOrderCache.fromJson(rawOrder[dk]);
         if (parsed != null) aiOrder[dk] = parsed;
@@ -662,12 +743,14 @@ class HomeworkDb {
     if (rawBooks is Map) {
       for (final e in rawBooks.entries) {
         final sid = e.key.toString();
-        if (!kSubjectMap.containsKey(sid) || e.value is! List) continue;
+        if (!known.contains(sid) || e.value is! List) continue;
         final parsed = (e.value as List<dynamic>)
             .map(BookEntry.fromJson)
             .whereType<BookEntry>()
             .toList();
-        if (parsed.isNotEmpty) books[sid] = parsed;
+        if (parsed.isNotEmpty || (e.value as List<dynamic>).isEmpty) {
+          books[sid] = parsed;
+        }
       }
     }
 
@@ -677,7 +760,7 @@ class HomeworkDb {
     if (rawWords is Map) {
       for (final e in rawWords.entries) {
         final sid = e.key.toString();
-        if (!kSubjectMap.containsKey(sid) || e.value is! List) continue;
+        if (!known.contains(sid) || e.value is! List) continue;
         final parsed = <String>[];
         for (final item in (e.value as List<dynamic>)) {
           final name = item is Map
@@ -687,7 +770,9 @@ class HomeworkDb {
             parsed.add(name);
           }
         }
-        if (parsed.isNotEmpty) words[sid] = parsed;
+        if (parsed.isNotEmpty || (e.value as List<dynamic>).isEmpty) {
+          words[sid] = parsed;
+        }
       }
     }
 
@@ -697,7 +782,7 @@ class HomeworkDb {
     if (rawBg is Map) {
       for (final e in rawBg.entries) {
         final sid = e.key.toString();
-        if (!kSubjectMap.containsKey(sid)) continue;
+        if (!known.contains(sid)) continue;
         final cfg = CardBgConfig.fromJson(e.value);
         if (cfg != null) cardBg[sid] = cfg;
       }
@@ -706,6 +791,9 @@ class HomeworkDb {
     return HomeworkDb(
       version: AppConstants.dbVersion,
       days: days,
+      profiles: profiles,
+      archived: archived,
+      styles: styles,
       prefs: UserPrefs.fromJson(raw['prefs']),
       recentPages: recentPages,
       aiPick: aiPick,

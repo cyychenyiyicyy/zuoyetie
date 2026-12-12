@@ -6,15 +6,12 @@ class AppConstants {
 
   static const String appName = '作业帖';
   static const String appEnName = 'Zuoyetie';
-  static const String appVersion = '1.0.0';
+  static const String appVersion = '1.1.0';
   static const int dbVersion = 1;
 
   // User data directory names (new independent app + legacy ClassTool/作业贴 paths for migration)
   static const String dataDirName = 'zuoyetie';
-  static const List<String> legacyDataDirNames = <String>[
-    'Class Tool',
-    '作业贴',
-  ];
+  static const List<String> legacyDataDirNames = <String>['Class Tool', '作业贴'];
 
   // Zoom & auto-fit scale bounds (verbatim from projects/yitie)
   static const double minScale = 0.80;
@@ -81,16 +78,29 @@ class AppConstants {
   static const int questionNumberMax = 120;
   static const int questionNumbersPerPage = 40;
   static const List<int> quickQuestionNumbers = <int>[
-    1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
-    12, 15, 20, 25, 30, 40, 50, 60, 80, 100,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    12,
+    15,
+    20,
+    25,
+    30,
+    40,
+    50,
+    60,
+    80,
+    100,
   ];
 
-  static const List<String> pageModifiers = <String>[
-    '全写',
-    '第一面',
-    '选择题',
-    '订正',
-  ];
+  static const List<String> pageModifiers = <String>['全写', '第一面', '选择题', '订正'];
 
   static const List<String> dueQuickPresets = <String>[
     '明天交',
@@ -101,13 +111,7 @@ class AppConstants {
     '下周一交',
   ];
 
-  static const List<String> dueDays = <String>[
-    '不设',
-    '今天',
-    '明天',
-    '后天',
-    '大后天',
-  ];
+  static const List<String> dueDays = <String>['不设', '今天', '明天', '后天', '大后天'];
 
   static const List<String> duePeriods = <String>[
     '不限',
@@ -233,18 +237,11 @@ class AppConstants {
     '周练',
   ];
 
-  static const List<String> correctMethods = <String>[
-    '红笔订正',
-    '写在本子上',
-    '全部订正',
-  ];
+  static const List<String> correctMethods = <String>['红笔订正', '写在本子上', '全部订正'];
 }
 
 class NoteClauseType {
-  const NoteClauseType({
-    required this.label,
-    required this.supportsNumber,
-  });
+  const NoteClauseType({required this.label, required this.supportsNumber});
 
   final String label;
   final bool supportsNumber;

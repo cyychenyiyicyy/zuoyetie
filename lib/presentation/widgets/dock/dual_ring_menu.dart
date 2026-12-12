@@ -87,6 +87,24 @@ class DualRingGeometry {
     final margin = btnR + 18.0;
     final minStepPx = btnR * spacingMultiplier;
     final total = subjects.length;
+    if (total <= 1) {
+      return DualRingLayoutResult(
+        innerRadius: buttonDiameter * 1.7,
+        outerRadius: buttonDiameter * 2.6,
+        buttonDiameter: buttonDiameter,
+        placements: [
+          if (total == 1)
+            RingButtonPlacement(
+              subject: subjects.first,
+              ringIndex: 0,
+              orderInRing: 0,
+              position:
+                  fabCenter -
+                  Offset(buttonDiameter * 1.15, buttonDiameter * 1.15),
+            ),
+        ],
+      );
+    }
 
     double chosenOuter = btnR * 5.0;
     double chosenInner = chosenOuter * innerRatio;
@@ -146,12 +164,14 @@ class DualRingGeometry {
           fabCenter.dx + math.cos(rad) * radius,
           fabCenter.dy + math.sin(rad) * radius,
         );
-        placements.add(RingButtonPlacement(
-          subject: list[i],
-          ringIndex: ringIndex,
-          orderInRing: i,
-          position: pos,
-        ));
+        placements.add(
+          RingButtonPlacement(
+            subject: list[i],
+            ringIndex: ringIndex,
+            orderInRing: i,
+            position: pos,
+          ),
+        );
       }
     }
 
@@ -178,6 +198,7 @@ class DualRingSubjectMenu extends StatefulWidget {
   const DualRingSubjectMenu({
     super.key,
     required this.visible,
+    this.subjects = kSubjects,
     required this.fabCenter,
     required this.activeCounts,
     required this.onSelectSubject,
@@ -185,6 +206,7 @@ class DualRingSubjectMenu extends StatefulWidget {
   });
 
   final bool visible;
+  final List<SubjectConfig> subjects;
   final Offset fabCenter;
   final Map<String, int> activeCounts;
   final ValueChanged<String> onSelectSubject;
@@ -197,6 +219,7 @@ class DualRingSubjectMenu extends StatefulWidget {
 class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
     with SingleTickerProviderStateMixin {
   late final AnimationController _anim;
+  int page = 0;
 
   @override
   void initState() {
@@ -213,6 +236,7 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
   void didUpdateWidget(covariant DualRingSubjectMenu oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.visible && !oldWidget.visible) {
+      page = 0;
       _anim.forward();
     } else if (!widget.visible && oldWidget.visible) {
       _anim.reverse();
@@ -238,12 +262,18 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
         final center = widget.fabCenter == Offset.zero
             ? Offset(size.width - 96, size.height - 48)
             : widget.fabCenter;
-        final btnDiam = size.width >= 1600 ? 92.0 : 84.0;
+        final btnDiam = size.height < 700
+            ? 74.0
+            : size.width >= 1600
+            ? 92.0
+            : 84.0;
+        final pages = (widget.subjects.length / 10).ceil();
+        final start = page * 10;
 
         final layout = DualRingGeometry.solve(
           fabCenter: center,
           viewport: size,
-          subjects: kSubjects,
+          subjects: widget.subjects.skip(start).take(10).toList(),
           buttonDiameter: btnDiam,
         );
 
@@ -271,7 +301,35 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
               ),
             ),
 
-            // 10 plush subject buttons flying out from FAB center
+            if (pages > 1)
+              Positioned(
+                right: 20,
+                bottom: 103,
+                child: Material(
+                  elevation: 3,
+                  color: t.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(24),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: '上一组科目',
+                        onPressed: () =>
+                            setState(() => page = (page + pages - 1) % pages),
+                        icon: const Icon(Icons.chevron_left_rounded),
+                      ),
+                      Text('${page + 1} / $pages'),
+                      IconButton(
+                        tooltip: '下一组科目',
+                        onPressed: () =>
+                            setState(() => page = (page + 1) % pages),
+                        icon: const Icon(Icons.chevron_right_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            // Up to ten subjects on each page.
             for (final p in layout.placements)
               _buildRingButton(p, center, layout.buttonDiameter, t),
           ],
@@ -289,8 +347,8 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
     final delayFraction =
         ((placement.ringIndex == 1 ? 0.0 : 0.14) + placement.orderInRing * 0.04)
             .clamp(0.0, 0.55);
-    final localT =
-        ((_anim.value - delayFraction) / (1.0 - delayFraction)).clamp(0.0, 1.0);
+    final localT = ((_anim.value - delayFraction) / (1.0 - delayFraction))
+        .clamp(0.0, 1.0);
     final curved = Curves.easeOutBack.transform(localT);
 
     final pos = Offset.lerp(center, placement.position, curved)!;
@@ -310,29 +368,31 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
           child: Container(
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: t.surfaceContainerHighest,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  t.surfaceContainerHighest,
+                  Color.alphaBlend(
+                    accent.withValues(alpha: t.isDark ? .12 : .08),
+                    t.surfaceContainerHighest,
+                  ),
+                ],
+              ),
               border: Border.all(
-                color: t.outlineVariant.withValues(alpha: t.isDark ? 0.9 : 0.85),
+                color: accent.withValues(alpha: count > 0 ? .46 : .18),
                 width: 1.0,
               ),
-              // 3-layer soft elevation shadow matching original `.subject-ring__btn`
-              boxShadow: <BoxShadow>[
+              boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: t.isDark ? 0.36 : 0.14),
-                  blurRadius: 3,
-                  offset: const Offset(0, 1),
+                  color: accent.withValues(alpha: .12),
+                  blurRadius: 20,
+                  offset: const Offset(0, 7),
                 ),
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: t.isDark ? 0.30 : 0.12),
-                  blurRadius: 12,
-                  spreadRadius: 1,
-                  offset: const Offset(0, 6),
-                ),
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: t.isDark ? 0.24 : 0.09),
-                  blurRadius: 24,
-                  spreadRadius: 2,
-                  offset: const Offset(0, 12),
+                  color: Colors.black.withValues(alpha: t.isDark ? .22 : .07),
+                  blurRadius: 6,
+                  offset: const Offset(0, 3),
                 ),
               ],
             ),
@@ -364,12 +424,18 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Text(
-                          placement.subject.name,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: t.onSurface,
+                        SizedBox(
+                          width: diameter * .77,
+                          child: Text(
+                            placement.subject.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: t.onSurface,
+                            ),
                           ),
                         ),
                       ],
@@ -377,17 +443,26 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
                     // Subtle accent indicator dot when subject already has items today
                     if (count > 0)
                       Positioned(
-                        right: 13,
-                        top: 13,
+                        right: 10,
+                        top: 10,
                         child: Container(
-                          width: 8,
-                          height: 8,
+                          width: 20,
+                          height: 20,
+                          alignment: Alignment.center,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: accent,
                             border: Border.all(
                               color: t.surfaceContainerHighest,
                               width: 1.5,
+                            ),
+                          ),
+                          child: Text(
+                            count > 99 ? '99+' : '$count',
+                            style: TextStyle(
+                              color: t.surface,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 10,
                             ),
                           ),
                         ),
@@ -454,6 +529,22 @@ class _AmbientRingPlatesPainter extends CustomPainter {
         stops: const <double>[0.0, 0.45, 0.75, 1.0],
       ).createShader(innerRect);
     canvas.drawCircle(center, innerR, innerPaint);
+    final arc = Paint()
+      ..color = (isDark ? Colors.white : const Color(0xff006d40)).withValues(
+        alpha: .18 * progress,
+      )
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round;
+    for (final radius in [innerRadius, outerRadius]) {
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: radius * progress),
+        math.pi,
+        math.pi * .56,
+        false,
+        arc,
+      );
+    }
   }
 
   @override

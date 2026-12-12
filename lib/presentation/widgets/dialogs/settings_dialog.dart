@@ -8,17 +8,15 @@ import 'package:material_ui/material_ui.dart';
 import '../../../application/providers/desktop_shell_controller.dart';
 import '../../../application/providers/homework_controller.dart';
 import '../../../core/constants/app_constants.dart';
-import '../../../core/constants/bubble_themes.dart';
-import '../../../core/constants/subjects.dart';
+import 'subject_settings.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../domain/entities/homework_db.dart';
 import '../../../domain/entities/update_manifest.dart';
 import '../../common/modal_dialog_helper.dart';
-import 'background_market_dialog.dart';
 import 'share_preview_dialog.dart';
 
 /// Complete 4-tab MD3 NavigationRail Settings Dialog:
-/// 0: 显示与外观 | 1: 学科与作业本 | 2: 云同步与 AI | 3: 数据管理
+/// 0: 显示与外观 | 1: 科目与作业本 | 2: 云同步与 AI | 3: 数据管理
 class SettingsDialog extends ConsumerStatefulWidget {
   const SettingsDialog({super.key, this.initialTab = 0});
 
@@ -30,13 +28,11 @@ class SettingsDialog extends ConsumerStatefulWidget {
 
 class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   late int _tab;
-  String _selectedSubjectId = kSubjects.first.id;
+  double? _previewScale;
   bool _busy = false;
   String _aiMsg = '';
   UpdateCheckResult? _updateResult;
 
-  final TextEditingController _newBookCtrl = TextEditingController();
-  final TextEditingController _newWordCtrl = TextEditingController();
   final TextEditingController _activationCodeCtrl = TextEditingController();
   final TextEditingController _apiKeyCtrl = TextEditingController();
   final TextEditingController _customBaseCtrl = TextEditingController();
@@ -48,7 +44,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   @override
   void initState() {
     super.initState();
-    _tab = widget.initialTab.clamp(0, 3);
+    _tab = widget.initialTab.clamp(0, 4);
     final db = ref.read(homeworkControllerProvider).db;
     _apiKeyCtrl.text = db.ai.key;
     _customBaseCtrl.text = db.ai.base;
@@ -60,8 +56,6 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
 
   @override
   void dispose() {
-    _newBookCtrl.dispose();
-    _newWordCtrl.dispose();
     _activationCodeCtrl.dispose();
     _apiKeyCtrl.dispose();
     _customBaseCtrl.dispose();
@@ -85,7 +79,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
           children: <Widget>[
             // Left MD3 NavigationRail
             Container(
-              width: 196,
+              width: 202,
               padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
               decoration: BoxDecoration(
                 color: t.surfaceContainer,
@@ -98,13 +92,23 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 children: <Widget>[
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Text(
-                      '${AppConstants.appName}设置',
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                        color: t.onSurface,
-                      ),
+                    child: Row(
+                      children: [
+                        Image.asset(
+                          'assets/icons/icon64.png',
+                          width: 33,
+                          height: 33,
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          '${AppConstants.appName}设置',
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: t.onSurface,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -115,8 +119,14 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     onTap: () => setState(() => _tab = 0),
                   ),
                   _RailTab(
+                    icon: Icons.dashboard_customize_outlined,
+                    label: '卡片样式',
+                    selected: _tab == 4,
+                    onTap: () => setState(() => _tab = 4),
+                  ),
+                  _RailTab(
                     icon: Icons.menu_book_rounded,
-                    label: '学科与作业本',
+                    label: '科目与作业本',
                     selected: _tab == 1,
                     onTap: () => setState(() => _tab = 1),
                   ),
@@ -156,9 +166,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                         Text(
                           const <String>[
                             '显示与外观',
-                            '学科与作业本',
+                            '科目与作业本',
                             '云同步与 AI',
                             '数据管理',
+                            '卡片样式',
                           ][_tab],
                           style: TextStyle(
                             fontSize: 22,
@@ -176,9 +187,11 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     const SizedBox(height: 14),
                     Expanded(
                       child: SingleChildScrollView(
+                        key: ValueKey(_tab),
                         child: switch (_tab) {
                           0 => _buildDisplayTab(hwState.db, t),
-                          1 => _buildSubjectTab(hwState.db, t),
+                          1 => const SubjectSettings(),
+                          4 => const SubjectSettings(studio: true),
                           2 => _buildSyncAiTab(hwState.db, t),
                           _ => _buildDataTab(hwState, t),
                         },
@@ -203,6 +216,17 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.dashboard_customize_outlined, color: t.primary),
+          title: const Text('卡片样式'),
+          subtitle: const Text('为每个科目单独设计背景，拖动元素调整布局'),
+          trailing: FilledButton.tonal(
+            onPressed: () => setState(() => _tab = 4),
+            child: const Text('设计卡片'),
+          ),
+        ),
+        const Divider(height: 24),
         const Text('界面主题', style: TextStyle(fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
         Row(
@@ -231,13 +255,19 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         const SizedBox(height: 16),
         const Divider(),
         ListTile(
-          title: Text('整屏字号（${(db.prefs.scale * 100).round()}%）'),
+          title: Text(
+            '整屏字号（${((_previewScale ?? db.prefs.scale) * 100).round()}%）',
+          ),
           subtitle: Slider(
-            value: db.prefs.scale,
+            value: _previewScale ?? db.prefs.scale,
             min: AppConstants.minScale,
             max: AppConstants.maxScale,
             divisions: 50,
-            onChanged: ctrl.setZoomScale,
+            onChanged: (v) => setState(() => _previewScale = v),
+            onChangeEnd: (v) {
+              setState(() => _previewScale = null);
+              ctrl.setZoomScale(v);
+            },
           ),
           trailing: TextButton(
             onPressed: () => ctrl.setZoomScale(AppConstants.defaultScale),
@@ -248,7 +278,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         ListTile(
           leading: Icon(Icons.picture_in_picture_alt_rounded, color: t.primary),
           title: const Text('切换小窗置顶模式'),
-          subtitle: const Text('单窗无缝变形为紧凑置顶浮窗，跨平台零崩'),
+          subtitle: const Text('浮在课件上方，随时展开完整看板'),
           trailing: FilledButton.tonal(
             onPressed: () {
               Navigator.of(context).pop();
@@ -256,208 +286,6 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
             },
             child: const Text('打开小窗'),
           ),
-        ),
-      ],
-    );
-  }
-
-  // ---------------- Tab 1: Subjects, Books & Quick Words ----------------
-
-  Widget _buildSubjectTab(HomeworkDb db, ZuoyetieTokens t) {
-    final ctrl = ref.read(homeworkControllerProvider.notifier);
-    final sub = subjectById(_selectedSubjectId)!;
-    final books = List<BookEntry>.from(db.booksOf(_selectedSubjectId));
-    final words = List<String>.from(db.wordsOf(_selectedSubjectId));
-    final bgCfg = db.cardBg[_selectedSubjectId];
-    final bubbleSpec =
-        (bgCfg?.enabled ?? false) ? kBubbleThemeMap[bgCfg!.theme] : null;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        // 5x2 Subject Picker
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            for (final s in kSubjects)
-              ChoiceChip(
-                avatar: Icon(s.icon, size: 16, color: s.accentForTheme(t.themeId)),
-                label: Text(s.name),
-                selected: s.id == _selectedSubjectId,
-                onSelected: (_) => setState(() => _selectedSubjectId = s.id),
-              ),
-          ],
-        ),
-        const SizedBox(height: 16),
-
-        // Bubble theme preview + open market
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: t.surfaceContainer,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Row(
-            children: <Widget>[
-              Icon(Icons.auto_fix_high_rounded,
-                  color: sub.accentForTheme(t.themeId)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      '${sub.name}卡片气泡主题：${bubbleSpec == null ? '素卡（默认）' : '${bubbleSpec.name} · ${bubbleSpec.mascotName}'}',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    Text(
-                      '可为每个科目单独挑选 20 套主题气泡与贴纸',
-                      style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-              FilledButton.tonal(
-                onPressed: () => showZuoyetieDialog<void>(
-                  context: context,
-                  builder: (_) => BackgroundMarketDialog(
-                    subject: sub,
-                    currentThemeId: bgCfg?.theme,
-                    onSelectTheme: (themeId) =>
-                        ctrl.setCardBackground(sub.id, themeId),
-                  ),
-                ),
-                child: const Text('打开背景市场'),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 18),
-
-        // Books CRUD
-        Row(
-          children: <Widget>[
-            Text('${sub.name}作业本（${books.length}）',
-                style: const TextStyle(fontWeight: FontWeight.w700)),
-            const Spacer(),
-            TextButton(
-              onPressed: ctrl.resetDefaultBooks,
-              child: const Text('恢复全部默认作业本'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        for (var i = 0; i < books.length; i++)
-          ListTile(
-            dense: true,
-            title: Text(books[i].name),
-            leading: ActionChip(
-              label: Text(books[i].kind == BookKind.lesson ? '课时' : '页码'),
-              onPressed: () {
-                books[i] = books[i].copyWith(
-                  kind: books[i].kind == BookKind.lesson
-                      ? BookKind.page
-                      : BookKind.lesson,
-                );
-                ctrl.setSubjectBooks(sub.id, books);
-              },
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if (i > 0)
-                  IconButton(
-                    tooltip: '上移',
-                    icon: const Icon(Icons.arrow_upward_rounded, size: 18),
-                    onPressed: () {
-                      final tmp = books.removeAt(i);
-                      books.insert(i - 1, tmp);
-                      ctrl.setSubjectBooks(sub.id, books);
-                    },
-                  ),
-                IconButton(
-                  tooltip: '删除',
-                  icon: Icon(Icons.delete_outline_rounded,
-                      size: 18, color: books.length > 1 ? t.error : t.outline),
-                  onPressed: books.length <= 1
-                      ? null
-                      : () {
-                          books.removeAt(i);
-                          ctrl.setSubjectBooks(sub.id, books);
-                        },
-                ),
-              ],
-            ),
-          ),
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: TextField(
-                controller: _newBookCtrl,
-                decoration: const InputDecoration(
-                  hintText: '新增作业本名称（如：错题本）',
-                  isDense: true,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.tonal(
-              onPressed: () {
-                final name = _newBookCtrl.text.trim();
-                if (name.isEmpty) return;
-                books.add(BookEntry(name: name, kind: BookKind.page));
-                ctrl.setSubjectBooks(sub.id, books);
-                _newBookCtrl.clear();
-              },
-              child: const Text('添加作业本'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-
-        // Quick Words CRUD
-        Text('${sub.name}高频任务词（${words.length}）',
-            style: const TextStyle(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            for (var i = 0; i < words.length; i++)
-              InputChip(
-                label: Text(words[i]),
-                onDeleted: () {
-                  words.removeAt(i);
-                  ctrl.setSubjectWords(sub.id, words);
-                },
-              ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: TextField(
-                controller: _newWordCtrl,
-                decoration: const InputDecoration(
-                  hintText: '新增任务词（如：背古诗 / 听写）',
-                  isDense: true,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.tonal(
-              onPressed: () {
-                final w = _newWordCtrl.text.trim();
-                if (w.isEmpty || words.contains(w)) return;
-                words.add(w);
-                ctrl.setSubjectWords(sub.id, words);
-                _newWordCtrl.clear();
-              },
-              child: const Text('添加任务词'),
-            ),
-          ],
         ),
       ],
     );
@@ -563,8 +391,14 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                   DropdownButton<String>(
                     value: db.ai.asrProvider,
                     items: const <DropdownMenuItem<String>>[
-                      DropdownMenuItem(value: 'cloud', child: Text('贴云（DeepSeek ASR）')),
-                      DropdownMenuItem(value: 'minimax', child: Text('MiniMax (BYOK)')),
+                      DropdownMenuItem(
+                        value: 'cloud',
+                        child: Text('贴云（DeepSeek ASR）'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'minimax',
+                        child: Text('MiniMax (BYOK)'),
+                      ),
                       DropdownMenuItem(value: 'custom', child: Text('自定义兼容接口')),
                     ],
                     onChanged: (v) {
@@ -582,8 +416,14 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     value: db.ai.llmProvider,
                     items: const <DropdownMenuItem<String>>[
                       DropdownMenuItem(value: 'cloud', child: Text('贴云内置模型')),
-                      DropdownMenuItem(value: 'minimax', child: Text('MiniMax (BYOK)')),
-                      DropdownMenuItem(value: 'custom', child: Text('自定义 OpenAI 兼容')),
+                      DropdownMenuItem(
+                        value: 'minimax',
+                        child: Text('MiniMax (BYOK)'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'custom',
+                        child: Text('自定义 OpenAI 兼容'),
+                      ),
                     ],
                     onChanged: (v) {
                       if (v != null) {
@@ -627,11 +467,13 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 Row(
                   children: <Widget>[
                     FilledButton.tonal(
-                      onPressed: () => ctrl.updateAiConfig(db.ai.copyWith(
-                        key: _apiKeyCtrl.text.trim(),
-                        base: _customBaseCtrl.text.trim(),
-                        model: _customModelCtrl.text.trim(),
-                      )),
+                      onPressed: () => ctrl.updateAiConfig(
+                        db.ai.copyWith(
+                          key: _apiKeyCtrl.text.trim(),
+                          base: _customBaseCtrl.text.trim(),
+                          model: _customModelCtrl.text.trim(),
+                        ),
+                      ),
                       child: const Text('保存 API 配置'),
                     ),
                     const SizedBox(width: 8),
@@ -737,11 +579,13 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
               Row(
                 children: <Widget>[
                   FilledButton.tonal(
-                    onPressed: () => ctrl.updateSyncConfig(db.sync.copyWith(
-                      owner: _giteeOwnerCtrl.text.trim(),
-                      repo: _giteeRepoCtrl.text.trim(),
-                      token: _giteeTokenCtrl.text.trim(),
-                    )),
+                    onPressed: () => ctrl.updateSyncConfig(
+                      db.sync.copyWith(
+                        owner: _giteeOwnerCtrl.text.trim(),
+                        repo: _giteeRepoCtrl.text.trim(),
+                        token: _giteeTokenCtrl.text.trim(),
+                      ),
+                    ),
                     child: const Text('保存配置'),
                   ),
                   const SizedBox(width: 8),
@@ -749,9 +593,8 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     onPressed: () async {
                       final r = await ctrl.syncDownloadNow();
                       if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(r.message)),
-                        );
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text(r.message)));
                       }
                     },
                     child: const Text('从云端恢复（合并）'),
@@ -761,9 +604,8 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     onPressed: () async {
                       final r = await ctrl.syncUploadNow();
                       if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(r.message)),
-                        );
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text(r.message)));
                       }
                     },
                     child: const Text('立即上传'),
@@ -829,7 +671,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         ListTile(
           leading: const Icon(Icons.download_rounded),
           title: const Text('导出全部作业（JSON 备份）'),
-          subtitle: const Text('自动脱敏，不包含云同步 Token 与 AI 密钥'),
+          subtitle: const Text('包含卡片图片和科目设置，不包含云同步与 AI 密钥'),
           trailing: FilledButton.tonal(
             onPressed: () => _saveTextFile(
               suggestedName: '作业数据-${hwState.activeDate}.json',
@@ -898,10 +740,14 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text('危险操作：抹掉全部数据',
-                        style: TextStyle(fontWeight: FontWeight.w800)),
-                    Text('清空本地所有日期的作业记录与自定义设置，操作不可恢复',
-                        style: TextStyle(fontSize: 12)),
+                    Text(
+                      '危险操作：抹掉全部数据',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      '清空本地所有日期的作业记录与自定义设置，操作不可恢复',
+                      style: TextStyle(fontSize: 12),
+                    ),
                   ],
                 ),
               ),
@@ -911,7 +757,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                   foregroundColor: Colors.white,
                 ),
                 onPressed: () async {
-                  final ok = await showDialog<bool>(
+                  final ok = await showZuoyetieDialog<bool>(
                     context: context,
                     builder: (ctx) => AlertDialog(
                       title: const Text('确认抹掉全部数据？'),
@@ -960,9 +806,8 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     if (loc == null) return;
     await File(loc.path).writeAsString(content, flush: true);
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已保存：${loc.path}')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('已保存：${loc.path}')));
     }
   }
 
@@ -977,15 +822,13 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       final raw = await file.readAsString();
       await ref.read(homeworkControllerProvider.notifier).importJsonData(raw);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已成功导入并合并作业数据')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('已成功导入并合并作业数据')));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('导入失败：$e')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('导入失败：$e')));
       }
     }
   }
@@ -1014,20 +857,18 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         _apiKeyCtrl.text = nextAi.key;
       } else if (map['minimax'] is Map) {
         final mm = map['minimax'] as Map<dynamic, dynamic>;
-        await ctrl.updateAiConfig(db.ai.copyWith(
-          key: (mm['key'] ?? db.ai.key).toString(),
-        ));
+        await ctrl.updateAiConfig(
+          db.ai.copyWith(key: (mm['key'] ?? db.ai.key).toString()),
+        );
       }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('配置文件已导入')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('配置文件已导入')));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('配置文件解析失败：$e')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('配置文件解析失败：$e')));
       }
     }
   }
@@ -1051,24 +892,29 @@ class _RailTab extends StatelessWidget {
     final t = ZuoyetieTokens.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
-      child: ListTile(
-        dense: true,
-        selected: selected,
-        selectedTileColor: t.primaryContainer,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        leading: Icon(
-          icon,
-          size: 20,
-          color: selected ? t.onPrimaryContainer : t.onSurfaceVariant,
-        ),
-        title: Text(
-          label,
-          style: TextStyle(
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? t.onPrimaryContainer : t.onSurface,
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          dense: true,
+          selected: selected,
+          selectedTileColor: t.primaryContainer,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
           ),
+          leading: Icon(
+            icon,
+            size: 20,
+            color: selected ? t.onPrimaryContainer : t.onSurfaceVariant,
+          ),
+          title: Text(
+            label,
+            style: TextStyle(
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? t.onPrimaryContainer : t.onSurface,
+            ),
+          ),
+          onTap: onTap,
         ),
-        onTap: onTap,
       ),
     );
   }
@@ -1167,10 +1013,12 @@ class _SectionCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(title,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+          Text(
+            title,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+          ),
           const SizedBox(height: 10),
-          child,
+          Material(type: MaterialType.transparency, child: child),
         ],
       ),
     );

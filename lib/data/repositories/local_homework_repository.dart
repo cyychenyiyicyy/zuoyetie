@@ -5,7 +5,6 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/constants/app_constants.dart';
-import '../../core/constants/subjects.dart';
 import '../../core/utils/date_utils.dart';
 import '../../core/utils/id_generator.dart';
 import '../../domain/entities/homework_db.dart';
@@ -109,7 +108,15 @@ class LocalHomeworkRepository implements HomeworkRepository {
   }
 
   @override
-  Future<void> save(HomeworkDb db) async {
+  Future<void> save(HomeworkDb db) {
+    final next = _writes.then((_) => _save(db));
+    _writes = next.catchError((Object _) {});
+    return next;
+  }
+
+  Future<void> _writes = Future<void>.value();
+
+  Future<void> _save(HomeworkDb db) async {
     final dir = await getDataDirectoryPath();
     final mainFile = File(p.join(dir, 'data.json'));
     final bakFile = File(p.join(dir, 'data.json.bak'));
@@ -149,7 +156,7 @@ class LocalHomeworkRepository implements HomeworkRepository {
     final map = db.dayMap(dateKey);
     var total = 0;
 
-    for (final s in kSubjects) {
+    for (final s in db.allSubjects) {
       final list = map[s.id];
       if (list == null || list.isEmpty) continue;
       buf.writeln('## ${s.name}（${list.length} 项）');
@@ -212,6 +219,6 @@ class LocalHomeworkRepository implements HomeworkRepository {
       }
     }
 
-    return current.copyWith(days: mergedDays);
+    return current.mergeSettings(incoming).copyWith(days: mergedDays);
   }
 }

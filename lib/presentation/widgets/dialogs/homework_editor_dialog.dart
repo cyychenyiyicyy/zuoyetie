@@ -14,6 +14,8 @@ import '../../../domain/entities/homework_db.dart';
 import '../../../domain/entities/homework_item.dart';
 import '../../../domain/entities/textbook_catalog.dart';
 import '../../common/voice_text_field.dart';
+import '../../common/modal_dialog_helper.dart';
+import 'subject_settings.dart';
 
 enum _Step2Mode { page, lesson, chineseRecite, englishRecite, correct, generic }
 
@@ -79,7 +81,8 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
 
   TextbookCatalog? _catalog;
 
-  SubjectConfig get _subject => subjectById(widget.subjectId)!;
+  SubjectConfig get _subject =>
+      ref.read(homeworkControllerProvider).db.subject(widget.subjectId)!;
 
   @override
   void initState() {
@@ -113,6 +116,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
   }
 
   _Step2Mode _detectMode(String bookName, BookKind? explicitKind) {
+    if (explicitKind == BookKind.page) return _Step2Mode.page;
     if (explicitKind == BookKind.lesson || bookName.contains('导学案')) {
       return _Step2Mode.lesson;
     }
@@ -127,14 +131,23 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     if (RegExp(r'订正|错题').hasMatch(bookName)) {
       return _Step2Mode.correct;
     }
-    if (explicitKind == BookKind.page) return _Step2Mode.page;
-    final words = ref.read(homeworkControllerProvider).db.wordsOf(widget.subjectId);
+
+    final words = ref
+        .read(homeworkControllerProvider)
+        .db
+        .wordsOf(widget.subjectId);
     if (words.contains(bookName)) return _Step2Mode.generic;
     return _Step2Mode.page;
   }
 
   void _pickBookOrWord(String name, {BookKind? kind, HomeworkItem? prefill}) {
-    final mode = _detectMode(name, kind);
+    final matched = ref
+        .read(homeworkControllerProvider)
+        .db
+        .booksOf(widget.subjectId)
+        .where((b) => b.name == name)
+        .firstOrNull;
+    final mode = _detectMode(name, kind ?? matched?.kind);
     setState(() {
       _pickedBook = name;
       _mode = mode;
@@ -149,12 +162,20 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
       _dueCtrl.text = prefill?.due ?? '';
       _noteCtrl.text = prefill?.note ?? '';
       _showQuestionBuilder = false;
+      _showMoreDue = false;
+      _dueDay = '不设';
+      _duePeriod = '不限';
+      _selectedChapter = '全部章节';
+      _lessonSearch = '';
+      _lessonSearchCtrl.clear();
+      _questionPage = 0;
       _selectedNumbers.clear();
     });
   }
 
   void _beginEdit(HomeworkItem item) {
-    final isComplex = item.book.length > 16 ||
+    final isComplex =
+        item.book.length > 16 ||
         item.detail.length > 28 ||
         item.note.length > 36;
     if (isComplex) {
@@ -177,11 +198,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
       _editing = item;
       _tabIndex = 0;
     });
-    _pickBookOrWord(
-      item.book,
-      kind: matchedBook?.kind,
-      prefill: item,
-    );
+    _pickBookOrWord(item.book, kind: matchedBook?.kind, prefill: item);
   }
 
   void _cancelEdit() {
@@ -199,7 +216,18 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     });
   }
 
-  Future<void> _submit() async {
+  bool _saving = false;
+  Future<void> _submit({bool again = false}) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await _persist(again);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _persist(bool again) async {
     final ctrl = ref.read(homeworkControllerProvider.notifier);
     late final String book;
     late final String detail;
@@ -214,9 +242,8 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
       note = _customNoteCtrl.text.trim();
     } else {
       if (_quickStep == 1 || _pickedBook.trim().isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('请先选择一本作业本或任务')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('请先选择一本作业本或任务')));
         return;
       }
       book = _pickedBook.trim();
@@ -227,9 +254,8 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     }
 
     if (book.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请填写作业名称')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请填写作业名称')));
       return;
     }
 
@@ -254,7 +280,12 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
         lessonTitle: lessonTitle,
       );
     }
-    _cancelEdit();
+    if (!mounted) return;
+    if (again) {
+      _cancelEdit();
+    } else {
+      Navigator.pop(context);
+    }
   }
 
   @override
@@ -262,7 +293,11 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     final hwState = ref.watch(homeworkControllerProvider);
     final t = ZuoyetieTokens.of(context);
     final accent = _subject.accentForTheme(t.themeId);
-    final todayItems = hwState.db.itemsFor(hwState.activeDate, widget.subjectId);
+    final archived = hwState.db.archived.contains(widget.subjectId);
+    final todayItems = hwState.db.itemsFor(
+      hwState.activeDate,
+      widget.subjectId,
+    );
 
     return Dialog(
       insetPadding: const EdgeInsets.all(24),
@@ -285,25 +320,29 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                     child: Icon(_subject.icon, color: accent),
                   ),
                   const SizedBox(width: 10),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        _editing == null
-                            ? '${_subject.name} · 添加作业'
-                            : '${_subject.name} · 编辑作业',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: t.onSurface,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          _editing == null
+                              ? '${_subject.name} · 添加作业'
+                              : '${_subject.name} · 编辑作业',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: t.onSurface,
+                          ),
                         ),
-                      ),
-                      Text(
-                        ZuoyetieDateUtils.formatDisplay(hwState.activeDate),
-                        style:
-                            TextStyle(fontSize: 12, color: t.onSurfaceVariant),
-                      ),
-                    ],
+                        Text(
+                          ZuoyetieDateUtils.formatDisplay(hwState.activeDate),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: t.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(width: 24),
                   SegmentedButton<int>(
@@ -320,10 +359,21 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                       ),
                     ],
                     selected: <int>{_tabIndex},
-                    onSelectionChanged: (s) =>
-                        setState(() => _tabIndex = s.first),
+                    onSelectionChanged: (s) => setState(() {
+                      if (s.first == 1 && _quickStep == 2) {
+                        _customTitleCtrl.text = _pickedBook;
+                        _customBodyCtrl.text = [
+                          _detailText,
+                          if (_lessonTitle.isNotEmpty &&
+                              !_detailText.contains(_lessonTitle))
+                            _lessonTitle,
+                        ].join(' ').trim();
+                        _customNoteCtrl.text = _noteCtrl.text;
+                      }
+                      _tabIndex = s.first;
+                    }),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 18),
                   IconButton(
                     tooltip: '关闭',
                     onPressed: () => Navigator.of(context).pop(),
@@ -333,6 +383,57 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
               ),
               const SizedBox(height: 14),
 
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: .08),
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      _tabIndex == 1
+                          ? Icons.edit_note_rounded
+                          : Icons.touch_app_rounded,
+                      color: accent,
+                      size: 21,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        archived
+                            ? '科目已删除，可修改已有作业或在设置中恢复科目'
+                            : _tabIndex == 1
+                            ? '自由填写作业名称和要求，完成后保存'
+                            : _quickStep == 1
+                            ? '1  选择作业本或任务词     ›     2  填写内容'
+                            : '2  填写内容    ·    ${_mode == _Step2Mode.page
+                                  ? '输入页码或序号'
+                                  : _mode == _Step2Mode.lesson
+                                  ? '选择或填写课时'
+                                  : '选择要求或自由填写'}',
+                        style: TextStyle(
+                          color: accent,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (!archived)
+                      TextButton.icon(
+                        onPressed: () => showZuoyetieDialog<void>(
+                          context: context,
+                          builder: (_) => BookSettings(subject: _subject),
+                        ),
+                        icon: const Icon(Icons.menu_book_rounded, size: 17),
+                        label: const Text('作业本设置'),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
               // Split 2-pane content (1.75 : 0.85)
               Expanded(
                 child: Row(
@@ -347,13 +448,24 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                           color: t.surfaceContainer,
                           borderRadius: BorderRadius.circular(20),
                         ),
-                        child: _tabIndex == 0
-                            ? (_quickStep == 1
-                                ? _buildStep1(hwState.db, hwState.activeDate, t,
-                                    accent)
-                                : _buildStep2(hwState.db, hwState.activeDate, t,
-                                    accent))
-                            : _buildCustomTab(t),
+                        child: KeyedSubtree(
+                          key: ValueKey(_tabIndex == 1 ? 3 : _quickStep),
+                          child: _tabIndex == 0
+                              ? (_quickStep == 1
+                                    ? _buildStep1(
+                                        hwState.db,
+                                        hwState.activeDate,
+                                        t,
+                                        accent,
+                                      )
+                                    : _buildStep2(
+                                        hwState.db,
+                                        hwState.activeDate,
+                                        t,
+                                        accent,
+                                      ))
+                              : _buildCustomTab(t),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -398,14 +510,34 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                     ),
                     const SizedBox(width: 10),
                   ],
+                  if (!archived &&
+                      _editing == null &&
+                      (_tabIndex == 1 || _quickStep == 2)) ...[
+                    TextButton(
+                      onPressed: _saving ? null : () => _submit(again: true),
+                      child: const Text('保存并继续'),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   FilledButton.icon(
-                    onPressed: (_tabIndex == 1 || _quickStep == 2)
-                        ? _submit
+                    onPressed:
+                        !_saving &&
+                            (!archived || _editing != null) &&
+                            (_tabIndex == 1 || _quickStep == 2)
+                        ? () => _submit()
                         : null,
-                    icon: Icon(_editing == null
-                        ? Icons.check_rounded
-                        : Icons.save_rounded),
-                    label: Text(_editing == null ? '添加到今天的作业' : '保存修改'),
+                    icon: Icon(
+                      _editing == null
+                          ? Icons.check_rounded
+                          : Icons.save_rounded,
+                    ),
+                    label: Text(
+                      _editing == null
+                          ? (hwState.isViewingToday
+                                ? '添加到今天'
+                                : '添加到 ${hwState.activeDate.substring(5)}')
+                          : '保存修改',
+                    ),
                     style: FilledButton.styleFrom(
                       backgroundColor: t.primary,
                       foregroundColor: t.onPrimary,
@@ -437,8 +569,9 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
         db.aiPick[activeDate]?[widget.subjectId]?.names ?? const <String>[];
     final books = _sortedBooksWithHistory(db, activeDate);
     final visibleCap = aiPickNames.isNotEmpty ? 4 : 6;
-    final shownBooks =
-        _expandAllBooks ? books : books.take(visibleCap).toList();
+    final shownBooks = _expandAllBooks
+        ? books
+        : books.take(visibleCap).toList();
 
     final words = List<String>.from(db.wordsOf(widget.subjectId));
     if (ZuoyetieDateUtils.isWeekendSoon()) {
@@ -456,7 +589,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
           // 1. Carry-over from most recent prior date
           if (carryItems.isNotEmpty) ...<Widget>[
             Text(
-              '延续上次（点击预填，点 + 直接复用）',
+              '最近使用 · 点击预填，点 + 直接添加',
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
@@ -500,22 +633,27 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                           ),
                         ),
                         IconButton(
-                          tooltip: '一键添加到今天',
+                          tooltip: '添加到当前日期',
                           visualDensity: VisualDensity.compact,
                           onPressed: () {
-                            unawaited(ref
-                                .read(homeworkControllerProvider.notifier)
-                                .addHomework(
-                                  subjectId: widget.subjectId,
-                                  book: item.book,
-                                  detail: item.detail,
-                                  due: item.due,
-                                  note: item.note,
-                                  lessonTitle: item.lessonTitle,
-                                ));
+                            unawaited(
+                              ref
+                                  .read(homeworkControllerProvider.notifier)
+                                  .addHomework(
+                                    subjectId: widget.subjectId,
+                                    book: item.book,
+                                    detail: item.detail,
+                                    due: item.due,
+                                    note: item.note,
+                                    lessonTitle: item.lessonTitle,
+                                  ),
+                            );
                           },
-                          icon: Icon(Icons.add_circle_rounded,
-                              color: accent, size: 20),
+                          icon: Icon(
+                            Icons.add_circle_rounded,
+                            color: accent,
+                            size: 20,
+                          ),
                         ),
                       ],
                     ),
@@ -557,6 +695,11 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
             const SizedBox(height: 16),
           ],
 
+          if (books.isEmpty && words.isEmpty)
+            const ListTile(
+              title: Text('还没有快捷选项'),
+              subtitle: Text('通过「作业本设置」添加，或使用「自定义」直接录入。'),
+            ),
           // 3. Books grid
           Row(
             children: <Widget>[
@@ -573,9 +716,9 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                 TextButton(
                   onPressed: () =>
                       setState(() => _expandAllBooks = !_expandAllBooks),
-                  child: Text(_expandAllBooks
-                      ? '收起'
-                      : '展开全部 (${books.length})'),
+                  child: Text(
+                    _expandAllBooks ? '收起' : '展开全部 (${books.length})',
+                  ),
                 ),
             ],
           ),
@@ -586,7 +729,8 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
             children: <Widget>[
               for (final b in shownBooks)
                 InkWell(
-                  onTap: () => _pickBookOrWord(b.entry.name, kind: b.entry.kind),
+                  onTap: () =>
+                      _pickBookOrWord(b.entry.name, kind: b.entry.kind),
                   borderRadius: BorderRadius.circular(16),
                   child: Container(
                     width: 196,
@@ -594,9 +738,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                     decoration: BoxDecoration(
                       color: t.surfaceContainerLow,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: accent.withValues(alpha: 0.30),
-                      ),
+                      border: Border.all(color: accent.withValues(alpha: 0.30)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -670,10 +812,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
             runSpacing: 8,
             children: <Widget>[
               for (final w in words)
-                ActionChip(
-                  label: Text(w),
-                  onPressed: () => _pickBookOrWord(w),
-                ),
+                ActionChip(label: Text(w), onPressed: () => _pickBookOrWord(w)),
             ],
           ),
         ],
@@ -724,19 +863,18 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
           ),
           const SizedBox(height: 14),
 
+          _options(t, accent), const SizedBox(height: 10),
           // Mode body
           switch (_mode) {
             _Step2Mode.page => _buildModeAPageKeypad(db, activeDate, t, accent),
-            _Step2Mode.lesson => _buildModeBLessonCatalog(db, activeDate, t, accent),
+            _Step2Mode.lesson => _buildModeBLessonCatalog(
+              db,
+              activeDate,
+              t,
+              accent,
+            ),
             _ => _buildModeCSmartCombo(db, t, accent),
           },
-
-          const SizedBox(height: 16),
-          const Divider(),
-          const SizedBox(height: 10),
-
-          // Persistent Extra: Due + Note + Question Builder
-          _buildPersistentExtra(t, accent),
         ],
       ),
     );
@@ -796,8 +934,11 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
             children: <Widget>[
               for (final s in suggestions)
                 ActionChip(
-                  avatar: Icon(Icons.auto_fix_high_rounded,
-                      size: 16, color: accent),
+                  avatar: Icon(
+                    Icons.auto_fix_high_rounded,
+                    size: 16,
+                    color: accent,
+                  ),
                   label: Text(s.label),
                   onPressed: () => setState(() => _detailText = s.value),
                 ),
@@ -873,6 +1014,12 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                     child: FilledButton.tonal(
                       onPressed: () => appendKey(k),
                       style: FilledButton.styleFrom(
+                        backgroundColor: k == 'CLEAR' || k == 'BKSP'
+                            ? accent.withValues(alpha: .13)
+                            : t.surfaceContainerLow,
+                        foregroundColor: k == 'CLEAR' || k == 'BKSP'
+                            ? accent
+                            : t.onSurface,
                         minimumSize: const Size(0, 46),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
@@ -928,15 +1075,16 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
   ) {
     final cat = _catalog;
     final lastItem = _findLastItemForBook(db, activeDate, _pickedBook);
-    final lastIdx = cat?.findLessonIndex(
+    final lastIdx =
+        cat?.findLessonIndex(
           detail: lastItem?.detail,
           lessonTitle: lastItem?.lessonTitle,
         ) ??
         -1;
     final nextIdx =
         (cat != null && lastIdx >= 0 && lastIdx + 1 < cat.lessons.length)
-            ? lastIdx + 1
-            : -1;
+        ? lastIdx + 1
+        : -1;
 
     final chapters = <String>['全部章节', ...?cat?.chapters];
     final filtered = (cat?.lessons ?? const <LessonEntry>[]).where((l) {
@@ -978,10 +1126,12 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                   ? _selectedChapter
                   : '全部章节',
               items: chapters
-                  .map((c) => DropdownMenuItem<String>(
-                        value: c,
-                        child: Text(c, overflow: TextOverflow.ellipsis),
-                      ))
+                  .map(
+                    (c) => DropdownMenuItem<String>(
+                      value: c,
+                      child: Text(c, overflow: TextOverflow.ellipsis),
+                    ),
+                  )
                   .toList(),
               onChanged: (v) {
                 if (v != null) setState(() => _selectedChapter = v);
@@ -1025,8 +1175,8 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                     final origIdx = cat?.lessons.indexOf(l) ?? -1;
                     final isLast = origIdx >= 0 && origIdx == lastIdx;
                     final isNext = origIdx >= 0 && origIdx == nextIdx;
-                    final selected = _detailText == l.no &&
-                        _lessonTitle == l.title;
+                    final selected =
+                        _detailText == l.no && _lessonTitle == l.title;
 
                     return ListTile(
                       dense: true,
@@ -1059,7 +1209,10 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                       ),
                       subtitle: Text(
                         l.chapter,
-                        style: TextStyle(fontSize: 11, color: t.onSurfaceVariant),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: t.onSurfaceVariant,
+                        ),
                       ),
                       onTap: () {
                         setState(() {
@@ -1086,11 +1239,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
   }
 
   // Mode C: Subject Smart Combo (Chinese recite / English recite / Correct / Generic)
-  Widget _buildModeCSmartCombo(
-    HomeworkDb db,
-    ZuoyetieTokens t,
-    Color accent,
-  ) {
+  Widget _buildModeCSmartCombo(HomeworkDb db, ZuoyetieTokens t, Color accent) {
     final groupA = <String>[];
     final groupB = <String>[];
     String titleA = '范围 / 对象';
@@ -1099,8 +1248,10 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     switch (_mode) {
       case _Step2Mode.chineseRecite:
         titleA = '选择篇目';
-        final poems =
-            (_catalog?.lessons ?? const <LessonEntry>[]).map((l) => l.title).where((e) => e.isNotEmpty).toList();
+        final poems = (_catalog?.lessons ?? const <LessonEntry>[])
+            .map((l) => l.title)
+            .where((e) => e.isNotEmpty)
+            .toList();
         groupA.addAll(_expandAllPoems ? poems : poems.take(8));
         groupB.addAll(AppConstants.chineseReciteScopes);
       case _Step2Mode.englishRecite:
@@ -1114,7 +1265,15 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
       default:
         titleA = '快捷内容';
         if (RegExp(r'周练|试卷').hasMatch(_pickedBook)) {
-          groupA.addAll(const <String>['全写', '第一面', '一张', '两张', '选择题', '大题', '剩下的写完']);
+          groupA.addAll(const <String>[
+            '全写',
+            '第一面',
+            '一张',
+            '两张',
+            '选择题',
+            '大题',
+            '剩下的写完',
+          ]);
         } else if (RegExp(r'作文|小练笔').hasMatch(_pickedBook)) {
           groupA.addAll(const <String>['200字以上', '修改', '写在练笔本', '800字']);
         } else if (_pickedBook.contains('思考题')) {
@@ -1138,9 +1297,14 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
       children: <Widget>[
         Row(
           children: <Widget>[
-            Text(titleA,
-                style:
-                    TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: t.onSurfaceVariant)),
+            Text(
+              titleA,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: t.onSurfaceVariant,
+              ),
+            ),
             if (_mode == _Step2Mode.chineseRecite &&
                 (_catalog?.lessons.length ?? 0) > 8) ...<Widget>[
               const Spacer(),
@@ -1170,9 +1334,14 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
         ),
         if (groupB.isNotEmpty) ...<Widget>[
           const SizedBox(height: 12),
-          Text(titleB,
-              style:
-                  TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: t.onSurfaceVariant)),
+          Text(
+            titleB,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: t.onSurfaceVariant,
+            ),
+          ),
           const SizedBox(height: 6),
           Wrap(
             spacing: 8,
@@ -1201,7 +1370,124 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
   }
 
   // Persistent Bottom Extra: Due + Note + Multi-Clause 120-Question Builder
-  Widget _buildPersistentExtra(ZuoyetieTokens t, Color accent) {
+  Widget _options(ZuoyetieTokens t, Color accent) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final option in [0, 1, 2])
+        OutlinedButton.icon(
+          onPressed: () => _showExtra(option, t, accent),
+          icon: Icon(
+            [
+              Icons.schedule_rounded,
+              Icons.sticky_note_2_outlined,
+              Icons.dialpad_rounded,
+            ][option],
+            size: 18,
+            color: accent,
+          ),
+          label: Text(['截止时间', '备注要求', '选择题号'][option]),
+        ),
+    ],
+  );
+
+  Future<void> _showExtra(int option, ZuoyetieTokens t, Color accent) async {
+    final due = _dueCtrl.text;
+    final note = _noteCtrl.text;
+    final previousDay = _dueDay;
+    final previousPeriod = _duePeriod;
+    _showQuestionBuilder = option == 2;
+    _selectedNumbers.clear();
+    final result = await showZuoyetieDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, refresh) => Dialog(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 630, maxHeight: 695),
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        ['截止时间', '备注要求', '题号与条款'][option],
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        tooltip: '取消',
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 20),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: _buildPersistentExtra(t, accent, refresh, option),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('取消'),
+                      ),
+                      const SizedBox(width: 10),
+                      FilledButton(
+                        onPressed: () {
+                          if (_showQuestionBuilder &&
+                              _selectedNumbers.isNotEmpty) {
+                            final clause = DetailParser.buildNoteClause(
+                              _clauseType,
+                              _selectedNumbers.toList(),
+                            );
+                            final parts =
+                                _noteCtrl.text
+                                    .split('；')
+                                    .where((e) => e.trim().isNotEmpty)
+                                    .toSet()
+                                  ..add(clause);
+                            _noteCtrl.text = parts.join('；');
+                          }
+                          Navigator.pop(ctx, true);
+                        },
+                        child: const Text('应用'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      if (result != true) {
+        _dueCtrl.text = due;
+        _noteCtrl.text = note;
+        _dueDay = previousDay;
+        _duePeriod = previousPeriod;
+      }
+      _selectedNumbers.clear();
+    });
+  }
+
+  Widget _buildPersistentExtra(
+    ZuoyetieTokens t,
+    Color accent,
+    StateSetter refresh,
+    int option,
+  ) {
     final duePresets = List<String>.from(AppConstants.dueQuickPresets);
     if (ZuoyetieDateUtils.isWeekendSoon() && duePresets.remove('下周一交')) {
       duePresets.insert(0, '下周一交');
@@ -1224,228 +1510,245 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
         existing.add(clean);
       }
       _noteCtrl.text = existing.join('；');
-      setState(() {});
+      refresh(() {});
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        // Due Time Section
-        Row(
-          children: <Widget>[
-            Text('交作业时间',
+        if (option == 0) ...[
+          Row(
+            children: <Widget>[
+              Text(
+                '交作业时间',
                 style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: t.onSurface)),
-            const Spacer(),
-            TextButton(
-              onPressed: () => setState(() => _showMoreDue = !_showMoreDue),
-              child: Text(_showMoreDue ? '收起更多时间' : '更多时间（天×节次）'),
-            ),
-          ],
-        ),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: <Widget>[
-            for (final d in duePresets)
-              ChoiceChip(
-                label: Text(d),
-                selected: _dueCtrl.text.trim() == d,
-                onSelected: (sel) => setState(() {
-                  _dueCtrl.text = sel ? d : '';
-                }),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: t.onSurface,
+                ),
               ),
-          ],
-        ),
-        if (_showMoreDue) ...<Widget>[
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: t.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: <Widget>[
-                    for (final day in AppConstants.dueDays)
-                      ChoiceChip(
-                        label: Text(day),
-                        selected: _dueDay == day,
-                        onSelected: (_) => setState(() {
-                          _dueDay = day;
-                          _dueCtrl.text =
-                              DetailParser.combineDue(_dueDay, _duePeriod);
-                        }),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: <Widget>[
-                    for (final p in AppConstants.duePeriods)
-                      ChoiceChip(
-                        label: Text(p),
-                        selected: _duePeriod == p,
-                        onSelected: (_) => setState(() {
-                          _duePeriod = p;
-                          _dueCtrl.text =
-                              DetailParser.combineDue(_dueDay, _duePeriod);
-                        }),
-                      ),
-                  ],
-                ),
-              ],
-            ),
+              const Spacer(),
+              TextButton(
+                onPressed: () => refresh(() => _showMoreDue = !_showMoreDue),
+                child: Text(_showMoreDue ? '收起更多时间' : '更多时间（天×节次）'),
+              ),
+            ],
           ),
-        ],
-        const SizedBox(height: 8),
-        VoiceTextField(
-          controller: _dueCtrl,
-          labelText: '自定义截止时间',
-          hintText: '例如：明天早读交 / 晚自习第2节交',
-          onChanged: (_) => setState(() {}),
-        ),
-        const SizedBox(height: 12),
-
-        // Note Section + Question Number Builder
-        Row(
-          children: <Widget>[
-            Text('备注与题号要求',
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: t.onSurface)),
-            const Spacer(),
-            TextButton.icon(
-              onPressed: () =>
-                  setState(() => _showQuestionBuilder = !_showQuestionBuilder),
-              icon: const Icon(Icons.dialpad_rounded, size: 16),
-              label: Text(_showQuestionBuilder ? '收起题号器' : '+ 题号 / 条款'),
-            ),
-          ],
-        ),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: <Widget>[
-            for (final n in AppConstants.notePresets.take(7))
-              ActionChip(
-                label: Text(n),
-                onPressed: () => appendNoteClause(n),
-              ),
-          ],
-        ),
-        if (_showQuestionBuilder) ...<Widget>[
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: t.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: t.outlineVariant),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: <Widget>[
-                    for (final ct in AppConstants.noteClauseTypes)
-                      ChoiceChip(
-                        label: Text(ct.label),
-                        selected: _clauseType == ct.label,
-                        onSelected: (_) => setState(() => _clauseType = ct.label),
-                      ),
-                  ],
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: <Widget>[
+              for (final d in duePresets)
+                ChoiceChip(
+                  label: Text(d),
+                  selected: _dueCtrl.text.trim() == d,
+                  onSelected: (sel) => refresh(() {
+                    _dueCtrl.text = sel ? d : '';
+                  }),
                 ),
-                if (currentClauseSpec.supportsNumber) ...<Widget>[
-                  const SizedBox(height: 8),
-                  Row(
+            ],
+          ),
+          if (_showMoreDue) ...<Widget>[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: t.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
                     children: <Widget>[
-                      const Text('选择题号：',
-                          style: TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w600)),
-                      const SizedBox(width: 8),
-                      for (var pg = 0; pg < 3; pg++)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ChoiceChip(
-                            label: Text('${pg * 40 + 1}-${(pg + 1) * 40}'),
-                            selected: _questionPage == pg,
-                            onSelected: (_) =>
-                                setState(() => _questionPage = pg),
-                          ),
-                        ),
-                      const Spacer(),
-                      if (_selectedNumbers.isNotEmpty)
-                        TextButton(
-                          onPressed: () =>
-                              setState(() => _selectedNumbers.clear()),
-                          child: const Text('清空题号'),
+                      for (final day in AppConstants.dueDays)
+                        ChoiceChip(
+                          label: Text(day),
+                          selected: _dueDay == day,
+                          onSelected: (_) => refresh(() {
+                            _dueDay = day;
+                            _dueCtrl.text = DetailParser.combineDue(
+                              _dueDay,
+                              _duePeriod,
+                            );
+                          }),
                         ),
                     ],
                   ),
                   const SizedBox(height: 6),
                   Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
+                    spacing: 6,
+                    runSpacing: 6,
                     children: <Widget>[
-                      for (var n = _questionPage * 40 + 1;
-                          n <= (_questionPage + 1) * 40;
-                          n++)
-                        FilterChip(
-                          label: Text('$n'),
-                          visualDensity: VisualDensity.compact,
-                          selected: _selectedNumbers.contains(n),
-                          onSelected: (sel) => setState(() {
-                            if (sel) {
-                              _selectedNumbers.add(n);
-                            } else {
-                              _selectedNumbers.remove(n);
-                            }
+                      for (final p in AppConstants.duePeriods)
+                        ChoiceChip(
+                          label: Text(p),
+                          selected: _duePeriod == p,
+                          onSelected: (_) => refresh(() {
+                            _duePeriod = p;
+                            _dueCtrl.text = DetailParser.combineDue(
+                              _dueDay,
+                              _duePeriod,
+                            );
                           }),
                         ),
                     ],
                   ),
                 ],
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton.tonal(
-                    onPressed: () {
-                      final clause = DetailParser.buildNoteClause(
-                        _clauseType,
-                        currentClauseSpec.supportsNumber
-                            ? _selectedNumbers.toList()
-                            : const <int>[],
-                      );
-                      appendNoteClause(clause);
-                      setState(() => _selectedNumbers.clear());
-                    },
-                    child: const Text('插入此条备注'),
-                  ),
-                ),
-              ],
+              ),
             ),
+          ],
+          const SizedBox(height: 8),
+          VoiceTextField(
+            controller: _dueCtrl,
+            labelText: '自定义截止时间',
+            hintText: '例如：明天早读交 / 晚自习第2节交',
+            onChanged: (_) => refresh(() {}),
+          ),
+          const SizedBox(height: 12),
+        ] else ...[
+          Row(
+            children: <Widget>[
+              Text(
+                '备注与题号要求',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: t.onSurface,
+                ),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () =>
+                    refresh(() => _showQuestionBuilder = !_showQuestionBuilder),
+                icon: const Icon(Icons.dialpad_rounded, size: 16),
+                label: Text(_showQuestionBuilder ? '收起题号器' : '+ 题号 / 条款'),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: <Widget>[
+              for (final n in AppConstants.notePresets.take(7))
+                ActionChip(
+                  label: Text(n),
+                  onPressed: () => appendNoteClause(n),
+                ),
+            ],
+          ),
+          if (_showQuestionBuilder) ...<Widget>[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: t.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: t.outlineVariant),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: <Widget>[
+                      for (final ct in AppConstants.noteClauseTypes)
+                        ChoiceChip(
+                          label: Text(ct.label),
+                          selected: _clauseType == ct.label,
+                          onSelected: (_) =>
+                              refresh(() => _clauseType = ct.label),
+                        ),
+                    ],
+                  ),
+                  if (currentClauseSpec.supportsNumber) ...<Widget>[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: <Widget>[
+                        const Text(
+                          '选择题号：',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        for (var pg = 0; pg < 3; pg++)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text('${pg * 40 + 1}-${(pg + 1) * 40}'),
+                              selected: _questionPage == pg,
+                              onSelected: (_) =>
+                                  refresh(() => _questionPage = pg),
+                            ),
+                          ),
+                        const Spacer(),
+                        if (_selectedNumbers.isNotEmpty)
+                          TextButton(
+                            onPressed: () =>
+                                refresh(() => _selectedNumbers.clear()),
+                            child: const Text('清空题号'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: <Widget>[
+                        for (
+                          var n = _questionPage * 40 + 1;
+                          n <= (_questionPage + 1) * 40;
+                          n++
+                        )
+                          FilterChip(
+                            label: Text('$n'),
+                            visualDensity: VisualDensity.compact,
+                            selected: _selectedNumbers.contains(n),
+                            onSelected: (sel) => refresh(() {
+                              if (sel) {
+                                _selectedNumbers.add(n);
+                              } else {
+                                _selectedNumbers.remove(n);
+                              }
+                            }),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.tonal(
+                      onPressed: () {
+                        final clause = DetailParser.buildNoteClause(
+                          _clauseType,
+                          currentClauseSpec.supportsNumber
+                              ? _selectedNumbers.toList()
+                              : const <int>[],
+                        );
+                        appendNoteClause(clause);
+                        refresh(() => _selectedNumbers.clear());
+                      },
+                      child: const Text('插入此条备注'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          VoiceTextField(
+            controller: _noteCtrl,
+            labelText: '自定义备注',
+            hintText: '多条要求用全角分号「；」隔开',
+            onChanged: (_) => refresh(() {}),
           ),
         ],
-        const SizedBox(height: 8),
-        VoiceTextField(
-          controller: _noteCtrl,
-          labelText: '自定义备注',
-          hintText: '多条要求用全角分号「；」隔开',
-          onChanged: (_) => setState(() {}),
-        ),
       ],
     );
   }
@@ -1545,20 +1848,32 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
         children: <Widget>[
           Row(
             children: <Widget>[
-              Text(
-                '今日${_subject.name}（${todayItems.length}）',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: t.onSurface,
+              Expanded(
+                child: Text(
+                  '已添加 · ${todayItems.length} 项',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: t.onSurface,
+                  ),
                 ),
               ),
-              const Spacer(),
               if (todayItems.isNotEmpty)
                 TextButton(
-                  onPressed: () => ref
-                      .read(homeworkControllerProvider.notifier)
-                      .clearSubject(widget.subjectId),
+                  onPressed: () async {
+                    if (await confirmAction(
+                          context,
+                          '清空本科作业？',
+                          '将移除当前日期的全部${_subject.name}作业。',
+                          '清空',
+                        ) &&
+                        mounted) {
+                      await ref
+                          .read(homeworkControllerProvider.notifier)
+                          .clearSubject(widget.subjectId);
+                      if (mounted) _cancelEdit();
+                    }
+                  },
                   child: Text('清空本科', style: TextStyle(color: t.error)),
                 ),
             ],
@@ -1568,7 +1883,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
             child: todayItems.isEmpty
                 ? Center(
                     child: Text(
-                      '暂无作业',
+                      '保存后，作业会出现在这里',
                       style: TextStyle(color: t.onSurfaceVariant),
                     ),
                   )
@@ -1606,8 +1921,9 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                                       if (item.due.isNotEmpty ||
                                           item.note.isNotEmpty)
                                         Padding(
-                                          padding:
-                                              const EdgeInsets.only(top: 3),
+                                          padding: const EdgeInsets.only(
+                                            top: 3,
+                                          ),
                                           child: Text(
                                             <String>[
                                               if (item.due.isNotEmpty) item.due,
@@ -1626,14 +1942,32 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                                 IconButton(
                                   tooltip: '删除',
                                   visualDensity: VisualDensity.compact,
-                                  onPressed: () => ref
-                                      .read(homeworkControllerProvider.notifier)
-                                      .deleteHomework(
-                                        subjectId: widget.subjectId,
-                                        itemId: item.id,
-                                      ),
-                                  icon: Icon(Icons.delete_outline_rounded,
-                                      size: 18, color: t.error),
+                                  onPressed: () async {
+                                    if (await confirmAction(
+                                          context,
+                                          '删除这条作业？',
+                                          '${item.book} ${item.detail}',
+                                          '删除',
+                                        ) &&
+                                        mounted) {
+                                      await ref
+                                          .read(
+                                            homeworkControllerProvider.notifier,
+                                          )
+                                          .deleteHomework(
+                                            subjectId: widget.subjectId,
+                                            itemId: item.id,
+                                          );
+                                      if (mounted && isEditingThis) {
+                                        _cancelEdit();
+                                      }
+                                    }
+                                  },
+                                  icon: Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 18,
+                                    color: t.error,
+                                  ),
                                 ),
                               ],
                             ),
@@ -1652,10 +1986,9 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
 
   List<HomeworkItem> _findCarryOverItems(HomeworkDb db, String activeDate) {
     final todayList = db.itemsFor(activeDate, widget.subjectId);
-    final priorDates = db.days.keys
-        .where((dk) => dk.compareTo(activeDate) < 0)
-        .toList()
-      ..sort((a, b) => b.compareTo(a));
+    final priorDates =
+        db.days.keys.where((dk) => dk.compareTo(activeDate) < 0).toList()
+          ..sort((a, b) => b.compareTo(a));
 
     for (final dk in priorDates) {
       final list = db.itemsFor(dk, widget.subjectId);
@@ -1703,14 +2036,18 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
       final f = freq[c] ?? 0;
       final ago = lastAgo[c] ?? 35;
       final score = r * 3.2 + f * 0.7 - ago.clamp(0, 35) * 1.1;
-      result.add(_ScoredBook(
-        entry: b,
-        score: score,
-        lastDetail: lastDetail[c] ?? '',
-        daysAgo: lastAgo[c] ?? 0,
-      ));
+      result.add(
+        _ScoredBook(
+          entry: b,
+          score: score,
+          lastDetail: lastDetail[c] ?? '',
+          daysAgo: lastAgo[c] ?? 0,
+        ),
+      );
     }
-    result.sort((a, b) => b.score.compareTo(a.score));
+    if (!db.books.containsKey(widget.subjectId)) {
+      result.sort((a, b) => b.score.compareTo(a.score));
+    }
     return result;
   }
 

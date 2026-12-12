@@ -9,10 +9,7 @@ import '../../domain/entities/homework_db.dart';
 import '../../domain/entities/homework_item.dart';
 
 class _FlatMiniRow {
-  const _FlatMiniRow({
-    required this.subject,
-    required this.item,
-  });
+  const _FlatMiniRow({required this.subject, required this.item});
 
   final SubjectConfig subject;
   final HomeworkItem item;
@@ -49,7 +46,7 @@ class MiniWindowView extends StatelessWidget {
   Widget build(BuildContext context) {
     final rows = <_FlatMiniRow>[];
     final dayMap = db.dayMap(activeDate);
-    for (final s in kSubjects) {
+    for (final s in db.allSubjects) {
       final list = dayMap[s.id];
       if (list == null) continue;
       for (final item in list) {
@@ -71,18 +68,28 @@ class MiniWindowView extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: const BoxDecoration(
                   color: Color(0xFF171D19),
-                  border: Border(
-                    bottom: BorderSide(color: Color(0xFF28312B)),
-                  ),
+                  border: Border(bottom: BorderSide(color: Color(0xFF28312B))),
                 ),
                 child: Row(
                   children: <Widget>[
-                    Text(
-                      ZuoyetieDateUtils.formatDisplay(activeDate),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFFE0E4DE),
+                    Image.asset(
+                      'assets/icons/icon64.png',
+                      width: 21,
+                      height: 21,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          ZuoyetieDateUtils.formatDisplay(activeDate),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFFE0E4DE),
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -104,7 +111,6 @@ class MiniWindowView extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const Spacer(),
                     IconButton(
                       tooltip: isPinned ? '取消置顶' : '置顶窗口',
                       visualDensity: VisualDensity.compact,
@@ -223,12 +229,15 @@ class MiniWindowView extends StatelessWidget {
               borderRadius: BorderRadius.circular(5),
               border: Border.all(color: accent.withValues(alpha: 0.5)),
             ),
-            child: Text(
-              row.subject.shortName,
-              style: TextStyle(
-                fontSize: fontSize * 0.84,
-                fontWeight: FontWeight.w800,
-                color: accent,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                row.subject.shortName,
+                style: TextStyle(
+                  fontSize: fontSize * 0.84,
+                  fontWeight: FontWeight.w800,
+                  color: accent,
+                ),
               ),
             ),
           ),
@@ -284,10 +293,14 @@ class MiniWindowView extends StatelessWidget {
     }
 
     double estimateTotalHeight(double fs) {
-      final charsPerLine = ((maxWidth - fs * 2.2) / (fs * 0.92)).clamp(8.0, 80.0);
+      final charsPerLine = ((maxWidth - fs * 2.2) / (fs * 0.92)).clamp(
+        8.0,
+        80.0,
+      );
       var h = 0.0;
       for (final r in rows) {
-        final len = r.item.book.length +
+        final len =
+            r.item.book.length +
             r.item.detail.length +
             r.item.due.length +
             r.item.note.length +
