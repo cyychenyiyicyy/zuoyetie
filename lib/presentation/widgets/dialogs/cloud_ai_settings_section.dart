@@ -753,7 +753,7 @@ class _CloudAiSettingsSectionState
                           token: _giteeTokenCtrl.text.trim(),
                         ),
                       );
-                      if (mounted) {
+                      if (context.mounted) {
                         showZuoyetieSnackBar(
                           context,
                           '已保存云同步配置',
@@ -767,7 +767,7 @@ class _CloudAiSettingsSectionState
                   OutlinedButton(
                     onPressed: () async {
                       final r = await ctrl.syncDownloadNow();
-                      if (mounted) {
+                      if (context.mounted) {
                         showZuoyetieSnackBar(context, r.message);
                       }
                     },
@@ -777,7 +777,7 @@ class _CloudAiSettingsSectionState
                   FilledButton(
                     onPressed: () async {
                       final r = await ctrl.syncUploadNow();
-                      if (mounted) {
+                      if (context.mounted) {
                         showZuoyetieSnackBar(context, r.message);
                       }
                     },
@@ -1686,7 +1686,7 @@ class _SectionBox extends StatelessWidget {
                   ),
                 ),
               ),
-              if (trailing != null) trailing!,
+              ?trailing,
             ],
           ),
           const SizedBox(height: 10),
