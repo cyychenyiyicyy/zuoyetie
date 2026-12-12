@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../utils/detail_parser.dart';
 
-/// Exact MD3 design tokens for Winter (冬日初雪), Light (白板), and Dark (黑板).
+/// Exact MD3 design tokens aligned with original yitie Light (白板) & Dark (黑板).
 class ZuoyetieTokens extends ThemeExtension<ZuoyetieTokens> {
   const ZuoyetieTokens({
     required this.themeId,
@@ -72,7 +72,14 @@ class ZuoyetieTokens extends ThemeExtension<ZuoyetieTokens> {
   final Color dueLater;
   final Color dueCustom;
 
-  bool get isWinter => themeId == 'winter';
+  /// Original yitie rule: dark mode uses crisp white subject icons on neutral
+  /// tint so glyphs stay sharp; light mode uses subject accent color.
+  Color subjectIconForeground(Color accent) =>
+      isDark ? const Color(0xFFF2F5F3) : accent;
+
+  Color subjectIconBackground(Color accent) => isDark
+      ? Colors.white.withValues(alpha: 0.10)
+      : accent.withValues(alpha: 0.16);
 
   Color dueColor(DueUrgency urgency) {
     return switch (urgency) {
@@ -177,7 +184,7 @@ class ZuoyetieTokens extends ThemeExtension<ZuoyetieTokens> {
     outlineVariant: Color.fromRGBO(191, 201, 191, 1),
     inverseSurface: Color.fromRGBO(44, 50, 45, 1),
     inverseOnSurface: Color.fromRGBO(237, 242, 236, 1),
-    scrim: Color.fromRGBO(0, 0, 0, 0.40),
+    scrim: Color.fromRGBO(0, 0, 0, 0.42),
     stateLayer: Color.fromRGBO(23, 29, 25, 0.08),
     stateLayerStrong: Color.fromRGBO(23, 29, 25, 0.16),
     dueToday: Color.fromRGBO(183, 38, 28, 1),
@@ -187,51 +194,12 @@ class ZuoyetieTokens extends ThemeExtension<ZuoyetieTokens> {
     dueCustom: Color.fromRGBO(10, 53, 65, 1),
   );
 
-  static const ZuoyetieTokens winter = ZuoyetieTokens(
-    themeId: 'winter',
-    isDark: false,
-    surface: Color.fromRGBO(228, 240, 251, 1),
-    surfaceContainerLow: Color.fromRGBO(247, 251, 255, 1),
-    surfaceContainer: Color.fromRGBO(239, 246, 253, 1),
-    surfaceContainerHigh: Color.fromRGBO(226, 238, 249, 1),
-    surfaceContainerHighest: Color.fromRGBO(213, 230, 246, 1),
-    onSurface: Color.fromRGBO(20, 38, 58, 1),
-    onSurfaceVariant: Color.fromRGBO(70, 100, 128, 1),
-    primary: Color.fromRGBO(24, 110, 176, 1),
-    onPrimary: Color.fromRGBO(255, 255, 255, 1),
-    primaryContainer: Color.fromRGBO(206, 235, 255, 1),
-    onPrimaryContainer: Color.fromRGBO(10, 47, 79, 1),
-    secondaryContainer: Color.fromRGBO(214, 232, 248, 1),
-    onSecondaryContainer: Color.fromRGBO(20, 46, 68, 1),
-    tertiaryContainer: Color.fromRGBO(220, 236, 244, 1),
-    onTertiaryContainer: Color.fromRGBO(18, 52, 66, 1),
-    error: Color.fromRGBO(194, 45, 45, 1),
-    errorContainer: Color.fromRGBO(255, 221, 218, 1),
-    onErrorContainer: Color.fromRGBO(74, 8, 10, 1),
-    outline: Color.fromRGBO(116, 145, 172, 1),
-    outlineVariant: Color.fromRGBO(186, 210, 232, 1),
-    inverseSurface: Color.fromRGBO(30, 48, 66, 1),
-    inverseOnSurface: Color.fromRGBO(240, 247, 255, 1),
-    scrim: Color.fromRGBO(14, 32, 52, 0.42),
-    stateLayer: Color.fromRGBO(24, 74, 118, 0.08),
-    stateLayerStrong: Color.fromRGBO(24, 74, 118, 0.16),
-    dueToday: Color.fromRGBO(183, 38, 28, 1),
-    dueNight: Color.fromRGBO(179, 98, 0, 1),
-    dueTomorrow: Color.fromRGBO(146, 64, 14, 1),
-    dueLater: Color.fromRGBO(27, 94, 32, 1),
-    dueCustom: Color.fromRGBO(10, 53, 65, 1),
-  );
-
   static ZuoyetieTokens of(BuildContext context) {
-    return Theme.of(context).extension<ZuoyetieTokens>() ?? winter;
+    return Theme.of(context).extension<ZuoyetieTokens>() ?? light;
   }
 
   static ZuoyetieTokens byId(String id) {
-    return switch (id) {
-      'dark' => dark,
-      'light' => light,
-      _ => winter,
-    };
+    return id == 'dark' ? dark : light;
   }
 
   @override

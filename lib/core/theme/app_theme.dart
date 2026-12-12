@@ -64,9 +64,15 @@ class AppTheme {
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: t.surfaceContainerLow,
+        backgroundColor: t.surfaceContainerHigh,
+        surfaceTintColor: Colors.transparent,
+        elevation: 20,
+        shadowColor: Colors.black.withValues(alpha: t.isDark ? 0.65 : 0.28),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(28),
+          side: BorderSide(
+            color: t.outlineVariant.withValues(alpha: t.isDark ? 0.65 : 0.8),
+          ),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
@@ -90,7 +96,8 @@ class AppTheme {
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: t.primary, width: 1.8),
         ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       ),
       extensions: <ThemeExtension<dynamic>>[t],
     );

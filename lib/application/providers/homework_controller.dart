@@ -152,14 +152,7 @@ class HomeworkController extends Notifier<HomeworkState> {
   }
 
   Future<void> _init() async {
-    var db = await _repo.load();
-    // Auto-migrate first boot to Winter theme if winterSeen == 0
-    if (db.prefs.winterSeen == 0) {
-      db = db.copyWith(
-        prefs: db.prefs.copyWith(theme: 'winter', winterSeen: 1),
-      );
-      await _repo.save(db);
-    }
+    final db = await _repo.load();
 
     _lastSyncedHash = _syncRepo.computeSyncHash(db);
     final syncState = _computeInitialSyncStatus(db);
@@ -239,25 +232,14 @@ class HomeworkController extends Notifier<HomeworkState> {
   }
 
   Future<void> cycleTheme() async {
-    final next = switch (state.db.prefs.theme) {
-      'winter' => 'light',
-      'light' => 'dark',
-      _ => 'winter',
-    };
+    final next = state.db.prefs.theme == 'dark' ? 'light' : 'dark';
     await setTheme(next);
   }
 
   Future<void> setTheme(String themeId) async {
-    if (themeId != 'winter' && themeId != 'light' && themeId != 'dark') return;
+    if (themeId != 'light' && themeId != 'dark') return;
     await _commit(
       state.db.copyWith(prefs: state.db.prefs.copyWith(theme: themeId)),
-      triggerSync: false,
-    );
-  }
-
-  Future<void> setSnowEnabled(bool enabled) async {
-    await _commit(
-      state.db.copyWith(prefs: state.db.prefs.copyWith(snow: enabled ? 1 : 0)),
       triggerSync: false,
     );
   }

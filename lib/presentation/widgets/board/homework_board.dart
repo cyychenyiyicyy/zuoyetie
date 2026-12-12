@@ -421,10 +421,14 @@ class _QuickSubjectTile extends StatelessWidget {
                 width: 38,
                 height: 38,
                 decoration: BoxDecoration(
-                  color: accent.withValues(alpha: t.isDark ? 0.20 : 0.14),
+                  color: t.subjectIconBackground(accent),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(subject.icon, color: accent, size: 21),
+                child: Icon(
+                  subject.icon,
+                  color: t.subjectIconForeground(accent),
+                  size: 21,
+                ),
               ),
               const SizedBox(width: 11),
               Expanded(

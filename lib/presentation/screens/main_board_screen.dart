@@ -9,8 +9,8 @@ import '../../application/providers/desktop_shell_controller.dart';
 import '../../application/providers/homework_controller.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/zuoyetie_tokens.dart';
+import '../common/modal_dialog_helper.dart';
 import '../widgets/board/homework_board.dart';
-import '../widgets/board/winter_snow_layer.dart';
 import '../widgets/dialogs/ai_add_dialog.dart';
 import '../widgets/dialogs/ai_lab_dialog.dart';
 import '../widgets/dialogs/calendar_dialog.dart';
@@ -32,7 +32,6 @@ class MainBoardScreen extends ConsumerStatefulWidget {
 class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
   final GlobalKey _fabKey = GlobalKey();
   final FocusNode _shortcutFocus = FocusNode();
-  final WinterSnowController _snowCtrl = WinterSnowController();
 
   bool _ringOpen = false;
   bool _zoomPopoverOpen = false;
@@ -44,7 +43,6 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
   @override
   void dispose() {
     _shortcutFocus.dispose();
-    _snowCtrl.dispose();
     super.dispose();
   }
 
@@ -68,7 +66,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
       _ringOpen = false;
       _zoomPopoverOpen = false;
     });
-    unawaited(showDialog<void>(
+    unawaited(showZuoyetieDialog<void>(
       context: context,
       builder: (_) => HomeworkEditorDialog(
         subjectId: subjectId,
@@ -84,7 +82,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
       _ringOpen = false;
       _zoomPopoverOpen = false;
     });
-    unawaited(showDialog<void>(
+    unawaited(showZuoyetieDialog<void>(
       context: context,
       builder: (_) => SettingsDialog(initialTab: initialTab),
     ));
@@ -93,7 +91,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
   void _openCalendar() {
     final hw = ref.read(homeworkControllerProvider);
     setState(() => _zoomPopoverOpen = false);
-    unawaited(showDialog<void>(
+    unawaited(showZuoyetieDialog<void>(
       context: context,
       builder: (_) => CalendarDialog(
         db: hw.db,
@@ -107,7 +105,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
   void _openOverview() {
     final hw = ref.read(homeworkControllerProvider);
     setState(() => _zoomPopoverOpen = false);
-    unawaited(showDialog<void>(
+    unawaited(showZuoyetieDialog<void>(
       context: context,
       builder: (_) => WeeklyOverviewDialog(
         db: hw.db,
@@ -120,7 +118,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
 
   void _openAiAdd() {
     setState(() => _zoomPopoverOpen = false);
-    unawaited(showDialog<void>(
+    unawaited(showZuoyetieDialog<void>(
       context: context,
       builder: (_) => const AiAddDialog(),
     ));
@@ -128,7 +126,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
 
   void _openAiLab() {
     setState(() => _zoomPopoverOpen = false);
-    unawaited(showDialog<void>(
+    unawaited(showZuoyetieDialog<void>(
       context: context,
       builder: (_) => const AiLabDialog(),
     ));
@@ -147,7 +145,6 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    // Ignore global shortcuts while a modal route/dialog is open
     if (ModalRoute.of(context)?.isCurrent != true) {
       return KeyEventResult.ignored;
     }
@@ -202,7 +199,6 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     final hwCtrl = ref.read(homeworkControllerProvider.notifier);
     final shellCtrl = ref.read(desktopShellControllerProvider.notifier);
 
-    // Show 7-second Undo Snackbar whenever an undoable action is recorded
     ref.listen<UndoSnapshot?>(
       homeworkControllerProvider.select((s) => s.pendingUndo),
       (prev, next) {
@@ -223,7 +219,6 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
       },
     );
 
-    // Single-window Compact Mini Mode
     if (shellState.isMiniMode) {
       return MiniWindowView(
         db: hwState.db,
@@ -251,14 +246,6 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
         body: Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            // Background Winter aurora + throttled snow particle layer
-            if (t.isWinter)
-              WinterSnowLayer(
-                enabled: hwState.db.prefs.snowEnabled,
-                hasBoardContent: hwState.activeDayMap.isNotEmpty,
-                controller: _snowCtrl,
-              ),
-
             // Main LPT 3-column Board (or Empty Hero)
             Positioned.fill(
               child: GestureDetector(
@@ -282,7 +269,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
               ),
             ),
 
-            // Dual-Ring Subject Picker Overlay (below FAB z-layer visually, FAB stays on top)
+            // Dual-Ring Subject Picker Overlay (no blackout, ambient radial shadow plates)
             Positioned.fill(
               child: DualRingSubjectMenu(
                 visible: _ringOpen,
@@ -316,7 +303,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                 ),
               ),
 
-            // Fixed-px Bottom 3-Segment Dock (always top-most so stationary FAB stays interactive)
+            // Fixed-px Bottom 3-Segment Dock
             Positioned(
               left: 0,
               right: 0,
@@ -361,7 +348,6 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                 onToggleMiniMode: shellCtrl.toggleMiniMode,
                 onOpenAiAdd: _openAiAdd,
                 onToggleRing: _toggleRing,
-                onSnowmanTap: _snowCtrl.emitBurstAt,
               ),
             ),
           ],

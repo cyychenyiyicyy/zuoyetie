@@ -9,12 +9,12 @@ import '../../../core/utils/detail_parser.dart';
 import '../../../domain/entities/homework_db.dart';
 import '../../../domain/entities/homework_item.dart';
 
-/// Isolated `RepaintBoundary` subject card supporting:
-/// - 20 WebP bubble themes + tilted bottom-right mascot sticker
+/// Isolated `RepaintBoundary` subject card aligned with original yitie `.card--bubble`:
+/// - Unified speech-bubble silhouette (`24 / 24 / 24 / 8` bottom-left tail) for both
+///   default water-bubble cards (with top-left radial gloss sheen) and 20 WebP bubble themes
+/// - Dark mode uses crisp white subject icons; Light mode uses subject accent icons
 /// - Due-urgency 3px left bar + wash gradient + pill tag
-/// - AI-Lab early-preview source badge
-/// - Winter snow cap accent
-/// - Hot-flash highlight ring on recent edit/add
+/// - AI-Lab preview badge & hot-flash highlight
 class SubjectCard extends StatelessWidget {
   const SubjectCard({
     super.key,
@@ -33,6 +33,13 @@ class SubjectCard extends StatelessWidget {
   final CardBgConfig? bgConfig;
   final bool isHot;
 
+  static const BorderRadius _bubbleRadius = BorderRadius.only(
+    topLeft: Radius.circular(24),
+    topRight: Radius.circular(24),
+    bottomRight: Radius.circular(24),
+    bottomLeft: Radius.circular(8),
+  );
+
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
@@ -45,41 +52,51 @@ class SubjectCard extends StatelessWidget {
         ? bubbleTheme.bgForTheme(t.themeId)
         : t.surfaceContainerLow;
 
-    final borderRadius = bubbleTheme != null
-        ? const BorderRadius.only(
-            topLeft: Radius.circular(24),
-            topRight: Radius.circular(24),
-            bottomRight: Radius.circular(24),
-            bottomLeft: Radius.circular(8),
-          )
-        : BorderRadius.circular(22);
-
     return RepaintBoundary(
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 280),
         curve: ZuoyetieTokens.emphasizedCurve,
         decoration: BoxDecoration(
           color: cardBg,
-          borderRadius: borderRadius,
+          borderRadius: _bubbleRadius,
+          gradient: bubbleTheme == null
+              ? LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: <Color>[
+                    Color.alphaBlend(
+                      accent.withValues(alpha: t.isDark ? 0.11 : 0.065),
+                      cardBg,
+                    ),
+                    Color.alphaBlend(
+                      accent.withValues(alpha: t.isDark ? 0.045 : 0.025),
+                      cardBg,
+                    ),
+                    Color.alphaBlend(
+                      accent.withValues(alpha: t.isDark ? 0.13 : 0.095),
+                      cardBg,
+                    ),
+                  ],
+                  stops: const <double>[0.0, 0.52, 1.0],
+                )
+              : null,
           border: Border.all(
             color: isHot
                 ? accent
-                : (bubbleTheme != null
-                    ? accent.withValues(alpha: t.isDark ? 0.36 : 0.28)
-                    : t.outlineVariant.withValues(alpha: 0.72)),
-            width: isHot ? 2.4 : (bubbleTheme != null ? 1.5 : 1.0),
+                : accent.withValues(alpha: t.isDark ? 0.36 : 0.26),
+            width: isHot ? 2.4 : 1.5,
           ),
           boxShadow: <BoxShadow>[
             BoxShadow(
               color: (isHot ? accent : Colors.black)
-                  .withValues(alpha: isHot ? 0.24 : (t.isDark ? 0.26 : 0.06)),
-              blurRadius: isHot ? 18 : 10,
-              offset: const Offset(0, 3),
+                  .withValues(alpha: isHot ? 0.24 : (t.isDark ? 0.34 : 0.07)),
+              blurRadius: isHot ? 18 : 14,
+              offset: const Offset(0, 4),
             ),
           ],
         ),
         child: ClipRRect(
-          borderRadius: borderRadius,
+          borderRadius: _bubbleRadius,
           child: Material(
             color: Colors.transparent,
             child: InkWell(
@@ -88,6 +105,44 @@ class SubjectCard extends StatelessWidget {
               highlightColor: accent.withValues(alpha: 0.06),
               child: Stack(
                 children: <Widget>[
+                  // Default water-bubble top-left soft gloss sheen (original .card--bubble)
+                  if (bubbleTheme == null)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: RadialGradient(
+                              center: const Alignment(-0.68, -1.12),
+                              radius: 1.25,
+                              colors: <Color>[
+                                Colors.white.withValues(
+                                  alpha: t.isDark ? 0.12 : 0.82,
+                                ),
+                                Colors.white.withValues(
+                                  alpha: t.isDark ? 0.03 : 0.18,
+                                ),
+                                Colors.transparent,
+                              ],
+                              stops: const <double>[0.0, 0.38, 0.65],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                  // Accent top edge highlight bar (original .card--bubble border-top)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: 3,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: t.isDark ? 0.72 : 0.56),
+                      ),
+                    ),
+                  ),
+
                   // Optional external WebP bubble texture (loaded on demand)
                   if (bubbleTheme != null)
                     Positioned.fill(
@@ -113,34 +168,15 @@ class SubjectCard extends StatelessWidget {
                         child: Transform.rotate(
                           angle: -5 * math.pi / 180,
                           child: Opacity(
-                            opacity: t.isDark ? 0.72 : 0.88,
+                            opacity: t.isDark ? 0.74 : 0.90,
                             child: Image.asset(
                               bubbleTheme.stickerAsset,
                               width: fontPx * 4.4,
                               height: fontPx * 4.4,
                               fit: BoxFit.contain,
-                              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                              errorBuilder: (_, _, _) =>
+                                  const SizedBox.shrink(),
                             ),
-                          ),
-                        ),
-                      ),
-                    ),
-
-                  // Subtle Winter frost top rim
-                  if (t.isWinter && bubbleTheme == null)
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      height: 4,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: <Color>[
-                              Colors.white.withValues(alpha: 0.9),
-                              accent.withValues(alpha: 0.35),
-                              Colors.white.withValues(alpha: 0.85),
-                            ],
                           ),
                         ),
                       ),
@@ -148,17 +184,17 @@ class SubjectCard extends StatelessWidget {
 
                   Padding(
                     padding: EdgeInsets.fromLTRB(
+                      fontPx * 0.95,
+                      fontPx * 0.82,
                       fontPx * 0.9,
                       fontPx * 0.78,
-                      fontPx * 0.9,
-                      fontPx * 0.75,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
                         _buildHeader(t, accent),
-                        SizedBox(height: fontPx * 0.45),
+                        SizedBox(height: fontPx * 0.48),
                         for (var i = 0; i < items.length; i++) ...<Widget>[
                           _HomeworkItemRow(
                             item: items[i],
@@ -168,9 +204,9 @@ class SubjectCard extends StatelessWidget {
                           ),
                           if (i < items.length - 1)
                             Divider(
-                              height: fontPx * 0.55,
+                              height: fontPx * 0.56,
                               thickness: 0.8,
-                              color: t.outlineVariant.withValues(alpha: 0.45),
+                              color: t.outlineVariant.withValues(alpha: 0.42),
                             ),
                         ],
                       ],
@@ -189,15 +225,19 @@ class SubjectCard extends StatelessWidget {
     return Row(
       children: <Widget>[
         Container(
-          width: fontPx * 1.9,
-          height: fontPx * 1.9,
+          width: fontPx * 1.95,
+          height: fontPx * 1.95,
           decoration: BoxDecoration(
-            color: accent.withValues(alpha: t.isDark ? 0.20 : 0.14),
+            color: t.subjectIconBackground(accent),
             borderRadius: BorderRadius.circular(fontPx * 0.55),
           ),
-          child: Icon(subject.icon, color: accent, size: fontPx * 1.15),
+          child: Icon(
+            subject.icon,
+            color: t.subjectIconForeground(accent),
+            size: fontPx * 1.2,
+          ),
         ),
-        SizedBox(width: fontPx * 0.52),
+        SizedBox(width: fontPx * 0.55),
         Expanded(
           child: Text(
             subject.name,
@@ -335,7 +375,8 @@ class _HomeworkItemRow extends StatelessWidget {
                           vertical: fontPx * 0.08,
                         ),
                         decoration: BoxDecoration(
-                          color: dueColor.withValues(alpha: t.isDark ? 0.22 : 0.14),
+                          color:
+                              dueColor.withValues(alpha: t.isDark ? 0.22 : 0.14),
                           borderRadius: BorderRadius.circular(999),
                           border: Border.all(
                             color: dueColor.withValues(alpha: 0.42),

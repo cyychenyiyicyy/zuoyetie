@@ -54,6 +54,7 @@ void main() {
       expect(db.days.keys, <String>['2026-12-12']);
       expect(db.days['2026-12-12']!.keys, <String>['math']);
       expect(db.itemsFor('2026-12-12', 'math').single.isFromAiLab, isTrue);
+      expect(db.prefs.theme, 'light'); // legacy 'winter' maps cleanly to 'light'
       expect(db.prefs.scale, 1.8);
       expect(db.cardBg['math']?.theme, 'mint');
 

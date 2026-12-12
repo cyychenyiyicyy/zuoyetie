@@ -6,13 +6,7 @@ import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/ai_lab_models.dart';
 
-/// Fixed-px 68px Seewo-style 3-segment bottom dock.
-///
-/// Key invariants preserved from yitie:
-/// 1. All dimensions are fixed logical px (never rem-scaled).
-/// 2. When dual-ring menu opens (`ringOpen`), left/meta/mid segments fade out
-///    while the right-side FAB stays locked at the EXACT same pixel coordinates.
-/// 3. Zoom slider previews smoothly via callback and only commits to disk on release.
+/// Fixed-px 68px Seewo-style 3-segment bottom dock aligned with original yitie.
 class BottomDock extends StatelessWidget {
   const BottomDock({
     super.key,
@@ -45,7 +39,6 @@ class BottomDock extends StatelessWidget {
     required this.onToggleMiniMode,
     required this.onOpenAiAdd,
     required this.onToggleRing,
-    required this.onSnowmanTap,
   });
 
   final GlobalKey fabKey;
@@ -78,7 +71,6 @@ class BottomDock extends StatelessWidget {
   final VoidCallback onToggleMiniMode;
   final VoidCallback onOpenAiAdd;
   final VoidCallback onToggleRing;
-  final ValueChanged<Offset> onSnowmanTap;
 
   @override
   Widget build(BuildContext context) {
@@ -89,13 +81,13 @@ class BottomDock extends StatelessWidget {
         ? 'v10.27HBD'
         : 'v${AppConstants.appVersion}';
 
-    final aiLabActive = aiLabPhase != AiLabPhase.off &&
-        aiLabPhase != AiLabPhase.stopped;
+    final aiLabActive =
+        aiLabPhase != AiLabPhase.off && aiLabPhase != AiLabPhase.stopped;
     final aiLabError = aiLabPhase == AiLabPhase.error;
 
     return RepaintBoundary(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
         child: SizedBox(
           height: AppConstants.dockHeight,
           child: Row(
@@ -106,7 +98,7 @@ class BottomDock extends StatelessWidget {
                   ignoring: ringOpen,
                   child: AnimatedOpacity(
                     opacity: ringOpen ? 0.0 : 1.0,
-                    duration: const Duration(milliseconds: 200),
+                    duration: const Duration(milliseconds: 180),
                     child: Row(
                       children: <Widget>[
                         // Segment 1: Date controls
@@ -135,9 +127,8 @@ class BottomDock extends StatelessWidget {
                                         style: TextStyle(
                                           fontSize: 14,
                                           fontWeight: FontWeight.w700,
-                                          color: isToday
-                                              ? t.onSurface
-                                              : t.primary,
+                                          color:
+                                              isToday ? t.onSurface : t.primary,
                                         ),
                                       ),
                                       Text(
@@ -168,7 +159,7 @@ class BottomDock extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 14),
 
                         // Dynamic Island Meta capsule + AI Lab entry
                         _DockPill(
@@ -290,12 +281,12 @@ class BottomDock extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const SizedBox(width: 14),
+                        const SizedBox(width: 16),
 
                         // Segment 2: Scrollable flat tools (icon top, label bottom)
                         Flexible(
                           child: _DockPill(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
                             child: SingleChildScrollView(
                               scrollDirection: Axis.horizontal,
                               child: Row(
@@ -321,11 +312,9 @@ class BottomDock extends StatelessWidget {
                                   ),
                                   _DockToolButton(
                                     icon: themeId == 'dark'
-                                        ? Icons.dark_mode_rounded
-                                        : (themeId == 'winter'
-                                            ? Icons.ac_unit_rounded
-                                            : Icons.light_mode_rounded),
-                                    label: '主题',
+                                        ? Icons.light_mode_rounded
+                                        : Icons.dark_mode_rounded,
+                                    label: themeId == 'dark' ? '浅色' : '深色',
                                     onTap: onCycleTheme,
                                   ),
                                   _DockToolButton(
@@ -367,13 +356,7 @@ class BottomDock extends StatelessWidget {
                 ),
               ),
 
-              const SizedBox(width: 14),
-
-              // Interactive Winter mini snowman (winter theme only)
-              if (themeId == 'winter' && !ringOpen) ...<Widget>[
-                _WinterDockSnowman(onTap: onSnowmanTap),
-                const SizedBox(width: 10),
-              ],
+              const SizedBox(width: 16),
 
               // Segment 3: Stationary FAB (locked width 152px so position NEVER moves!)
               SizedBox(
@@ -381,11 +364,16 @@ class BottomDock extends StatelessWidget {
                 width: 152,
                 height: AppConstants.dockHeight,
                 child: Material(
-                  color: ringOpen ? t.errorContainer : t.primary,
+                  color: ringOpen ? t.surfaceContainerHighest : t.primary,
                   elevation: ringOpen ? 10 : 4,
-                  shadowColor: (ringOpen ? t.error : t.primary)
-                      .withValues(alpha: 0.35),
-                  borderRadius: BorderRadius.circular(999),
+                  shadowColor: Colors.black.withValues(
+                    alpha: t.isDark ? 0.55 : 0.22,
+                  ),
+                  shape: StadiumBorder(
+                    side: ringOpen
+                        ? BorderSide(color: t.outlineVariant, width: 1.2)
+                        : BorderSide.none,
+                  ),
                   child: InkWell(
                     onTap: onToggleRing,
                     borderRadius: BorderRadius.circular(999),
@@ -397,8 +385,8 @@ class BottomDock extends StatelessWidget {
                         children: <Widget>[
                           Icon(
                             ringOpen ? Icons.close_rounded : Icons.add_rounded,
-                            size: 24,
-                            color: ringOpen ? t.onErrorContainer : t.onPrimary,
+                            size: 23,
+                            color: ringOpen ? t.onSurface : t.onPrimary,
                           ),
                           const SizedBox(width: 8),
                           Text(
@@ -406,8 +394,7 @@ class BottomDock extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.w700,
-                              color:
-                                  ringOpen ? t.onErrorContainer : t.onPrimary,
+                              color: ringOpen ? t.onSurface : t.onPrimary,
                             ),
                           ),
                         ],
@@ -435,7 +422,6 @@ class BottomDock extends StatelessWidget {
 }
 
 /// Floating zoom slider popover above the dock.
-/// Updates preview smoothly while dragging, commits to disk only on `onChangeEnd`.
 class ZoomSliderPopover extends StatelessWidget {
   const ZoomSliderPopover({
     super.key,
@@ -456,8 +442,8 @@ class ZoomSliderPopover extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
     return Material(
-      color: t.surfaceContainerLow,
-      elevation: 10,
+      color: t.surfaceContainerHigh,
+      elevation: 12,
       borderRadius: BorderRadius.circular(20),
       child: Container(
         width: 280,
@@ -495,7 +481,7 @@ class ZoomSliderPopover extends StatelessWidget {
               value: scale.clamp(AppConstants.minScale, AppConstants.maxScale),
               min: AppConstants.minScale,
               max: AppConstants.maxScale,
-              divisions: 50, // 2% steps
+              divisions: 50,
               onChanged: onChanged,
               onChangeEnd: onChangeEnd,
             ),
@@ -520,7 +506,7 @@ class ZoomSliderPopover extends StatelessWidget {
 class _DockPill extends StatelessWidget {
   const _DockPill({
     required this.child,
-    this.padding = const EdgeInsets.symmetric(horizontal: 6),
+    this.padding = const EdgeInsets.symmetric(horizontal: 8),
   });
 
   final Widget child;
@@ -533,16 +519,14 @@ class _DockPill extends StatelessWidget {
       height: AppConstants.dockHeight,
       padding: padding,
       decoration: BoxDecoration(
-        color: t.surfaceContainerLow.withValues(alpha: t.isDark ? 0.94 : 0.96),
+        color: t.surfaceContainer,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: t.outlineVariant.withValues(alpha: 0.78),
-        ),
+        border: Border.all(color: t.outlineVariant),
         boxShadow: <BoxShadow>[
           BoxShadow(
-            color: Colors.black.withValues(alpha: t.isDark ? 0.36 : 0.08),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
+            color: Colors.black.withValues(alpha: t.isDark ? 0.32 : 0.10),
+            blurRadius: 12,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -600,7 +584,7 @@ class _DockToolButton extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 2),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         child: Container(
           height: AppConstants.dockToolHeight,
           constraints: const BoxConstraints(minWidth: 58),
@@ -608,7 +592,7 @@ class _DockToolButton extends StatelessWidget {
           decoration: active
               ? BoxDecoration(
                   color: t.primaryContainer,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(14),
                 )
               : null,
           child: Column(
@@ -617,15 +601,15 @@ class _DockToolButton extends StatelessWidget {
               Icon(
                 icon,
                 size: AppConstants.dockIconSize,
-                color: active ? t.onPrimaryContainer : t.onSurface,
+                color: active ? t.onPrimaryContainer : t.onSurfaceVariant,
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 3),
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: active ? t.onPrimaryContainer : t.onSurface,
+                  color: active ? t.onPrimaryContainer : t.onSurfaceVariant,
                 ),
               ),
             ],
@@ -649,81 +633,4 @@ class _DockSeparator extends StatelessWidget {
       color: t.outlineVariant.withValues(alpha: 0.7),
     );
   }
-}
-
-class _WinterDockSnowman extends StatefulWidget {
-  const _WinterDockSnowman({required this.onTap});
-  final ValueChanged<Offset> onTap;
-
-  @override
-  State<_WinterDockSnowman> createState() => _WinterDockSnowmanState();
-}
-
-class _WinterDockSnowmanState extends State<_WinterDockSnowman> {
-  double _hopY = 0;
-
-  Future<void> _handleTap() async {
-    final box = context.findRenderObject() as RenderBox?;
-    if (box != null) {
-      final origin = box.localToGlobal(box.size.center(Offset.zero));
-      widget.onTap(origin);
-    }
-    setState(() => _hopY = -10);
-    await Future<void>.delayed(const Duration(milliseconds: 160));
-    if (mounted) setState(() => _hopY = 0);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: _handleTap,
-      child: Tooltip(
-        message: '点我撒点雪花',
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          transform: Matrix4.translationValues(0, _hopY, 0),
-          width: 44,
-          height: 54,
-          child: CustomPaint(painter: _SnowmanPainter()),
-        ),
-      ),
-    );
-  }
-}
-
-class _SnowmanPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final body = Paint()..color = Colors.white;
-    final outline = Paint()
-      ..color = const Color(0xFF8AB8DB)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6;
-    final scarf = Paint()..color = const Color(0xFFD94A4A);
-    final eye = Paint()..color = const Color(0xFF1F3852);
-    final nose = Paint()..color = const Color(0xFFEC7A2B);
-
-    final cx = size.width / 2;
-    // Lower body
-    canvas.drawCircle(Offset(cx, size.height - 14), 13, body);
-    canvas.drawCircle(Offset(cx, size.height - 14), 13, outline);
-    // Head
-    canvas.drawCircle(Offset(cx, size.height - 32), 9.5, body);
-    canvas.drawCircle(Offset(cx, size.height - 32), 9.5, outline);
-    // Scarf
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(cx, size.height - 23), width: 17, height: 4),
-        const Radius.circular(2),
-      ),
-      scarf,
-    );
-    // Eyes & carrot nose
-    canvas.drawCircle(Offset(cx - 3.2, size.height - 34), 1.3, eye);
-    canvas.drawCircle(Offset(cx + 3.2, size.height - 34), 1.3, eye);
-    canvas.drawCircle(Offset(cx, size.height - 31), 1.8, nose);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

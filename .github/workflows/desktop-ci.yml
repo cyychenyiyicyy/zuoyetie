@@ -85,6 +85,7 @@ jobs:
           flutter pub get
           flutter build linux --release --no-pub
       - name: Gate 0 — Verify all binaries & shared libs require GLIBC <= 2.28
+        shell: bash
         run: |
           set -euo pipefail
           BUNDLE="build/linux/x64/release/bundle"
@@ -100,6 +101,7 @@ jobs:
           done
           exit "$FAIL"
       - name: Package UOS 20 compatible .deb (xz compression)
+        shell: bash
         run: |
           set -euo pipefail
           VER=$(sed -n 's/^version: \([^+]*\).*/\1/p' pubspec.yaml)
@@ -133,6 +135,7 @@ jobs:
           dpkg-deb -Zxz --build "$PKG" "build/distribution/zuoyetie_${VER}_amd64.deb"
           (cd build/distribution && sha256sum "zuoyetie_${VER}_amd64.deb" > "zuoyetie_${VER}_amd64.deb.sha256")
       - name: Upload Linux UOS 20 .deb to rolling GitHub Pre-Release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

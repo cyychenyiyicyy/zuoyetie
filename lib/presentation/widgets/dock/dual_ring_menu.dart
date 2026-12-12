@@ -81,23 +81,23 @@ class DualRingGeometry {
     required Offset fabCenter,
     required Size viewport,
     required List<SubjectConfig> subjects,
-    double buttonDiameter = 74.0,
+    double buttonDiameter = 86.0,
   }) {
     final btnR = buttonDiameter / 2.0;
-    final margin = btnR + 14.0;
+    final margin = btnR + 18.0;
     final minStepPx = btnR * spacingMultiplier;
     final total = subjects.length;
 
-    double chosenOuter = btnR * 4.8;
+    double chosenOuter = btnR * 5.0;
     double chosenInner = chosenOuter * innerRatio;
     var innerCount = math.min(4, total);
-    (double, double) innerArc = (188.0, 278.0);
-    (double, double) outerArc = (184.0, 282.0);
+    (double, double) innerArc = (188.0, 276.0);
+    (double, double) outerArc = (184.0, 280.0);
 
     final step = math.max(4.0, btnR * 0.12);
-    for (var rOut = btnR * 3.2; rOut <= 900.0; rOut += step) {
+    for (var rOut = btnR * 3.4; rOut <= 920.0; rOut += step) {
       final rIn = rOut * innerRatio;
-      if (rOut - rIn < buttonDiameter + 10.0) continue;
+      if (rOut - rIn < buttonDiameter + 14.0) continue;
 
       final aIn = visibleArcRange(
         center: fabCenter,
@@ -113,7 +113,10 @@ class DualRingGeometry {
       );
       final capIn = arcCapacity(rIn, aIn, minStepPx);
       final capOut = arcCapacity(rOut, aOut, minStepPx);
-      if (capIn + capOut >= total && capIn >= 2 && aIn != null && aOut != null) {
+      if (capIn + capOut >= total &&
+          capIn >= 2 &&
+          aIn != null &&
+          aOut != null) {
         chosenOuter = rOut;
         chosenInner = rIn;
         innerCount = math.min(capIn, (total / 2).ceil()).clamp(1, total - 1);
@@ -166,8 +169,11 @@ class DualRingGeometry {
   }
 }
 
-/// Overlay dual-ring subject selector with concentric shadow plates and
-/// staggered fly-out spring animation from the stationary FAB center.
+/// Original yitie-aligned concentric dual-ring subject wheel:
+/// - NO full-screen blackout overlay (keeps the live board bright & readable!)
+/// - Two soft radial-gradient ambient shadow plates (zero hard edges)
+/// - Large plush circular buttons (`surfaceContainerHighest` + subtle 1px `outlineVariant`
+///   border + 3-layer floating drop shadow + rounded subject icon tile)
 class DualRingSubjectMenu extends StatefulWidget {
   const DualRingSubjectMenu({
     super.key,
@@ -197,7 +203,7 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
     super.initState();
     _anim = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 440),
+      duration: const Duration(milliseconds: 460),
       reverseDuration: const Duration(milliseconds: 220),
     );
     if (widget.visible) _anim.forward();
@@ -230,9 +236,9 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
         final t = ZuoyetieTokens.of(context);
         final size = MediaQuery.sizeOf(context);
         final center = widget.fabCenter == Offset.zero
-            ? Offset(size.width - 92, size.height - 48)
+            ? Offset(size.width - 96, size.height - 48)
             : widget.fabCenter;
-        final btnDiam = size.width >= 1600 ? 84.0 : 72.0;
+        final btnDiam = size.width >= 1600 ? 92.0 : 84.0;
 
         final layout = DualRingGeometry.solve(
           fabCenter: center,
@@ -244,17 +250,18 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
         return Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            // Backdrop scrim + concentric radial shadow plates
+            // Transparent click-outside catcher (NO full-screen dark scrim!)
             GestureDetector(
+              behavior: HitTestBehavior.translucent,
               onTap: widget.onDismiss,
-              child: Container(
-                color: t.scrim.withValues(alpha: 0.48 * _anim.value),
-              ),
+              child: const SizedBox.expand(),
             ),
+
+            // Two soft diffused radial-gradient shadow plates centered on FAB
             IgnorePointer(
               child: CustomPaint(
                 size: size,
-                painter: _RingPlatesPainter(
+                painter: _AmbientRingPlatesPainter(
                   center: center,
                   innerRadius: layout.innerRadius,
                   outerRadius: layout.outerRadius,
@@ -264,7 +271,7 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
               ),
             ),
 
-            // 10 Subject circular buttons flying out from FAB center
+            // 10 plush subject buttons flying out from FAB center
             for (final p in layout.placements)
               _buildRingButton(p, center, layout.buttonDiameter, t),
           ],
@@ -279,7 +286,6 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
     double diameter,
     ZuoyetieTokens t,
   ) {
-    // Outer ring starts slightly first, inner follows with stagger
     final delayFraction =
         ((placement.ringIndex == 1 ? 0.0 : 0.14) + placement.orderInRing * 0.04)
             .clamp(0.0, 0.55);
@@ -301,58 +307,93 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
         opacity: localT.clamp(0.0, 1.0),
         child: Transform.scale(
           scale: scale,
-          child: Material(
-            color: t.surfaceContainerLow,
-            shape: CircleBorder(
-              side: BorderSide(color: accent, width: 2.2),
+          child: Container(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: t.surfaceContainerHighest,
+              border: Border.all(
+                color: t.outlineVariant.withValues(alpha: t.isDark ? 0.9 : 0.85),
+                width: 1.0,
+              ),
+              // 3-layer soft elevation shadow matching original `.subject-ring__btn`
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: t.isDark ? 0.36 : 0.14),
+                  blurRadius: 3,
+                  offset: const Offset(0, 1),
+                ),
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: t.isDark ? 0.30 : 0.12),
+                  blurRadius: 12,
+                  spreadRadius: 1,
+                  offset: const Offset(0, 6),
+                ),
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: t.isDark ? 0.24 : 0.09),
+                  blurRadius: 24,
+                  spreadRadius: 2,
+                  offset: const Offset(0, 12),
+                ),
+              ],
             ),
-            elevation: 8,
-            shadowColor: accent.withValues(alpha: 0.35),
-            child: InkWell(
-              onTap: () => widget.onSelectSubject(placement.subject.id),
-              customBorder: const CircleBorder(),
-              child: Stack(
-                alignment: Alignment.center,
-                children: <Widget>[
-                  Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: <Widget>[
-                      Icon(placement.subject.icon, color: accent, size: 22),
-                      const SizedBox(height: 2),
-                      Text(
-                        placement.subject.name,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: t.onSurface,
+            child: Material(
+              color: Colors.transparent,
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => widget.onSelectSubject(placement.subject.id),
+                hoverColor: accent.withValues(alpha: 0.18),
+                splashColor: accent.withValues(alpha: 0.24),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: <Widget>[
+                    Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: <Widget>[
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: t.subjectIconBackground(accent),
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          child: Icon(
+                            placement.subject.icon,
+                            color: t.subjectIconForeground(accent),
+                            size: 20,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  if (count > 0)
-                    Positioned(
-                      right: 8,
-                      top: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 1,
+                        const SizedBox(height: 4),
+                        Text(
+                          placement.subject.name,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: t.onSurface,
+                          ),
                         ),
-                        decoration: BoxDecoration(
-                          color: accent,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '$count',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
+                      ],
+                    ),
+                    // Subtle accent indicator dot when subject already has items today
+                    if (count > 0)
+                      Positioned(
+                        right: 13,
+                        top: 13,
+                        child: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: accent,
+                            border: Border.all(
+                              color: t.surfaceContainerHighest,
+                              width: 1.5,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -362,8 +403,8 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
   }
 }
 
-class _RingPlatesPainter extends CustomPainter {
-  const _RingPlatesPainter({
+class _AmbientRingPlatesPainter extends CustomPainter {
+  const _AmbientRingPlatesPainter({
     required this.center,
     required this.innerRadius,
     required this.outerRadius,
@@ -379,18 +420,45 @@ class _RingPlatesPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final outerPaint = Paint()
-      ..color = Colors.black.withValues(alpha: (isDark ? 0.34 : 0.16) * progress)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18);
-    final innerPaint = Paint()
-      ..color = Colors.black.withValues(alpha: (isDark ? 0.28 : 0.12) * progress)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
+    final outerR = (outerRadius + 96) * progress;
+    final innerR = (innerRadius + 72) * progress;
+    if (outerR <= 1) return;
 
-    canvas.drawCircle(center, (outerRadius + 46) * progress, outerPaint);
-    canvas.drawCircle(center, (innerRadius + 38) * progress, innerPaint);
+    // Soft radial gradient falloff — zero hard circular boundary!
+    final outerMax = (isDark ? 0.38 : 0.13) * progress;
+    final innerMax = (isDark ? 0.26 : 0.08) * progress;
+
+    final outerRect = Rect.fromCircle(center: center, radius: outerR);
+    final outerPaint = Paint()
+      ..shader = RadialGradient(
+        colors: <Color>[
+          Colors.black.withValues(alpha: outerMax),
+          Colors.black.withValues(alpha: outerMax * 0.72),
+          Colors.black.withValues(alpha: outerMax * 0.35),
+          Colors.black.withValues(alpha: outerMax * 0.10),
+          Colors.transparent,
+        ],
+        stops: const <double>[0.0, 0.42, 0.66, 0.84, 1.0],
+      ).createShader(outerRect);
+    canvas.drawCircle(center, outerR, outerPaint);
+
+    final innerRect = Rect.fromCircle(center: center, radius: innerR);
+    final innerPaint = Paint()
+      ..shader = RadialGradient(
+        colors: <Color>[
+          Colors.black.withValues(alpha: innerMax),
+          Colors.black.withValues(alpha: innerMax * 0.65),
+          Colors.black.withValues(alpha: innerMax * 0.25),
+          Colors.transparent,
+        ],
+        stops: const <double>[0.0, 0.45, 0.75, 1.0],
+      ).createShader(innerRect);
+    canvas.drawCircle(center, innerR, innerPaint);
   }
 
   @override
-  bool shouldRepaint(covariant _RingPlatesPainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.center != center;
+  bool shouldRepaint(covariant _AmbientRingPlatesPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.center != center ||
+      oldDelegate.isDark != isDark;
 }

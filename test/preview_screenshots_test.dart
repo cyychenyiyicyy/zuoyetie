@@ -14,8 +14,6 @@ import 'package:zuoyetie/domain/entities/homework_item.dart';
 import 'package:zuoyetie/domain/repositories/homework_repository.dart';
 import 'package:zuoyetie/presentation/screens/main_board_screen.dart';
 import 'package:zuoyetie/presentation/screens/mini_window_view.dart';
-import 'package:zuoyetie/presentation/widgets/dialogs/homework_editor_dialog.dart';
-import 'package:zuoyetie/presentation/widgets/dialogs/weekly_overview_dialog.dart';
 
 class _InMemoryHomeworkRepo implements HomeworkRepository {
   _InMemoryHomeworkRepo(this._db);
@@ -46,7 +44,7 @@ HomeworkDb _samplePopulatedDb(String themeId) {
   final today = ZuoyetieDateUtils.todayKey();
   final yesterday = ZuoyetieDateUtils.shiftKey(today, -1);
   return HomeworkDb(
-    prefs: UserPrefs(theme: themeId, scale: 1.0, snow: 1, winterSeen: 1),
+    prefs: UserPrefs(theme: themeId, scale: 1.0),
     cardBg: const <String, CardBgConfig>{
       'chinese': CardBgConfig(on: 1, theme: 'sakura'),
       'math': CardBgConfig(on: 1, theme: 'sky'),
@@ -155,7 +153,6 @@ HomeworkDb _samplePopulatedDb(String themeId) {
 }
 
 Future<String?> _loadRealFonts() async {
-  // 1. Load MaterialIcons from Flutter SDK cache if present
   final flutterRoot = Platform.environment['FLUTTER_ROOT'];
   if (flutterRoot != null && flutterRoot.isNotEmpty) {
     final iconFont = File(
@@ -169,7 +166,6 @@ Future<String?> _loadRealFonts() async {
     }
   }
 
-  // 2. Load real CJK font provided by CI workflow
   final cjkPath = Platform.environment['ZUOYETIE_CJK_FONT'];
   if (cjkPath != null && cjkPath.isNotEmpty) {
     final cjkFile = File(cjkPath);
@@ -215,15 +211,15 @@ void main() {
   final enabled = Platform.environment['GENERATE_SCREENSHOTS'] == '1';
 
   testWidgets(
-    'render preview screenshots for CI showcase',
+    'render aligned Light/Dark preview screenshots with translucent modals',
     (WidgetTester tester) async {
       final fontFamily = await tester.runAsync(_loadRealFonts);
 
-      Future<void> renderScene({
-        required String filename,
+      Future<GlobalKey> mountApp({
+        required String sceneId,
         required Size size,
         required HomeworkDb db,
-        required Widget child,
+        required Widget home,
       }) async {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1.0;
@@ -233,7 +229,7 @@ void main() {
         final key = GlobalKey();
         await tester.pumpWidget(
           ProviderScope(
-            key: ValueKey<String>(filename),
+            key: ValueKey<String>(sceneId),
             overrides: [
               homeworkRepositoryProvider
                   .overrideWithValue(_InMemoryHomeworkRepo(db)),
@@ -246,128 +242,96 @@ void main() {
                 supportedLocales: const <Locale>[Locale('zh', 'CN')],
                 localizationsDelegates: GlobalMaterialLocalizations.delegates,
                 theme: _withFont(AppTheme.build(db.prefs.theme), fontFamily),
-                home: child,
+                home: home,
               ),
             ),
           ),
         );
-        // Allow async DB load + WebP asset image decoding to settle before capture
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 140)));
         await tester.pump(const Duration(milliseconds: 250));
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 140)));
         await tester.pump(const Duration(milliseconds: 250));
-        await _captureToFile(tester, key, filename);
+        return key;
       }
 
-      // 1. Main Board - Winter theme (populated with bubbles + AI order + due urgency)
-      await renderScene(
-        filename: '01-board-winter.png',
-        size: const Size(1440, 900),
-        db: _samplePopulatedDb('winter'),
-        child: const MainBoardScreen(),
-      );
+      final lightDb = _samplePopulatedDb('light');
+      final darkDb = _samplePopulatedDb('dark');
 
-      // 2. Main Board - Dark blackboard theme
-      await renderScene(
-        filename: '02-board-dark.png',
+      // 1. Main Board - Light (白板) with water-bubble cards + WebP themes + AI order card
+      final k1 = await mountApp(
+        sceneId: '01-board-light',
         size: const Size(1440, 900),
-        db: _samplePopulatedDb('dark'),
-        child: const MainBoardScreen(),
+        db: lightDb,
+        home: const MainBoardScreen(),
       );
+      await _captureToFile(tester, k1, '01-board-light.png');
 
-      // 3. Empty State Hero + 10-Subject Quick Grid (Winter)
-      await renderScene(
-        filename: '03-board-empty.png',
+      // 2. Main Board - Dark (黑板) with crisp white subject icons + WebP themes
+      final k2 = await mountApp(
+        sceneId: '02-board-dark',
+        size: const Size(1440, 900),
+        db: darkDb,
+        home: const MainBoardScreen(),
+      );
+      await _captureToFile(tester, k2, '02-board-dark.png');
+
+      // 3. Empty State Hero (Light)
+      final k3 = await mountApp(
+        sceneId: '03-board-empty',
         size: const Size(1440, 900),
         db: HomeworkDb.blank(),
-        child: const MainBoardScreen(),
+        home: const MainBoardScreen(),
       );
+      await _captureToFile(tester, k3, '03-board-empty.png');
 
-      // 4. Dual-Ring Subject Picker expanded around stationary FAB
-      tester.view.physicalSize = const Size(1440, 900);
-      tester.view.devicePixelRatio = 1.0;
-      final ringKey = GlobalKey();
-      final winterDb = _samplePopulatedDb('winter');
-      await tester.pumpWidget(
-        ProviderScope(
-          key: const ValueKey<String>('04-dual-ring'),
-          overrides: [
-            homeworkRepositoryProvider
-                .overrideWithValue(_InMemoryHomeworkRepo(winterDb)),
-          ],
-          child: RepaintBoundary(
-            key: ringKey,
-            child: MaterialApp(
-              debugShowCheckedModeBanner: false,
-              locale: const Locale('zh', 'CN'),
-              supportedLocales: const <Locale>[Locale('zh', 'CN')],
-              localizationsDelegates: GlobalMaterialLocalizations.delegates,
-              theme: _withFont(AppTheme.build('winter'), fontFamily),
-              home: const MainBoardScreen(),
-            ),
-          ),
-        ),
+      // 4. Dual-Ring Subject Wheel (Light, NO dark blackout, ambient radial shadow plates)
+      final k4 = await mountApp(
+        sceneId: '04-dual-ring',
+        size: const Size(1440, 900),
+        db: lightDb,
+        home: const MainBoardScreen(),
       );
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
-      await tester.pump(const Duration(milliseconds: 250));
       await tester.tap(find.text('添加作业'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 550));
-      await _captureToFile(tester, ringKey, '04-dual-ring.png');
+      await _captureToFile(tester, k4, '04-dual-ring.png');
 
-      // 5. Add/Edit Wizard (Step 2 - Math Mode A Keypad + Due + Today List)
-      final wizKey = GlobalKey();
-      await tester.pumpWidget(
-        ProviderScope(
-          key: const ValueKey<String>('05-wizard-step2'),
-          overrides: [
-            homeworkRepositoryProvider
-                .overrideWithValue(_InMemoryHomeworkRepo(winterDb)),
-          ],
-          child: RepaintBoundary(
-            key: wizKey,
-            child: MaterialApp(
-              debugShowCheckedModeBanner: false,
-              locale: const Locale('zh', 'CN'),
-              supportedLocales: const <Locale>[Locale('zh', 'CN')],
-              localizationsDelegates: GlobalMaterialLocalizations.delegates,
-              theme: _withFont(AppTheme.build('winter'), fontFamily),
-              home: Scaffold(
-                body: HomeworkEditorDialog(
-                  subjectId: 'math',
-                  onBackToRing: () {},
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 250));
-      await tester.tap(find.text('校本作业').first);
-      await tester.pump(const Duration(milliseconds: 250));
-      await _captureToFile(tester, wizKey, '05-wizard-step2.png');
-
-      // 6. Weekly Overview Dialog
-      await renderScene(
-        filename: '06-weekly-overview.png',
+      // 5. Real Modal Add/Edit Wizard OVER Live Board (translucent frosted scrim!)
+      final k5 = await mountApp(
+        sceneId: '05-wizard-modal',
         size: const Size(1440, 900),
-        db: winterDb,
-        child: Scaffold(
-          body: WeeklyOverviewDialog(
-            db: winterDb,
-            activeDate: ZuoyetieDateUtils.todayKey(),
-            onJumpDate: (_) {},
-          ),
-        ),
+        db: lightDb,
+        home: const MainBoardScreen(),
       );
+      await tester.tap(find.text('数学').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('校本作业').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await _captureToFile(tester, k5, '05-wizard-step2.png');
+
+      // 6. Real Modal Weekly Overview OVER Live Board (translucent frosted scrim!)
+      final k6 = await mountApp(
+        sceneId: '06-overview-modal',
+        size: const Size(1440, 900),
+        db: lightDb,
+        home: const MainBoardScreen(),
+      );
+      await tester.tap(find.text('本周总览'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await _captureToFile(tester, k6, '06-weekly-overview.png');
 
       // 7. Compact Always-on-Top Mini Window (360x620)
-      await renderScene(
-        filename: '07-mini-window.png',
+      final k7 = await mountApp(
+        sceneId: '07-mini-window',
         size: const Size(360, 620),
-        db: winterDb,
-        child: MiniWindowView(
-          db: winterDb,
+        db: darkDb,
+        home: MiniWindowView(
+          db: darkDb,
           activeDate: ZuoyetieDateUtils.todayKey(),
           isPinned: true,
           onTogglePin: () {},
@@ -376,6 +340,7 @@ void main() {
           onStartDrag: () {},
         ),
       );
+      await _captureToFile(tester, k7, '07-mini-window.png');
     },
     skip: !enabled,
   );

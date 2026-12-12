@@ -7,59 +7,41 @@ import 'homework_item.dart';
 
 class UserPrefs {
   const UserPrefs({
-    this.theme = 'winter',
+    this.theme = 'light',
     this.scale = AppConstants.defaultScale,
-    this.snow = 1,
-    this.winterSeen = 1,
   });
 
-  final String theme; // 'winter' | 'light' | 'dark'
+  final String theme; // 'light' | 'dark'
   final double scale; // [0.8, 1.8]
-  final int snow; // 0 | 1
-  final int winterSeen; // 0 | 1
-
-  bool get snowEnabled => snow != 0;
 
   UserPrefs copyWith({
     String? theme,
     double? scale,
-    int? snow,
-    int? winterSeen,
   }) {
     return UserPrefs(
       theme: theme ?? this.theme,
       scale: (scale ?? this.scale).clamp(AppConstants.minScale, AppConstants.maxScale),
-      snow: snow ?? this.snow,
-      winterSeen: winterSeen ?? this.winterSeen,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'theme': theme,
         'scale': double.parse(scale.toStringAsFixed(2)),
-        'snow': snow,
-        'winterSeen': winterSeen,
       };
 
   factory UserPrefs.fromJson(dynamic raw) {
     if (raw is! Map) return const UserPrefs();
     final t = raw['theme']?.toString();
-    final validTheme =
-        (t == 'winter' || t == 'light' || t == 'dark') ? t! : 'dark';
+    // Legacy 'winter' gracefully maps to 'light'; only 'light' and 'dark' are supported.
+    final validTheme = t == 'dark' ? 'dark' : 'light';
     final rawScale = raw['scale'];
     final scaleVal = rawScale is num
         ? rawScale.toDouble()
         : (double.tryParse(rawScale?.toString() ?? '') ??
             AppConstants.defaultScale);
-    final rawSnow = raw['snow'];
-    final snowVal = rawSnow == 0 || rawSnow == false ? 0 : 1;
-    final rawSeen = raw['winterSeen'];
-    final seenVal = rawSeen == 0 || rawSeen == false ? 0 : 1;
     return UserPrefs(
       theme: validTheme,
       scale: scaleVal.clamp(AppConstants.minScale, AppConstants.maxScale),
-      snow: snowVal,
-      winterSeen: seenVal,
     );
   }
 }

@@ -13,6 +13,7 @@ import '../../../core/constants/subjects.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../domain/entities/homework_db.dart';
 import '../../../domain/entities/update_manifest.dart';
+import '../../common/modal_dialog_helper.dart';
 import 'background_market_dialog.dart';
 import 'share_preview_dialog.dart';
 
@@ -207,18 +208,8 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         Row(
           children: <Widget>[
             _ThemePreviewCard(
-              id: 'winter',
-              title: '冬日初雪',
-              subtitle: '清透冰蓝 + 轻雪氛围',
-              bg: ZuoyetieTokens.winter.surface,
-              accent: ZuoyetieTokens.winter.primary,
-              selected: db.prefs.theme == 'winter',
-              onTap: () => ctrl.setTheme('winter'),
-            ),
-            const SizedBox(width: 12),
-            _ThemePreviewCard(
               id: 'light',
-              title: '白板',
+              title: '白板（浅色）',
               subtitle: '日间高对比护眼绿',
               bg: ZuoyetieTokens.light.surface,
               accent: ZuoyetieTokens.light.primary,
@@ -228,7 +219,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
             const SizedBox(width: 12),
             _ThemePreviewCard(
               id: 'dark',
-              title: '黑板',
+              title: '黑板（深色）',
               subtitle: '教室低眩光深色板面',
               bg: ZuoyetieTokens.dark.surface,
               accent: ZuoyetieTokens.dark.primary,
@@ -237,13 +228,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
             ),
           ],
         ),
-        const SizedBox(height: 20),
-        SwitchListTile(
-          title: const Text('冬日飘雪动画'),
-          subtitle: const Text('仅在「冬日初雪」主题下生效，自动限帧 ~30fps 低占用'),
-          value: db.prefs.snowEnabled,
-          onChanged: ctrl.setSnowEnabled,
-        ),
+        const SizedBox(height: 16),
         const Divider(),
         ListTile(
           title: Text('整屏字号（${(db.prefs.scale * 100).round()}%）'),
@@ -334,7 +319,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 ),
               ),
               FilledButton.tonal(
-                onPressed: () => showDialog<void>(
+                onPressed: () => showZuoyetieDialog<void>(
                   context: context,
                   builder: (_) => BackgroundMarketDialog(
                     subject: sub,
@@ -880,7 +865,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
           title: const Text('导出当日高清 PNG 分享图'),
           subtitle: const Text('原生 RepaintBoundary 2x 高清渲染，可直接发班级群'),
           trailing: FilledButton.tonal(
-            onPressed: () => showDialog<void>(
+            onPressed: () => showZuoyetieDialog<void>(
               context: context,
               builder: (_) => SharePreviewDialog(
                 db: hwState.db,
