@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   FLUTTER_VERSION: '3.50.1'
@@ -47,12 +47,16 @@ jobs:
           flutter test --no-pub test/preview_screenshots_test.dart
           ls -lh screenshots/
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: Zuoyetie-ui-screenshots
-          path: screenshots/
-          if-no-files-found: error
-          retention-days: 14
+      - name: Upload UI screenshots to rolling GitHub Pre-Release (avoids Artifact quota)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view preview-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create preview-latest --repo "$GITHUB_REPOSITORY" \
+              --prerelease --title "Zuoyetie Preview Artifacts" \
+              --notes "Rolling CI preview screenshots and desktop builds."
+          fi
+          gh release upload preview-latest screenshots/*.png --repo "$GITHUB_REPOSITORY" --clobber
 
   build-linux-uos20:
     needs: analyze-and-test
@@ -128,11 +132,11 @@ jobs:
           mkdir -p build/distribution
           dpkg-deb -Zxz --build "$PKG" "build/distribution/zuoyetie_${VER}_amd64.deb"
           (cd build/distribution && sha256sum "zuoyetie_${VER}_amd64.deb" > "zuoyetie_${VER}_amd64.deb.sha256")
-      - uses: actions/upload-artifact@v7
-        with:
-          name: Zuoyetie-linux-uos20-deb
-          path: build/distribution/
-          retention-days: 14
+      - name: Upload Linux UOS 20 .deb to rolling GitHub Pre-Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload preview-latest build/distribution/* --repo "$GITHUB_REPOSITORY" --clobber
 
   build-windows:
     needs: analyze-and-test
@@ -162,8 +166,9 @@ jobs:
           Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath $zip -Force
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           "$hash  Zuoyetie-$ver-windows-x64.zip" | Set-Content "$zip.sha256"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: Zuoyetie-windows-x64
-          path: build/distribution/
-          retention-days: 14
+      - name: Upload Windows x64 zip to rolling GitHub Pre-Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload preview-latest build/distribution/* --repo "$env:GITHUB_REPOSITORY" --clobber
