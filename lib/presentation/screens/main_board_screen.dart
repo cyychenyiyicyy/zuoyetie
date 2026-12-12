@@ -283,12 +283,14 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
             ),
 
             // Dual-Ring Subject Picker Overlay (below FAB z-layer visually, FAB stays on top)
-            DualRingSubjectMenu(
-              visible: _ringOpen,
-              fabCenter: _fabCenter,
-              activeCounts: activeCounts,
-              onSelectSubject: _openSubjectEditor,
-              onDismiss: () => setState(() => _ringOpen = false),
+            Positioned.fill(
+              child: DualRingSubjectMenu(
+                visible: _ringOpen,
+                fabCenter: _fabCenter,
+                activeCounts: activeCounts,
+                onSelectSubject: _openSubjectEditor,
+                onDismiss: () => setState(() => _ringOpen = false),
+              ),
             ),
 
             // Floating Zoom Slider Popover

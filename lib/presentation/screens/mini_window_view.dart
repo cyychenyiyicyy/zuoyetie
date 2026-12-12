@@ -234,8 +234,8 @@ class MiniWindowView extends StatelessWidget {
           ),
           const SizedBox(width: 7),
           Expanded(
-            child: RichText(
-              text: TextSpan(
+            child: Text.rich(
+              TextSpan(
                 style: TextStyle(
                   fontSize: fontSize,
                   height: 1.35,

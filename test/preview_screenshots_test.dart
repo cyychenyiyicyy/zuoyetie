@@ -233,6 +233,7 @@ void main() {
         final key = GlobalKey();
         await tester.pumpWidget(
           ProviderScope(
+            key: ValueKey<String>(filename),
             overrides: [
               homeworkRepositoryProvider
                   .overrideWithValue(_InMemoryHomeworkRepo(db)),
@@ -250,8 +251,10 @@ void main() {
             ),
           ),
         );
-        // Allow async load & asset decode
+        // Allow async DB load + WebP asset image decoding to settle before capture
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
         await tester.pump(const Duration(milliseconds: 250));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
         await tester.pump(const Duration(milliseconds: 250));
         await _captureToFile(tester, key, filename);
       }
@@ -287,6 +290,7 @@ void main() {
       final winterDb = _samplePopulatedDb('winter');
       await tester.pumpWidget(
         ProviderScope(
+          key: const ValueKey<String>('04-dual-ring'),
           overrides: [
             homeworkRepositoryProvider
                 .overrideWithValue(_InMemoryHomeworkRepo(winterDb)),
@@ -304,15 +308,17 @@ void main() {
           ),
         ),
       );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump(const Duration(milliseconds: 250));
       await tester.tap(find.text('添加作业'));
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 600));
       await _captureToFile(tester, ringKey, '04-dual-ring.png');
 
       // 5. Add/Edit Wizard (Step 2 - Math Mode A Keypad + Due + Today List)
       final wizKey = GlobalKey();
       await tester.pumpWidget(
         ProviderScope(
+          key: const ValueKey<String>('05-wizard-step2'),
           overrides: [
             homeworkRepositoryProvider
                 .overrideWithValue(_InMemoryHomeworkRepo(winterDb)),

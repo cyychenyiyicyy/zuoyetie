@@ -55,6 +55,12 @@ class AppTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: t.surface,
       textTheme: baseText,
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: t.primary,
+          foregroundColor: t.onPrimary,
+        ),
+      ),
       cardTheme: CardThemeData(
         color: t.surfaceContainerLow,
         elevation: 0,

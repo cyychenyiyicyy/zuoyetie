@@ -241,34 +241,33 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
           buttonDiameter: btnDiam,
         );
 
-        return Positioned.fill(
-          child: Stack(
-            children: <Widget>[
-              // Backdrop scrim + concentric radial shadow plates
-              GestureDetector(
-                onTap: widget.onDismiss,
-                child: Container(
-                  color: t.scrim.withValues(alpha: 0.48 * _anim.value),
+        return Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            // Backdrop scrim + concentric radial shadow plates
+            GestureDetector(
+              onTap: widget.onDismiss,
+              child: Container(
+                color: t.scrim.withValues(alpha: 0.48 * _anim.value),
+              ),
+            ),
+            IgnorePointer(
+              child: CustomPaint(
+                size: size,
+                painter: _RingPlatesPainter(
+                  center: center,
+                  innerRadius: layout.innerRadius,
+                  outerRadius: layout.outerRadius,
+                  progress: _anim.value,
+                  isDark: t.isDark,
                 ),
               ),
-              IgnorePointer(
-                child: CustomPaint(
-                  size: size,
-                  painter: _RingPlatesPainter(
-                    center: center,
-                    innerRadius: layout.innerRadius,
-                    outerRadius: layout.outerRadius,
-                    progress: _anim.value,
-                    isDark: t.isDark,
-                  ),
-                ),
-              ),
+            ),
 
-              // 10 Subject circular buttons flying out from FAB center
-              for (final p in layout.placements)
-                _buildRingButton(p, center, layout.buttonDiameter, t),
-            ],
-          ),
+            // 10 Subject circular buttons flying out from FAB center
+            for (final p in layout.placements)
+              _buildRingButton(p, center, layout.buttonDiameter, t),
+          ],
         );
       },
     );
