@@ -9,14 +9,16 @@ import 'vad_dsp_processor.dart';
 /// Linux UOS 20, WASAPI on Windows), supporting both single-shot voice input and
 /// continuous 16 kHz VAD streaming for AI Lab.
 class AudioCaptureService {
-  final AudioRecorder _recorder = AudioRecorder();
+  AudioRecorder? _recorder;
   StreamSubscription<Uint8List>? _streamSub;
   VadDspProcessor? _vad;
   BytesBuilder? _singleShotBuffer;
 
+  AudioRecorder _ensureRecorder() => _recorder ??= AudioRecorder();
+
   Future<bool> hasPermission() async {
     try {
-      return await _recorder.hasPermission();
+      return await _ensureRecorder().hasPermission();
     } catch (_) {
       return false;
     }
@@ -40,7 +42,7 @@ class AudioCaptureService {
     );
 
     try {
-      final stream = await _recorder.startStream(
+      final stream = await _ensureRecorder().startStream(
         const RecordConfig(
           encoder: AudioEncoder.pcm16bits,
           sampleRate: 16000,
@@ -67,7 +69,7 @@ class AudioCaptureService {
     if (!await hasPermission()) return false;
     _singleShotBuffer = BytesBuilder(copy: false);
     try {
-      final stream = await _recorder.startStream(
+      final stream = await _ensureRecorder().startStream(
         const RecordConfig(
           encoder: AudioEncoder.pcm16bits,
           sampleRate: 16000,
@@ -91,7 +93,9 @@ class AudioCaptureService {
     await _streamSub?.cancel();
     _streamSub = null;
     try {
-      await _recorder.stop();
+      if (_recorder != null) {
+        await _recorder!.stop();
+      }
     } catch (_) {
       // ignore
     }
@@ -108,8 +112,8 @@ class AudioCaptureService {
     _vad = null;
     _singleShotBuffer = null;
     try {
-      if (await _recorder.isRecording()) {
-        await _recorder.stop();
+      if (_recorder != null && await _recorder!.isRecording()) {
+        await _recorder!.stop();
       }
     } catch (_) {
       // ignore
@@ -118,6 +122,9 @@ class AudioCaptureService {
 
   Future<void> dispose() async {
     await stop();
-    await _recorder.dispose();
+    if (_recorder != null) {
+      await _recorder!.dispose();
+      _recorder = null;
+    }
   }
 }
