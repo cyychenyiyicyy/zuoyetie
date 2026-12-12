@@ -2,7 +2,7 @@ name: Zuoyetie Desktop CI (Linux UOS 20 & Windows)
 
 on:
   push:
-    branches: [main, 'feature/**']
+    branches: [main, 'feature/card-studio']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -47,16 +47,8 @@ jobs:
           flutter test --no-pub test/preview_screenshots_test.dart
           ls -lh screenshots/
 
-      - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/heads/feature/') || github.event_name == 'pull_request'
-        with:
-          name: ui-screenshots
-          path: screenshots/*.png
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Upload UI screenshots to rolling GitHub Pre-Release (avoids Artifact quota)
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio' || startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -65,7 +57,13 @@ jobs:
               --prerelease --title "Zuoyetie Preview Artifacts" \
               --notes "Rolling CI preview screenshots and desktop builds."
           fi
-          gh release upload preview-latest screenshots/*.png --repo "$GITHUB_REPOSITORY" --clobber
+          if [[ "$GITHUB_REF" == refs/heads/feature/card-studio ]]; then
+            FILE="Zuoyetie-ui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
+            zip -j "$FILE" screenshots/*.png
+            gh release upload preview-latest "$FILE" --repo "$GITHUB_REPOSITORY"
+          else
+            gh release upload preview-latest screenshots/*.png --repo "$GITHUB_REPOSITORY" --clobber
+          fi
 
   build-linux-uos20:
     needs: analyze-and-test
@@ -141,18 +139,13 @@ jobs:
           Description: 作业帖 — 跨平台原生教室大屏每日作业看板（Flutter + Skia）
           EOF
           mkdir -p build/distribution
+          if [ "$GITHUB_REF" = refs/heads/feature/card-studio ]; then
+            VER="$VER-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          fi
           dpkg-deb -Zxz --build "$PKG" "build/distribution/zuoyetie_${VER}_amd64.deb"
           (cd build/distribution && sha256sum "zuoyetie_${VER}_amd64.deb" > "zuoyetie_${VER}_amd64.deb.sha256")
-      - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/heads/feature/') || github.event_name == 'pull_request'
-        with:
-          name: uos20-amd64
-          path: build/distribution/*
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Upload Linux UOS 20 .deb to rolling GitHub Pre-Release
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio' || startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -164,7 +157,7 @@ jobs:
           for f in build/distribution/*; do
             NAME=$(basename "$f")
             OLD_ID=$(printf '%s' "$REL_JSON" | grep -B3 "\"name\": *\"$NAME\"" | sed -n 's/.*"id": *\([0-9]*\).*/\1/p' | head -n 1 || true)
-            if [ -n "$OLD_ID" ]; then
+            if [ "$GITHUB_REF" != refs/heads/feature/card-studio ] && [ -n "$OLD_ID" ]; then
               curl -fsSL -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
                 "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$OLD_ID" || true
             fi
@@ -194,22 +187,19 @@ jobs:
           flutter build windows --release --no-pub
           $ver = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([^+]+)').Matches[0].Groups[1].Value.Trim()
           New-Item -ItemType Directory -Force build\distribution | Out-Null
+          if ($env:GITHUB_REF -eq 'refs/heads/feature/card-studio') {
+            $ver = "$ver-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          }
           $zip = "build\distribution\Zuoyetie-$ver-windows-x64.zip"
           Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath $zip -Force
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           "$hash  Zuoyetie-$ver-windows-x64.zip" | Set-Content "$zip.sha256"
-      - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/heads/feature/') || github.event_name == 'pull_request'
-        with:
-          name: windows-x64
-          path: build/distribution/*
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Upload Windows x64 zip to rolling GitHub Pre-Release
-        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio' || startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload preview-latest build/distribution/* --repo "$env:GITHUB_REPOSITORY" --clobber
+          $options = @()
+          if ($env:GITHUB_REF -ne 'refs/heads/feature/card-studio') { $options += '--clobber' }
+          gh release upload preview-latest build/distribution/* --repo "$env:GITHUB_REPOSITORY" @options

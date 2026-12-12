@@ -131,6 +131,7 @@ class _BackgroundMarketDialogState extends State<BackgroundMarketDialog> {
                     onPressed: () {
                       setState(() => _picked = null);
                       widget.onSelectTheme(null);
+                      Navigator.of(context).pop();
                     },
                     child: const Text('不用气泡'),
                   ),

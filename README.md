@@ -61,4 +61,4 @@ flutter run -d linux
 2. `build-linux-uos20`：在 `debian:buster` 容器构建 Linux Release，对主程序与所有 `.so` 执行 `objdump -T` **GLIBC ≤ 2.28 硬闸门校验**，并打包 `xz` 压缩的 UOS 20 兼容 `.deb`；
 3. `build-windows`：在 `windows-latest` 构建 Windows x64 Release 压缩包及 SHA-256 校验文件。
 
-功能分支 feature/** 的安装包、SHA-256 文件与截图保存在对应 Actions 运行的 Artifacts 中，保留 14 天，不更新主分支的预发布附件。
+feature/card-studio 分支复用 preview-latest 预发布附件。文件名包含本次运行编号与重试序号，截图打包为 ZIP，保留旧附件。

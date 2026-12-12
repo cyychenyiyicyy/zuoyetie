@@ -39,6 +39,7 @@ class _SharePreviewDialogState extends State<SharePreviewDialog> {
       if (boundary == null) return;
       final image = await boundary.toImage(pixelRatio: 2.0);
       final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
       if (byteData == null) return;
 
       final location = await getSaveLocation(

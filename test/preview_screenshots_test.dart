@@ -405,4 +405,87 @@ void main() {
     },
     skip: !enabled,
   );
+  testWidgets(
+    '900x600 create, rename, configure, page, assign, archive and restore',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final font = await tester.runAsync(_loadRealFonts);
+      final repo = _InMemoryHomeworkRepo(HomeworkDb.blank());
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [homeworkRepositoryProvider.overrideWithValue(repo)],
+          child: MaterialApp(
+            locale: const Locale('zh', 'CN'),
+            supportedLocales: const [Locale('zh', 'CN')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            theme: _withFont(AppTheme.build('light'), font),
+            home: const MainBoardScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> click(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: finder.toString());
+      }
+
+      Future<void> press(String s) async => click(find.text(s).last);
+      Future<void> enter(String text) async {
+        await tester.enterText(find.byType(TextFormField).first, text);
+        await tester.pumpAndSettle();
+      }
+
+      await press('设置');
+      await press('科目与作业本');
+      await press('新增科目');
+      await enter('美术');
+      await press('保存科目');
+      expect(repo._db.subjects.length, 11);
+      final id = repo._db.subjects.last.id;
+      await click(find.byTooltip('修改科目').last);
+      await enter('创意美术');
+      await press('保存科目');
+      expect(repo._db.subject(id)?.name, '创意美术');
+      await press('作业本设置');
+      await press('新增作业本');
+      await enter('素描本');
+      await press('保存');
+      expect(repo._db.booksOf(id).last.name, '素描本');
+      await press('完成');
+      await click(find.byIcon(Icons.close_rounded).last);
+      await press('添加作业');
+      await click(find.byTooltip('下一组科目'));
+      await press('创意美术');
+      await press('素描本');
+      await press('7');
+      await press('截止时间');
+      await press('明天交');
+      await press('应用');
+      await press('添加到今天');
+      final item = repo._db.itemsFor(ZuoyetieDateUtils.todayKey(), id).single;
+      expect(item.book, '素描本');
+      expect(item.detail, contains('7'));
+      expect(item.due, '明天交');
+      await press('设置');
+      await press('科目与作业本');
+      await click(find.byTooltip('删除科目').last);
+      await press('删除');
+      expect(repo._db.subjects.length, 10);
+      await press('已删除科目（1）');
+      await press('恢复');
+      expect(repo._db.subjects.length, 11);
+      expect(
+        repo._db.itemsFor(ZuoyetieDateUtils.todayKey(), id).single.id,
+        item.id,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    skip: !enabled,
+  );
 }
