@@ -199,7 +199,8 @@ jobs:
           test -L build/deb-test/usr/bin/zuoyetie
           test -s build/deb-test/usr/share/applications/zuoyetie.desktop
           tgz=(build/distribution/*.tar.gz)
-          tar -tzf "${tgz[0]}" | grep -q '/zuoyetie$'
+          tar -tzf "${tgz[0]}" > build/tar.list
+          grep -q '/zuoyetie$' build/tar.list
       - name: Upload Linux packages to GitHub Release
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio' || startsWith(github.ref, 'refs/tags/v')
         shell: bash
