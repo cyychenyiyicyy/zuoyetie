@@ -83,10 +83,12 @@ class SubjectSettings extends ConsumerWidget {
                 subtitle: Text(
                   studio
                       ? (db.styles.containsKey(s.id)
-                            ? '自定义布局'
+                            ? ((db.styles[s.id]?.stickers.length ?? 0) > 0
+                                  ? '自定义布局 · ${db.styles[s.id]!.stickers.length} 张贴纸'
+                                  : '自定义布局')
                             : db.cardBg.containsKey(s.id)
                             ? '主题背景'
-                            : '默认气泡卡')
+                            : '默认卡片')
                       : '${db.booksOf(s.id).length} 本作业本 · ${db.wordsOf(s.id).length} 个任务词',
                 ),
                 trailing: studio

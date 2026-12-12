@@ -19,8 +19,7 @@ import 'subject_settings.dart';
 
 enum _Step2Mode { page, lesson, chineseRecite, englishRecite, correct, generic }
 
-/// Complete split 2-pane Add / Edit Homework dialog faithfully migrating
-/// yitie's Quick 2-Step Wizard (Modes A/B/C + Due + Note/Question-Grid) and Custom Tab.
+/// A touch-first book picker and assignment composer.
 class HomeworkEditorDialog extends ConsumerStatefulWidget {
   const HomeworkEditorDialog({
     super.key,
@@ -43,7 +42,6 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
   int _tabIndex = 0;
   // Quick step: 1 = pick book/word, 2 = fill detail
   int _quickStep = 1;
-  bool _expandAllBooks = false;
   bool _expandAllPoems = false;
   bool _showMoreDue = false;
   bool _showQuestionBuilder = false;
@@ -70,8 +68,6 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
   final Set<int> _selectedNumbers = <int>{};
 
   // Text controllers
-  final TextEditingController _quickFreeCtrl = TextEditingController();
-  final TextEditingController _lessonFreeCtrl = TextEditingController();
   final TextEditingController _lessonSearchCtrl = TextEditingController();
   final TextEditingController _dueCtrl = TextEditingController();
   final TextEditingController _noteCtrl = TextEditingController();
@@ -104,8 +100,6 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
 
   @override
   void dispose() {
-    _quickFreeCtrl.dispose();
-    _lessonFreeCtrl.dispose();
     _lessonSearchCtrl.dispose();
     _dueCtrl.dispose();
     _noteCtrl.dispose();
@@ -151,14 +145,16 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     setState(() {
       _pickedBook = name;
       _mode = mode;
+      _manualLesson = false;
       _quickStep = 2;
-      _usePagePrefix = !DetailParser.preferSerialPrefix(widget.subjectId, name);
+      _usePagePrefix = prefill != null && prefill.detail.isNotEmpty
+          ? prefill.detail.startsWith('P')
+          : mode != _Step2Mode.lesson &&
+                !DetailParser.preferSerialPrefix(widget.subjectId, name);
       _detailText = prefill?.detail ?? '';
       _lessonTitle = prefill?.lessonTitle ?? '';
       _comboGroupA = '';
       _comboGroupB = '';
-      _quickFreeCtrl.text = prefill?.detail ?? '';
-      _lessonFreeCtrl.text = prefill?.detail ?? '';
       _dueCtrl.text = prefill?.due ?? '';
       _noteCtrl.text = prefill?.note ?? '';
       _showQuestionBuilder = false;
@@ -174,21 +170,6 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
   }
 
   void _beginEdit(HomeworkItem item) {
-    final isComplex =
-        item.book.length > 16 ||
-        item.detail.length > 28 ||
-        item.note.length > 36;
-    if (isComplex) {
-      setState(() {
-        _editing = item;
-        _tabIndex = 1;
-        _customTitleCtrl.text = item.book;
-        _customBodyCtrl.text = item.detail;
-        _customNoteCtrl.text = item.note;
-        _dueCtrl.text = item.due;
-      });
-      return;
-    }
     final db = ref.read(homeworkControllerProvider).db;
     final matchedBook = db
         .booksOf(widget.subjectId)
@@ -204,6 +185,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
   void _cancelEdit() {
     setState(() {
       _editing = null;
+      _tabIndex = 0;
       _quickStep = 1;
       _pickedBook = '';
       _detailText = '';
@@ -240,6 +222,9 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
       detail = _customBodyCtrl.text.trim();
       due = _dueCtrl.text.trim();
       note = _customNoteCtrl.text.trim();
+      if (_customBodyCtrl.text.trim() == _detailText.trim()) {
+        lessonTitle = _lessonTitle;
+      }
     } else {
       if (_quickStep == 1 || _pickedBook.trim().isEmpty) {
         ScaffoldMessenger.of(context)
@@ -288,267 +273,353 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     }
   }
 
+  void _openCustom() {
+    setState(() {
+      if (_quickStep == 2) {
+        _customTitleCtrl.text = _pickedBook;
+        _customBodyCtrl.text = _detailText;
+        _customNoteCtrl.text = _noteCtrl.text;
+      } else {
+        _customTitleCtrl.clear();
+        _customBodyCtrl.clear();
+        _customNoteCtrl.clear();
+        _dueCtrl.clear();
+        _lessonTitle = '';
+      }
+      _tabIndex = 1;
+    });
+  }
+
+  Future<void> _showAdded(ZuoyetieTokens t, Color accent) async {
+    final picked = await showZuoyetieDialog<HomeworkItem>(
+      context: context,
+      builder: (ctx) => Consumer(
+        builder: (context, ref, _) {
+          final hw = ref.watch(homeworkControllerProvider);
+          return Dialog(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520, maxHeight: 500),
+              child: Column(
+                children: [
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: IconButton(
+                      tooltip: '关闭',
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ),
+                  Expanded(
+                    child: _buildRightPane(
+                      todayItems: hw.db.itemsFor(
+                        hw.activeDate,
+                        widget.subjectId,
+                      ),
+                      t: t,
+                      accent: accent,
+                      onPick: (item) => Navigator.pop(ctx, item),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (!mounted || picked == null) return;
+    _beginEdit(picked);
+  }
+
+  bool _manualLesson = false;
+
   @override
   Widget build(BuildContext context) {
-    final hwState = ref.watch(homeworkControllerProvider);
+    final hw = ref.watch(homeworkControllerProvider);
+    final db = hw.db;
     final t = ZuoyetieTokens.of(context);
     final accent = _subject.accentForTheme(t.themeId);
-    final archived = hwState.db.archived.contains(widget.subjectId);
-    final todayItems = hwState.db.itemsFor(
-      hwState.activeDate,
-      widget.subjectId,
-    );
+    final archived = db.archived.contains(widget.subjectId);
+    final items = db.itemsFor(hw.activeDate, widget.subjectId);
+    final choosing = _quickStep == 1 && _tabIndex == 0;
+    final custom = _tabIndex == 1;
+    final editing = _editing != null;
+    final heading = custom
+        ? (editing ? '编辑作业' : '自定义作业')
+        : choosing
+        ? _subject.name
+        : _pickedBook;
+    final short = MediaQuery.sizeOf(context).height < 700;
+    final label = editing
+        ? '保存修改'
+        : hw.isViewingToday
+        ? '添加到今天'
+        : '添加到 ${hw.activeDate.substring(5)}';
+    void back() {
+      if (custom && _quickStep == 2) {
+        setState(() => _tabIndex = 0);
+      } else if (choosing) {
+        Navigator.pop(context);
+        widget.onBackToRing();
+      } else {
+        setState(() {
+          _tabIndex = 0;
+          _quickStep = 1;
+          _editing = null;
+        });
+      }
+    }
 
     return Dialog(
-      insetPadding: const EdgeInsets.all(24),
+      insetPadding: const EdgeInsets.all(14),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1120, maxHeight: 780),
+        constraints: BoxConstraints(
+          maxWidth: custom ? 730 : 620,
+          maxHeight: custom ? 730 : 660,
+        ),
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: EdgeInsets.fromLTRB(
+            22,
+            short ? 10 : 20,
+            22,
+            short ? 12 : 20,
+          ),
           child: Column(
-            children: <Widget>[
-              // Header bar
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Row(
-                children: <Widget>[
+                children: [
+                  IconButton(
+                    tooltip: choosing ? '换个科目' : '返回',
+                    onPressed: back,
+                    icon: const Icon(Icons.arrow_back_rounded),
+                  ),
+                  const SizedBox(width: 6),
                   Container(
-                    width: 40,
-                    height: 40,
+                    width: 44,
+                    height: 44,
                     decoration: BoxDecoration(
-                      color: accent.withValues(alpha: t.isDark ? 0.22 : 0.14),
-                      borderRadius: BorderRadius.circular(12),
+                      color: accent.withValues(alpha: .1),
+                      borderRadius: BorderRadius.circular(14),
                     ),
                     child: Icon(_subject.icon, color: accent),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
+                      children: [
                         Text(
-                          _editing == null
-                              ? '${_subject.name} · 添加作业'
-                              : '${_subject.name} · 编辑作业',
-                          style: TextStyle(
-                            fontSize: 20,
+                          heading,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 21,
                             fontWeight: FontWeight.w800,
-                            color: t.onSurface,
                           ),
                         ),
                         Text(
-                          ZuoyetieDateUtils.formatDisplay(hwState.activeDate),
+                          [
+                            if (!choosing) _subject.name,
+                            if (editing) '编辑中',
+                            ZuoyetieDateUtils.formatDisplay(hw.activeDate),
+                          ].join('  ·  '),
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 13,
                             color: t.onSurfaceVariant,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 24),
-                  SegmentedButton<int>(
-                    segments: const <ButtonSegment<int>>[
-                      ButtonSegment<int>(
-                        value: 0,
-                        icon: Icon(Icons.bolt_rounded, size: 18),
-                        label: Text('快捷添加'),
-                      ),
-                      ButtonSegment<int>(
-                        value: 1,
-                        icon: Icon(Icons.edit_note_rounded, size: 18),
-                        label: Text('自定义'),
-                      ),
+                  if (choosing && items.isNotEmpty && !archived)
+                    TextButton(
+                      onPressed: () => _showAdded(t, accent),
+                      child: Text('已添加 ${items.length}'),
+                    ),
+                  PopupMenuButton<String>(
+                    tooltip: '更多操作',
+                    icon: const Icon(Icons.more_horiz_rounded),
+                    itemBuilder: (_) => [
+                      if (!choosing && !editing && !archived)
+                        const PopupMenuItem(
+                          value: 'again',
+                          child: Text('保存并继续'),
+                        ),
+                      if (editing)
+                        const PopupMenuItem(
+                          value: 'cancel',
+                          child: Text('取消编辑'),
+                        ),
+                      if (!custom && (!archived || editing))
+                        const PopupMenuItem(
+                          value: 'custom',
+                          child: Text('自定义作业'),
+                        ),
+                      if (!choosing && items.isNotEmpty)
+                        const PopupMenuItem(
+                          value: 'added',
+                          child: Text('查看已添加'),
+                        ),
+                      if (!archived)
+                        const PopupMenuItem(
+                          value: 'settings',
+                          child: Text('作业本设置'),
+                        ),
+                      const PopupMenuItem(value: 'switch', child: Text('换个科目')),
                     ],
-                    selected: <int>{_tabIndex},
-                    onSelectionChanged: (s) => setState(() {
-                      if (s.first == 1 && _quickStep == 2) {
-                        _customTitleCtrl.text = _pickedBook;
-                        _customBodyCtrl.text = [
-                          _detailText,
-                          if (_lessonTitle.isNotEmpty &&
-                              !_detailText.contains(_lessonTitle))
-                            _lessonTitle,
-                        ].join(' ').trim();
-                        _customNoteCtrl.text = _noteCtrl.text;
+                    onSelected: (v) {
+                      switch (v) {
+                        case 'again':
+                          _submit(again: true);
+                        case 'cancel':
+                          _cancelEdit();
+                        case 'custom':
+                          _openCustom();
+                        case 'added':
+                          _showAdded(t, accent);
+                        case 'settings':
+                          showZuoyetieDialog<void>(
+                            context: context,
+                            builder: (_) => BookSettings(subject: _subject),
+                          );
+                        case 'switch':
+                          Navigator.pop(context);
+                          widget.onBackToRing();
                       }
-                      _tabIndex = s.first;
-                    }),
+                    },
                   ),
-                  const SizedBox(width: 18),
                   IconButton(
                     tooltip: '关闭',
-                    onPressed: () => Navigator.of(context).pop(),
+                    onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.close_rounded),
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: .08),
-                  borderRadius: BorderRadius.circular(15),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      _tabIndex == 1
-                          ? Icons.edit_note_rounded
-                          : Icons.touch_app_rounded,
-                      color: accent,
-                      size: 21,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        archived
-                            ? '科目已删除，可修改已有作业或在设置中恢复科目'
-                            : _tabIndex == 1
-                            ? '自由填写作业名称和要求，完成后保存'
-                            : _quickStep == 1
-                            ? '1  选择作业本或任务词     ›     2  填写内容'
-                            : '2  填写内容    ·    ${_mode == _Step2Mode.page
-                                  ? '输入页码或序号'
-                                  : _mode == _Step2Mode.lesson
-                                  ? '选择或填写课时'
-                                  : '选择要求或自由填写'}',
-                        style: TextStyle(
-                          color: accent,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (!archived)
-                      TextButton.icon(
-                        onPressed: () => showZuoyetieDialog<void>(
-                          context: context,
-                          builder: (_) => BookSettings(subject: _subject),
-                        ),
-                        icon: const Icon(Icons.menu_book_rounded, size: 17),
-                        label: const Text('作业本设置'),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              // Split 2-pane content (1.75 : 0.85)
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    // Left pane: Wizard / Custom editor
-                    Expanded(
-                      flex: 175,
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: t.surfaceContainer,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: KeyedSubtree(
-                          key: ValueKey(_tabIndex == 1 ? 3 : _quickStep),
-                          child: _tabIndex == 0
-                              ? (_quickStep == 1
-                                    ? _buildStep1(
-                                        hwState.db,
-                                        hwState.activeDate,
-                                        t,
-                                        accent,
-                                      )
-                                    : _buildStep2(
-                                        hwState.db,
-                                        hwState.activeDate,
-                                        t,
-                                        accent,
-                                      ))
-                              : _buildCustomTab(t),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-
-                    // Right pane: Today's subject list
-                    Expanded(
-                      flex: 85,
-                      child: _buildRightPane(
-                        todayItems: todayItems,
+              SizedBox(height: short ? 12 : 22),
+              Flexible(
+                child: archived && !editing
+                    ? _buildRightPane(
+                        todayItems: items,
                         t: t,
                         accent: accent,
+                        onPick: _beginEdit,
+                      )
+                    : custom
+                    ? _buildCustomTab(t)
+                    : choosing
+                    ? _buildStep1(db, hw.activeDate, t, accent)
+                    : SingleChildScrollView(
+                        key: const ValueKey('details'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (_mode != _Step2Mode.page &&
+                                !_manualLesson &&
+                                _detailText.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: Text(
+                                  '$_detailText  $_lessonTitle',
+                                  style: TextStyle(
+                                    fontSize: 19,
+                                    color: accent,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            if (_mode == _Step2Mode.lesson &&
+                                (_catalog?.lessons.isNotEmpty ?? false))
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton.icon(
+                                  onPressed: () => setState(() {
+                                    _manualLesson = !_manualLesson;
+                                    _usePagePrefix = false;
+                                  }),
+                                  icon: Icon(
+                                    _manualLesson
+                                        ? Icons.menu_book_rounded
+                                        : Icons.dialpad_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(_manualLesson ? '选择课时' : '点选课时号'),
+                                ),
+                              ),
+                            if (_mode == _Step2Mode.page ||
+                                _manualLesson ||
+                                (_mode == _Step2Mode.lesson &&
+                                    (_catalog?.lessons.isEmpty ?? true)))
+                              _buildModeAPageKeypad(
+                                db,
+                                hw.activeDate,
+                                t,
+                                accent,
+                              )
+                            else if (_mode == _Step2Mode.lesson)
+                              _buildModeBLessonCatalog(
+                                db,
+                                hw.activeDate,
+                                t,
+                                accent,
+                              )
+                            else
+                              _buildModeCSmartCombo(db, t, accent),
+                          ],
+                        ),
+                      ),
+              ),
+              if (!choosing) ...[
+                SizedBox(height: short ? 12 : 20),
+                Row(
+                  children: [
+                    if (!custom) ...[
+                      Flexible(
+                        child: _optionButton(
+                          0,
+                          _dueCtrl.text,
+                          '截止时间',
+                          Icons.schedule_rounded,
+                          t,
+                          accent,
+                        ),
+                      ),
+                      Flexible(
+                        child: _optionButton(
+                          1,
+                          _noteCtrl.text,
+                          '备注与题号',
+                          Icons.edit_note_rounded,
+                          t,
+                          accent,
+                        ),
+                      ),
+                    ] else
+                      const Spacer(),
+                    const SizedBox(width: 12),
+                    FilledButton(
+                      onPressed: !_saving && (!archived || editing)
+                          ? _submit
+                          : null,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(136, 50),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      child: Text(
+                        label,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
                       ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 14),
-
-              // Footer actions
-              Row(
-                children: <Widget>[
-                  OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      widget.onBackToRing();
-                    },
-                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                    label: const Text('换个科目'),
-                  ),
-                  if (_editing != null) ...<Widget>[
-                    const SizedBox(width: 10),
-                    TextButton(
-                      onPressed: _cancelEdit,
-                      child: const Text('取消编辑'),
-                    ),
-                  ],
-                  const Spacer(),
-                  if (_tabIndex == 0 && _quickStep == 2) ...<Widget>[
-                    OutlinedButton(
-                      onPressed: () => setState(() => _quickStep = 1),
-                      child: const Text('重选作业本'),
-                    ),
-                    const SizedBox(width: 10),
-                  ],
-                  if (!archived &&
-                      _editing == null &&
-                      (_tabIndex == 1 || _quickStep == 2)) ...[
-                    TextButton(
-                      onPressed: _saving ? null : () => _submit(again: true),
-                      child: const Text('保存并继续'),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  FilledButton.icon(
-                    onPressed:
-                        !_saving &&
-                            (!archived || _editing != null) &&
-                            (_tabIndex == 1 || _quickStep == 2)
-                        ? () => _submit()
-                        : null,
-                    icon: Icon(
-                      _editing == null
-                          ? Icons.check_rounded
-                          : Icons.save_rounded,
-                    ),
-                    label: Text(
-                      _editing == null
-                          ? (hwState.isViewingToday
-                                ? '添加到今天'
-                                : '添加到 ${hwState.activeDate.substring(5)}')
-                          : '保存修改',
-                    ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: t.primary,
-                      foregroundColor: t.onPrimary,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 24,
-                        vertical: 14,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              ],
             ],
           ),
         ),
@@ -556,7 +627,33 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     );
   }
 
-  // ---------------- Step 1: Pick Book or Quick Word ----------------
+  Widget _optionButton(
+    int choice,
+    String value,
+    String hint,
+    IconData icon,
+    ZuoyetieTokens t,
+    Color accent,
+  ) => TextButton(
+    onPressed: () => _showExtra(choice, t, accent),
+    style: TextButton.styleFrom(
+      minimumSize: const Size(0, 48),
+      foregroundColor: value.isEmpty ? t.onSurfaceVariant : accent,
+    ),
+    child: Row(
+      children: [
+        Icon(icon, size: 20),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Text(
+            value.isEmpty ? hint : value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    ),
+  );
 
   Widget _buildStep1(
     HomeworkDb db,
@@ -564,317 +661,203 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     ZuoyetieTokens t,
     Color accent,
   ) {
-    final carryItems = _findCarryOverItems(db, activeDate);
-    final aiPickNames =
-        db.aiPick[activeDate]?[widget.subjectId]?.names ?? const <String>[];
     final books = _sortedBooksWithHistory(db, activeDate);
-    final visibleCap = aiPickNames.isNotEmpty ? 4 : 6;
-    final shownBooks = _expandAllBooks
-        ? books
-        : books.take(visibleCap).toList();
-
-    final words = List<String>.from(db.wordsOf(widget.subjectId));
+    final carry = _findCarryOverItems(db, activeDate);
+    final ai =
+        db.aiPick[activeDate]?[widget.subjectId]?.names ?? const <String>[];
+    final words = [...db.wordsOf(widget.subjectId)];
     if (ZuoyetieDateUtils.isWeekendSoon()) {
-      words.sort((a, b) {
-        final aBoost = RegExp(r'周练|周末作业|试卷').hasMatch(a) ? 0 : 1;
-        final bBoost = RegExp(r'周练|周末作业|试卷').hasMatch(b) ? 0 : 1;
-        return aBoost.compareTo(bBoost);
-      });
+      int rank(String word) => RegExp(r'周练|周末作业|试卷').hasMatch(word) ? 0 : 1;
+      words.sort((a, b) => rank(a).compareTo(rank(b)));
     }
-
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          // 1. Carry-over from most recent prior date
-          if (carryItems.isNotEmpty) ...<Widget>[
-            Text(
-              '最近使用 · 点击预填，点 + 直接添加',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: t.onSurfaceVariant,
+    final bookNames = books.map((b) => b.entry.name).toSet();
+    final tasks = {
+      ...ai,
+      ...words,
+    }.where((w) => !bookNames.contains(w)).toList();
+    final shown = books.take(4);
+    Widget bookLine(_ScoredBook b, {BuildContext? dialog}) => ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+      minTileHeight: 62,
+      leading: Icon(
+        b.entry.kind == BookKind.lesson
+            ? Icons.library_books_outlined
+            : Icons.menu_book_rounded,
+        size: 22,
+        color: accent,
+      ),
+      title: Text(
+        b.entry.name,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (ai.contains(b.entry.name))
+            Text('推荐', style: TextStyle(color: accent))
+          else if (b.lastDetail.isNotEmpty)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 140),
+              child: Text(
+                '上次 ${b.lastDetail}',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 14, color: t.onSurfaceVariant),
               ),
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: <Widget>[
-                for (final item in carryItems)
-                  Container(
-                    decoration: BoxDecoration(
-                      color: t.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: t.outlineVariant),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        InkWell(
-                          onTap: () =>
-                              _pickBookOrWord(item.book, prefill: item),
-                          borderRadius: const BorderRadius.horizontal(
-                            left: Radius.circular(14),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            child: Text(
-                              '${item.book}${item.detail.isNotEmpty ? ' · ${item.detail}' : ''}',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: t.onSurface,
-                              ),
-                            ),
-                          ),
+          const SizedBox(width: 8),
+          Icon(Icons.chevron_right_rounded, color: t.outline),
+        ],
+      ),
+      onTap: () {
+        if (dialog != null) Navigator.pop(dialog);
+        _pickBookOrWord(b.entry.name, kind: b.entry.kind);
+      },
+    );
+    void openLibrary() => showZuoyetieDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 540, maxHeight: 600),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        '全部作业',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
                         ),
-                        IconButton(
-                          tooltip: '添加到当前日期',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () {
-                            unawaited(
-                              ref
-                                  .read(homeworkControllerProvider.notifier)
-                                  .addHomework(
-                                    subjectId: widget.subjectId,
-                                    book: item.book,
-                                    detail: item.detail,
-                                    due: item.due,
-                                    note: item.note,
-                                    lessonTitle: item.lessonTitle,
-                                  ),
-                            );
-                          },
-                          icon: Icon(
-                            Icons.add_circle_rounded,
-                            color: accent,
-                            size: 20,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '关闭',
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      if (carry.isNotEmpty) ...[
+                        const Text('沿用上次'),
+                        for (final item in carry)
+                          ListTile(
+                            leading: const Icon(Icons.history_rounded),
+                            title: Text('${item.book}  ${item.detail}'),
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              _pickBookOrWord(item.book, prefill: item);
+                            },
                           ),
+                        const Divider(),
+                      ],
+                      for (final b in books) bookLine(b, dialog: ctx),
+                      if (tasks.isNotEmpty) ...[
+                        const Divider(),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final word in tasks)
+                              ActionChip(
+                                label: Text(word),
+                                onPressed: () {
+                                  Navigator.pop(ctx);
+                                  _pickBookOrWord(word);
+                                },
+                              ),
+                          ],
                         ),
                       ],
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-          ],
-
-          // 2. AI Pick whitelist section
-          if (aiPickNames.isNotEmpty) ...<Widget>[
-            Row(
-              children: <Widget>[
-                Icon(Icons.auto_awesome_rounded, size: 16, color: t.primary),
-                const SizedBox(width: 5),
-                Text(
-                  'AI 近期常写',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: t.primary,
+                    ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: <Widget>[
-                for (final name in aiPickNames)
-                  ActionChip(
-                    avatar: Icon(Icons.bolt_rounded, size: 16, color: accent),
-                    label: Text(name),
-                    onPressed: () => _pickBookOrWord(name),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-          ],
-
-          if (books.isEmpty && words.isEmpty)
-            const ListTile(
-              title: Text('还没有快捷选项'),
-              subtitle: Text('通过「作业本设置」添加，或使用「自定义」直接录入。'),
-            ),
-          // 3. Books grid
+          ),
+        ),
+      ),
+    );
+    return SingleChildScrollView(
+      key: const ValueKey('books'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Row(
-            children: <Widget>[
+            children: [
               Text(
-                '选择作业本',
+                books.isEmpty ? '选择任务' : '选择作业本',
                 style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: t.onSurface,
+                  color: t.onSurfaceVariant,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
               const Spacer(),
-              if (books.length > visibleCap)
-                TextButton(
-                  onPressed: () =>
-                      setState(() => _expandAllBooks = !_expandAllBooks),
-                  child: Text(
-                    _expandAllBooks ? '收起' : '展开全部 (${books.length})',
-                  ),
-                ),
+              if (books.length > 4 || tasks.length > 4 || carry.isNotEmpty)
+                TextButton(onPressed: openLibrary, child: const Text('查看全部 ›')),
             ],
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: <Widget>[
-              for (final b in shownBooks)
-                InkWell(
-                  onTap: () =>
-                      _pickBookOrWord(b.entry.name, kind: b.entry.kind),
-                  borderRadius: BorderRadius.circular(16),
-                  child: Container(
-                    width: 196,
-                    padding: const EdgeInsets.all(13),
-                    decoration: BoxDecoration(
-                      color: t.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: accent.withValues(alpha: 0.30)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Row(
-                          children: <Widget>[
-                            Expanded(
-                              child: Text(
-                                b.entry.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  color: t.onSurface,
-                                ),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: accent.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                b.entry.kind == BookKind.lesson ? '课时' : '页码',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: accent,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          b.lastDetail.isEmpty
-                              ? '点击进入录入'
-                              : '上次：${b.lastDetail}${b.daysAgo > 0 ? ' (${b.daysAgo}天前)' : ''}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: t.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // 4. Quick task words
-          Text(
-            '任务与练习',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: t.onSurface,
+          if (books.isNotEmpty)
+            Material(
+              color: t.surfaceContainer,
+              borderRadius: BorderRadius.circular(18),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (final b in shown) ...[
+                    bookLine(b),
+                    if (b != shown.last)
+                      const Divider(height: 1, indent: 52, endIndent: 18),
+                  ],
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: <Widget>[
-              for (final w in words)
-                ActionChip(label: Text(w), onPressed: () => _pickBookOrWord(w)),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ---------------- Step 2: Mode A / B / C + Due + Note ----------------
-
-  Widget _buildStep2(
-    HomeworkDb db,
-    String activeDate,
-    ZuoyetieTokens t,
-    Color accent,
-  ) {
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          // Live Preview Strip
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: t.isDark ? 0.16 : 0.10),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: accent.withValues(alpha: 0.35)),
-            ),
-            child: Row(
-              children: <Widget>[
-                Icon(Icons.visibility_rounded, size: 18, color: accent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '预览：$_pickedBook'
-                    '${_detailText.trim().isNotEmpty ? ' ${_detailText.trim()}' : ''}'
-                    '${_lessonTitle.isNotEmpty && !_detailText.contains(_lessonTitle) ? ' $_lessonTitle' : ''}'
-                    '${_dueCtrl.text.trim().isNotEmpty ? ' · ${_dueCtrl.text.trim()}' : ''}'
-                    '${_noteCtrl.text.trim().isNotEmpty ? '（${_noteCtrl.text.trim()}）' : ''}',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: t.onSurface,
+          if (tasks.isNotEmpty) ...[
+            if (books.isNotEmpty) const SizedBox(height: 18),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                for (final word in tasks.take(4))
+                  TextButton(
+                    onPressed: () => _pickBookOrWord(word),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(82, 48),
+                      backgroundColor: accent.withValues(alpha: .075),
+                      foregroundColor: accent,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: Text(
+                      word,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
-          ),
-          const SizedBox(height: 14),
-
-          _options(t, accent), const SizedBox(height: 10),
-          // Mode body
-          switch (_mode) {
-            _Step2Mode.page => _buildModeAPageKeypad(db, activeDate, t, accent),
-            _Step2Mode.lesson => _buildModeBLessonCatalog(
-              db,
-              activeDate,
-              t,
-              accent,
+          ],
+          if (tasks.isEmpty && books.isEmpty)
+            FilledButton.tonalIcon(
+              onPressed: () => showZuoyetieDialog<void>(
+                context: context,
+                builder: (_) => BookSettings(subject: _subject),
+              ),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('作业本设置'),
             ),
-            _ => _buildModeCSmartCombo(db, t, accent),
-          },
         ],
       ),
     );
@@ -896,13 +879,15 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
 
     void appendKey(String token) {
       setState(() {
+        _lessonTitle = '';
         if (token == 'CLEAR') {
           _detailText = '';
           return;
         }
         if (token == 'BKSP') {
           if (_detailText.isNotEmpty) {
-            _detailText = _detailText.substring(0, _detailText.length - 1);
+            _detailText = _detailText.characters.skipLast(1).toString();
+            if (_detailText == 'P') _detailText = '';
           }
           return;
         }
@@ -917,156 +902,246 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
       });
     }
 
-    const keys = <List<String>>[
-      <String>['1', '2', '3', 'BKSP'],
-      <String>['4', '5', '6', '-'],
-      <String>['7', '8', '9', '、'],
-      <String>['0', '.', 'CLEAR'],
-    ];
+    final compact = MediaQuery.sizeOf(context).height < 700;
+    final top = suggestions.firstOrNull;
+    final detail = _detailText;
+    void choose(String text) => setState(() {
+      _detailText = text;
+      _lessonTitle = '';
+      _usePagePrefix = text.startsWith('P');
+    });
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        if (suggestions.isNotEmpty) ...<Widget>[
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: <Widget>[
-              for (final s in suggestions)
-                ActionChip(
-                  avatar: Icon(
-                    Icons.auto_fix_high_rounded,
-                    size: 16,
-                    color: accent,
+    void more() => showZuoyetieDialog<void>(
+      context: context,
+      builder: (ctx) {
+        Widget option(String label, VoidCallback apply) => FilledButton.tonal(
+          onPressed: () {
+            Navigator.pop(ctx);
+            apply();
+          },
+          style: FilledButton.styleFrom(minimumSize: const Size(78, 48)),
+          child: Text(label),
+        );
+        return Dialog(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 500),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          '快捷内容',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '关闭',
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
                   ),
-                  label: Text(s.label),
-                  onPressed: () => setState(() => _detailText = s.value),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      for (final mod in AppConstants.pageModifiers)
+                        option(
+                          mod,
+                          () => appendKey(detail.isEmpty ? mod : ' $mod'),
+                        ),
+                      option('顿号 、', () => appendKey('、')),
+                      option('小数点 .', () => appendKey('.')),
+                      option('清空', () => appendKey('CLEAR')),
+                    ],
+                  ),
+                  if (suggestions.isNotEmpty || recents.isNotEmpty) ...[
+                    const Divider(height: 32),
+                    const Text('最近与推荐'),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        for (final s in suggestions)
+                          option(s.label, () => choose(s.value)),
+                        for (final r in recents) option(r, () => choose(r)),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    Widget padKey(String token) {
+      final isBack = token == 'BKSP';
+      final isSymbol = isBack || token == '-' || token == '.';
+      return Expanded(
+        child: InkWell(
+          onTap: () => appendKey(token),
+          onLongPress: isBack ? () => appendKey('CLEAR') : null,
+          borderRadius: BorderRadius.circular(14),
+          child: Center(
+            child: isBack
+                ? Tooltip(
+                    message: '退格，长按清空',
+                    child: Icon(Icons.backspace_outlined, color: accent),
+                  )
+                : Text(
+                    token,
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w600,
+                      color: isSymbol ? accent : t.onSurface,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+          ),
+        ),
+      );
+    }
+
+    final rows = [
+      ['1', '2', '3', 'BKSP'],
+      ['4', '5', '6', '-'],
+      ['7', '8', '9', '.'],
+      ['、', '0', 'more'],
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: .075),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          padding: EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: compact ? 6 : 12,
+          ),
+          child: Row(
+            children: [
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: accent,
+                  minimumSize: const Size(64, 50),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                ),
+                onPressed: () {
+                  setState(() {
+                    _usePagePrefix = !_usePagePrefix;
+                    if (_usePagePrefix &&
+                        RegExp(r'^\d').hasMatch(_detailText)) {
+                      _detailText = 'P$_detailText';
+                    } else if (!_usePagePrefix && _detailText.startsWith('P')) {
+                      _detailText = _detailText.substring(1);
+                    }
+                  });
+                },
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _usePagePrefix ? '页码' : '序号',
+                      style: const TextStyle(fontSize: 16),
+                    ),
+                    const SizedBox(width: 6),
+                    const Icon(Icons.swap_horiz_rounded, size: 18),
+                  ],
+                ),
+              ),
+              SizedBox(
+                height: 24,
+                child: VerticalDivider(
+                  width: 24,
+                  color: accent.withValues(alpha: .18),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  detail.isEmpty ? (_usePagePrefix ? '点选页码' : '点选序号') : detail,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: detail.isEmpty ? 18 : 24,
+                    color: detail.isEmpty ? t.onSurfaceVariant : t.onSurface,
+                    fontWeight: detail.isEmpty
+                        ? FontWeight.w400
+                        : FontWeight.bold,
+                  ),
+                ),
+              ),
+              if (top != null && detail.isEmpty)
+                TextButton(
+                  onPressed: () => choose(top.value),
+                  style: TextButton.styleFrom(foregroundColor: accent),
+                  child: Text(top.label),
                 ),
             ],
           ),
-          const SizedBox(height: 10),
-        ],
-
-        // Display bar + P / 序号 toggle
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: Container(
-                height: 48,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                alignment: Alignment.centerLeft,
-                decoration: BoxDecoration(
-                  color: t.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: t.outlineVariant),
-                ),
-                child: Text(
-                  _detailText.isEmpty
-                      ? (_usePagePrefix ? '点击数字键输入页码（如 P12-14）' : '点击数字键输入序号')
-                      : _detailText,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: _detailText.isEmpty
-                        ? t.onSurfaceVariant
-                        : t.onSurface,
-                    fontFeatures: const <FontFeature>[
-                      FontFeature.tabularFigures(),
+        ),
+        SizedBox(height: compact ? 10 : 16),
+        Material(
+          color: t.surfaceContainer,
+          borderRadius: BorderRadius.circular(18),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (final row in rows) ...[
+                SizedBox(
+                  height: compact ? 56 : 68,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final k in row)
+                        if (k == 'more')
+                          Expanded(
+                            flex: 2,
+                            child: InkWell(
+                              onTap: more,
+                              child: Center(
+                                child: Text(
+                                  '快捷内容  ···',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    color: accent,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          padKey(k),
                     ],
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            SegmentedButton<bool>(
-              segments: const <ButtonSegment<bool>>[
-                ButtonSegment<bool>(value: true, label: Text('页码 P')),
-                ButtonSegment<bool>(value: false, label: Text('序号')),
-              ],
-              selected: <bool>{_usePagePrefix},
-              onSelectionChanged: (s) {
-                setState(() {
-                  _usePagePrefix = s.first;
-                  if (_usePagePrefix &&
-                      _detailText.isNotEmpty &&
-                      !_detailText.startsWith('P') &&
-                      RegExp(r'^\d').hasMatch(_detailText)) {
-                    _detailText = 'P$_detailText';
-                  } else if (!_usePagePrefix && _detailText.startsWith('P')) {
-                    _detailText = _detailText.substring(1);
-                  }
-                });
-              },
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-
-        // 4x4 Touch-friendly keypad
-        for (final row in keys) ...<Widget>[
-          Row(
-            children: <Widget>[
-              for (final k in row) ...<Widget>[
-                Expanded(
-                  flex: k == 'CLEAR' ? 2 : 1,
-                  child: Padding(
-                    padding: const EdgeInsets.all(3),
-                    child: FilledButton.tonal(
-                      onPressed: () => appendKey(k),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: k == 'CLEAR' || k == 'BKSP'
-                            ? accent.withValues(alpha: .13)
-                            : t.surfaceContainerLow,
-                        foregroundColor: k == 'CLEAR' || k == 'BKSP'
-                            ? accent
-                            : t.onSurface,
-                        minimumSize: const Size(0, 46),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: k == 'BKSP'
-                          ? const Icon(Icons.backspace_outlined, size: 20)
-                          : Text(
-                              k == 'CLEAR' ? '清空' : k,
-                              style: const TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                    ),
+                if (row != rows.last)
+                  Divider(
+                    height: 1,
+                    indent: 18,
+                    endIndent: 18,
+                    color: t.outlineVariant.withValues(alpha: .55),
                   ),
-                ),
               ],
             ],
           ),
-        ],
-        const SizedBox(height: 8),
-
-        // Modifiers + Recents
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            for (final mod in AppConstants.pageModifiers)
-              ActionChip(
-                label: Text(mod),
-                onPressed: () => setState(() {
-                  _detailText = _detailText.isEmpty ? mod : '$_detailText $mod';
-                }),
-              ),
-            for (final r in recents)
-              InputChip(
-                label: Text(r),
-                onPressed: () => setState(() => _detailText = r),
-              ),
-          ],
         ),
       ],
     );
   }
 
-  // Mode B: Textbook Lesson Catalog (250 lessons)
   Widget _buildModeBLessonCatalog(
     HomeworkDb db,
     String activeDate,
@@ -1118,36 +1193,70 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
             ),
           ),
 
-        // Chapter dropdown + search + free input
+        // Chapter picker with optional search.
         Row(
           children: <Widget>[
-            DropdownButton<String>(
-              value: chapters.contains(_selectedChapter)
-                  ? _selectedChapter
-                  : '全部章节',
-              items: chapters
-                  .map(
-                    (c) => DropdownMenuItem<String>(
-                      value: c,
-                      child: Text(c, overflow: TextOverflow.ellipsis),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (v) {
-                if (v != null) setState(() => _selectedChapter = v);
-              },
+            Expanded(
+              child: DropdownButton<String>(
+                isExpanded: true,
+                value: chapters.contains(_selectedChapter)
+                    ? _selectedChapter
+                    : '全部章节',
+                items: chapters
+                    .map(
+                      (c) => DropdownMenuItem<String>(
+                        value: c,
+                        child: Text(c, overflow: TextOverflow.ellipsis),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _selectedChapter = v);
+                },
+              ),
             ),
             const SizedBox(width: 10),
-            Expanded(
-              child: TextField(
-                controller: _lessonSearchCtrl,
-                decoration: const InputDecoration(
-                  hintText: '搜索课时号或篇目...',
-                  prefixIcon: Icon(Icons.search_rounded, size: 18),
-                  isDense: true,
-                ),
-                onChanged: (v) => setState(() => _lessonSearch = v),
+            IconButton(
+              tooltip: _lessonSearch.isEmpty ? '搜索课时' : '清除搜索',
+              icon: Icon(
+                _lessonSearch.isEmpty
+                    ? Icons.search_rounded
+                    : Icons.close_rounded,
               ),
+              onPressed: () async {
+                if (_lessonSearch.isNotEmpty) {
+                  setState(() {
+                    _lessonSearch = '';
+                    _lessonSearchCtrl.clear();
+                  });
+                  return;
+                }
+                _lessonSearchCtrl.clear();
+                final query = await showZuoyetieDialog<String>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('搜索课时'),
+                    content: VoiceTextField(
+                      controller: _lessonSearchCtrl,
+                      hintText: '课时号或篇目',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('取消'),
+                      ),
+                      FilledButton(
+                        onPressed: () =>
+                            Navigator.pop(ctx, _lessonSearchCtrl.text.trim()),
+                        child: const Text('搜索'),
+                      ),
+                    ],
+                  ),
+                );
+                if (query != null && mounted) {
+                  setState(() => _lessonSearch = query);
+                }
+              },
             ),
           ],
         ),
@@ -1164,7 +1273,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
           child: filtered.isEmpty
               ? Center(
                   child: Text(
-                    cat == null ? '本科目无内置课时目录，请在下方手填' : '无匹配课时',
+                    '无匹配课时，可切换到点选课时号',
                     style: TextStyle(color: t.onSurfaceVariant),
                   ),
                 )
@@ -1218,21 +1327,11 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                         setState(() {
                           _detailText = l.no;
                           _lessonTitle = l.title;
-                          _lessonFreeCtrl.text = l.no;
                         });
                       },
                     );
                   },
                 ),
-        ),
-        const SizedBox(height: 8),
-        VoiceTextField(
-          controller: _lessonFreeCtrl,
-          labelText: '或直接输入课时（如 第5课 / 5.3）',
-          onChanged: (v) => setState(() {
-            _detailText = v;
-            _lessonTitle = '';
-          }),
         ),
       ],
     );
@@ -1289,7 +1388,6 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
         if (_comboGroupB.isNotEmpty) _comboGroupB,
       ].join(' ');
       _detailText = joined;
-      _quickFreeCtrl.text = joined;
     }
 
     return Column(
@@ -1359,38 +1457,11 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
             ],
           ),
         ],
-        const SizedBox(height: 12),
-        VoiceTextField(
-          controller: _quickFreeCtrl,
-          labelText: '具体内容（可留空或自由填写）',
-          onChanged: (v) => setState(() => _detailText = v),
-        ),
       ],
     );
   }
 
   // Persistent Bottom Extra: Due + Note + Multi-Clause 120-Question Builder
-  Widget _options(ZuoyetieTokens t, Color accent) => Wrap(
-    spacing: 8,
-    runSpacing: 8,
-    children: [
-      for (final option in [0, 1, 2])
-        OutlinedButton.icon(
-          onPressed: () => _showExtra(option, t, accent),
-          icon: Icon(
-            [
-              Icons.schedule_rounded,
-              Icons.sticky_note_2_outlined,
-              Icons.dialpad_rounded,
-            ][option],
-            size: 18,
-            color: accent,
-          ),
-          label: Text(['截止时间', '备注要求', '选择题号'][option]),
-        ),
-    ],
-  );
-
   Future<void> _showExtra(int option, ZuoyetieTokens t, Color accent) async {
     final due = _dueCtrl.text;
     final note = _noteCtrl.text;
@@ -1601,12 +1672,15 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
             ),
           ],
           const SizedBox(height: 8),
-          VoiceTextField(
-            controller: _dueCtrl,
-            labelText: '自定义截止时间',
-            hintText: '例如：明天早读交 / 晚自习第2节交',
-            onChanged: (_) => refresh(() {}),
-          ),
+          if (_dueCtrl.text.trim().isNotEmpty)
+            InputChip(
+              label: Text(_dueCtrl.text),
+              onDeleted: () => refresh(() {
+                _dueCtrl.clear();
+                _dueDay = '不设';
+                _duePeriod = '不限';
+              }),
+            ),
           const SizedBox(height: 12),
         ] else ...[
           Row(
@@ -1624,7 +1698,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                 onPressed: () =>
                     refresh(() => _showQuestionBuilder = !_showQuestionBuilder),
                 icon: const Icon(Icons.dialpad_rounded, size: 16),
-                label: Text(_showQuestionBuilder ? '收起题号器' : '+ 题号 / 条款'),
+                label: Text(_showQuestionBuilder ? '收起题号器' : '选择题号'),
               ),
             ],
           ),
@@ -1742,11 +1816,22 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
             ),
           ],
           const SizedBox(height: 8),
-          VoiceTextField(
-            controller: _noteCtrl,
-            labelText: '自定义备注',
-            hintText: '多条要求用全角分号「；」隔开',
-            onChanged: (_) => refresh(() {}),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final clause
+                  in _noteCtrl.text.split('；').where((s) => s.isNotEmpty))
+                InputChip(
+                  label: Text(clause),
+                  onDeleted: () => refresh(() {
+                    _noteCtrl.text = _noteCtrl.text
+                        .split('；')
+                        .where((s) => s != clause)
+                        .join('；');
+                  }),
+                ),
+            ],
           ),
         ],
       ],
@@ -1833,6 +1918,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
   // ---------------- Right Pane: Today's Items ----------------
 
   Widget _buildRightPane({
+    required ValueChanged<HomeworkItem> onPick,
     required List<HomeworkItem> todayItems,
     required ZuoyetieTokens t,
     required Color accent,
@@ -1899,7 +1985,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                             : t.surfaceContainerLow,
                         borderRadius: BorderRadius.circular(14),
                         child: InkWell(
-                          onTap: () => _beginEdit(item),
+                          onTap: () => onPick(item),
                           borderRadius: BorderRadius.circular(14),
                           child: Padding(
                             padding: const EdgeInsets.all(11),

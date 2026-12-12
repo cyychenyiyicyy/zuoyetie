@@ -79,10 +79,41 @@ void main() {
     expect(card.elements[CardPart.detail]!.x, .72);
     expect(card.elements[CardPart.note]!.visible, isFalse);
     expect(card.image, [1, 2, 3]);
+    final reset = card.withStickers([CardSticker.builtin('mint')]).autoLayout();
+    expect(reset.elements[CardPart.detail]!.x, CardPart.detail.x);
+    expect(reset.elements[CardPart.note]!.visible, isFalse);
+    expect(reset.image, [1, 2, 3]);
+    expect(reset.stickers.single.asset, 'mint');
+    expect(card.elements[CardPart.detail]!.x, .72);
     expect(
       GiteeCloudSyncRepository().computeSyncHash(db),
       isNot(contains('AQID')),
     );
+  });
+  test('sticker restore clamps transforms and skips invalid images', () {
+    final style = CardStyle.fromJson({
+      'stickers': [
+        {'png': 'invalid!'},
+        {
+          'asset': 'sky',
+          'x': -1,
+          'y': 7,
+          'scale': 2,
+          'rotation': 700,
+          'opacity': -1,
+        },
+        {'asset': '../private'},
+      ],
+    }).change('radius', 12).change('visible', false, part: CardPart.title);
+    final s = style.stickers.single;
+    expect([s.x, s.y, s.scale, s.rotation, s.opacity], [0, 1, .8, 180, .05]);
+    expect(
+      style.withStickers(List.filled(30, s)).stickers.length,
+      CardSticker.maxCount,
+    );
+    expect(style.stickers.length, 1);
+    expect(style.toJson(withImage: false).containsKey('stickers'), isFalse);
+    expect(CardStyle.fromJson(style.toJson()).stickers.single.asset, 'sky');
   });
   test(
     'wheel geometry remains usable from one to ten subjects at minimum size',
@@ -140,4 +171,62 @@ void main() {
       expect(dx, greaterThan(0));
     },
   );
+
+  testWidgets('card text shares edges and wraps without collisions', (
+    tester,
+  ) async {
+    for (final width in [490.0, 285.0]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.build('light'),
+          home: Scaffold(
+            body: SizedBox(
+              width: width,
+              child: DesignedCard(
+                style: CardStyle.fromJson(null),
+                subject: profile.config,
+                font: 16,
+                items: [
+                  item.copyWith(due: '明天交', lessonTitle: '第三课'),
+                  item.copyWith(
+                    book: '这是很长的练习册名称',
+                    detail: '第14页到第21页，第3题选做',
+                    due: '第一节课上课前交齐',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      Rect rect(int row, CardPart p) =>
+          tester.getRect(find.byKey(ValueKey('$row-${p.name}')));
+      final title = rect(-1, CardPart.title);
+      for (final part in [CardPart.book, CardPart.lesson, CardPart.note]) {
+        expect(rect(0, part).left, closeTo(title.left, .01));
+      }
+      expect(
+        rect(0, CardPart.detail).left - rect(0, CardPart.book).right,
+        closeTo(16 * .48, .01),
+      );
+      expect(
+        rect(0, CardPart.due).right,
+        closeTo(rect(-1, CardPart.count).right, .01),
+      );
+      final row = [
+        for (final p in [
+          CardPart.book,
+          CardPart.detail,
+          CardPart.due,
+          CardPart.note,
+        ])
+          rect(1, p),
+      ];
+      for (var i = 0; i < row.length; i++) {
+        for (final other in row.skip(i + 1)) {
+          expect(row[i].overlaps(other), isFalse);
+        }
+      }
+    }
+  });
 }

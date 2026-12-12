@@ -9,6 +9,9 @@ import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../domain/entities/homework_item.dart';
 import '../../../domain/entities/card_style.dart';
 
+import 'sticker_canvas.dart';
+import 'card_row_layout.dart';
+
 class DesignedCard extends StatelessWidget {
   const DesignedCard({
     super.key,
@@ -20,8 +23,12 @@ class DesignedCard extends StatelessWidget {
     this.selected,
     this.onSelect,
     this.onMove,
+    this.onPlace,
     this.onTap,
     this.hot = false,
+    this.stickerIndex,
+    this.onStickerSelect,
+    this.onStickerChange,
   });
   final CardStyle style;
   final SubjectConfig subject;
@@ -31,8 +38,12 @@ class DesignedCard extends StatelessWidget {
   final CardPart? selected;
   final ValueChanged<CardPart>? onSelect;
   final void Function(CardPart part, double dx, double dy)? onMove;
+  final void Function(CardPart part, double x, double y, double width)? onPlace;
   final VoidCallback? onTap;
   final bool hot;
+  final int? stickerIndex;
+  final ValueChanged<int>? onStickerSelect;
+  final void Function(int, CardSticker)? onStickerChange;
 
   @override
   Widget build(BuildContext context) {
@@ -41,11 +52,7 @@ class DesignedCard extends StatelessWidget {
         ? subject.accentForTheme(t.themeId)
         : Color(style.accent!);
     final base = style.fill == null
-        ? theme?.bgForTheme(t.themeId) ??
-              Color.alphaBlend(
-                accent.withValues(alpha: .06),
-                t.surfaceContainerLow,
-              )
+        ? (t.isDark ? const Color(0xff1d2927) : Colors.white)
         : Color(style.fill!);
     final ink = base.computeLuminance() < .38
         ? Colors.white
@@ -54,12 +61,28 @@ class DesignedCard extends StatelessWidget {
     return RepaintBoundary(
       child: Container(
         decoration: BoxDecoration(
-          color: base,
+          gradient: LinearGradient(
+            begin: Alignment.topRight,
+            end: const Alignment(.35, .27),
+            colors: [
+              Color.alphaBlend(
+                (theme?.bgForTheme(t.themeId) ?? accent).withValues(
+                  alpha: style.fill != null
+                      ? 0
+                      : theme != null
+                      ? .93
+                      : .09,
+                ),
+                base,
+              ),
+              base,
+            ],
+          ),
           borderRadius: radius,
           boxShadow: [
             if (style.shadow > 0)
               BoxShadow(
-                color: Colors.black.withValues(alpha: t.isDark ? .3 : .08),
+                color: Colors.black.withValues(alpha: t.isDark ? .25 : .055),
                 blurRadius: style.shadow,
                 offset: Offset(0, style.shadow * .25),
               ),
@@ -69,7 +92,7 @@ class DesignedCard extends StatelessWidget {
           borderRadius: radius,
           border: hot || style.border > 0
               ? Border.all(
-                  color: accent.withValues(alpha: hot ? 1 : .32),
+                  color: accent.withValues(alpha: hot ? 1 : .16),
                   width: hot ? 2 : style.border,
                 )
               : null,
@@ -108,7 +131,17 @@ class DesignedCard extends StatelessWidget {
                   padding: EdgeInsets.all(style.padding * font),
                   child: LayoutBuilder(
                     builder: (context, bounds) {
-                      final width = bounds.maxWidth;
+                      // Keep new stickers clear of text even when a different board
+                      // width or a print preview changes the row wrapping.
+                      final reserved =
+                          style.reserveSpace && style.stickers.isNotEmpty;
+                      final outer = bounds.maxWidth + 2 * style.padding * font;
+                      final width = reserved
+                          ? math.max(
+                              bounds.maxWidth * .74,
+                              bounds.maxWidth - outer * .18,
+                            )
+                          : bounds.maxWidth;
                       final order = CardPart.values.toList()
                         ..sort((a, b) {
                           final cmp = style.elements[a]!.layer.compareTo(
@@ -137,31 +170,10 @@ class DesignedCard extends StatelessWidget {
                             CardPart.source: item.isFromAiLab ? 'AI 识别' : '',
                           },
                         };
-                        // Collapse unused default lines, preserving manual coordinates.
-                        final missing = <double>{};
-                        if (item != null) {
-                          for (final y in [1.52, 2.91]) {
-                            if (!order.any(
-                              (p) =>
-                                  p.row &&
-                                  style.elements[p]!.y == y &&
-                                  style.elements[p]!.visible &&
-                                  (texts[p] ?? '').isNotEmpty,
-                            )) {
-                              missing.add(y);
-                            }
-                          }
-                        }
                         var end = top;
                         final placed = <CardPart, Widget>{};
-                        final wraps = <double, double>{};
-                        final byY = order.toList()
-                          ..sort(
-                            (a, b) => style.elements[a]!.y.compareTo(
-                              style.elements[b]!.y,
-                            ),
-                          );
-                        for (final p in byY) {
+                        final styles = <CardPart, TextStyle>{};
+                        for (final p in order) {
                           final spec = style.elements[p]!;
                           final text = texts[p] ?? '';
                           if (p.row != (row >= 0) ||
@@ -169,45 +181,61 @@ class DesignedCard extends StatelessWidget {
                               text.isEmpty) {
                             continue;
                           }
-                          final w = width * spec.width;
-                          final x = (width - w) * spec.x;
-                          final isDefault = spec.y == p.y && p.row;
-                          final skip = isDefault
-                              ? missing.where((v) => v < spec.y).length * 1.35
-                              : 0;
-                          final offset = isDefault
-                              ? wraps.entries
-                                    .where((e) => e.key < spec.y)
-                                    .fold<double>(0, (v, e) => v + e.value)
-                              : 0.0;
-                          final y = top + (spec.y - skip) * font + offset;
                           final color = spec.color != null
                               ? Color(spec.color!)
                               : [
                                   CardPart.title,
-                                  CardPart.count,
                                   CardPart.icon,
                                   CardPart.number,
                                 ].contains(p)
                               ? accent
                               : p == CardPart.due
                               ? t.dueColor(DetailParser.classifyDue(text))
+                              : [
+                                  CardPart.note,
+                                  CardPart.source,
+                                  CardPart.count,
+                                ].contains(p)
+                              ? ink.withValues(alpha: .66)
                               : ink;
                           final size = font * spec.size;
-                          final align = TextAlign.values[spec.align];
-                          final ts = DefaultTextStyle.of(context).style
+                          styles[p] = DefaultTextStyle.of(context).style
                               .copyWith(
                                 fontSize: size,
                                 color: color,
                                 fontWeight: spec.bold
-                                    ? FontWeight.w800
+                                    ? FontWeight.w700
                                     : FontWeight.w500,
                                 height: 1.32,
                               );
+                        }
+                        final layout = CardRowLayout(
+                          width: width,
+                          font: font,
+                          scaler: MediaQuery.textScalerOf(context),
+                          style: style,
+                          texts: texts,
+                          styles: styles,
+                        );
+                        if (row < 0) {
+                          layout.header();
+                        } else {
+                          layout.entry();
+                        }
+                        for (final p in styles.keys) {
+                          final spec = style.elements[p]!;
+                          final text = texts[p]!;
+                          final rect = layout.box(p);
+                          final x = rect.left;
+                          final y = top + rect.top;
+                          final w = rect.width;
+                          final h = rect.height;
+                          final ts = styles[p]!;
+                          final color = ts.color!;
+                          final size = ts.fontSize!;
+                          final align = TextAlign.values[spec.align];
                           late final Widget child;
-                          late final double h;
                           if (p == CardPart.sticker || p == CardPart.icon) {
-                            h = size;
                             child = p == CardPart.sticker
                                 ? Image.asset(
                                     theme!.stickerAsset,
@@ -228,34 +256,33 @@ class DesignedCard extends StatelessWidget {
                                     ),
                                   );
                           } else {
-                            final painter = TextPainter(
-                              text: TextSpan(text: text, style: ts),
-                              textDirection: TextDirection.ltr,
-                              textScaler: MediaQuery.textScalerOf(context),
-                            )..layout(maxWidth: w);
-                            h = painter.height;
-                            painter.dispose();
-                            if (isDefault) {
-                              wraps[spec.y] = math.max(
-                                wraps[spec.y] ?? 0,
-                                h - font * 1.32,
-                              );
-                            }
-                            final badge = [
-                              CardPart.count,
-                              CardPart.due,
-                              CardPart.source,
-                              CardPart.number,
-                            ].contains(p);
-                            child = DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: badge
-                                    ? color.withValues(alpha: .1)
-                                    : null,
-                                borderRadius: BorderRadius.circular(9),
-                              ),
-                              child: Text(text, style: ts, textAlign: align),
+                            final clock = layout.clock(p, w);
+                            final label = Text(
+                              text,
+                              style: ts,
+                              textAlign: align,
                             );
+                            child = clock > 0
+                                ? Row(
+                                    children: [
+                                      Icon(
+                                        Icons.schedule_rounded,
+                                        size: size * 1.1,
+                                        color: color,
+                                      ),
+                                      SizedBox(width: size * .3),
+                                      Expanded(child: label),
+                                    ],
+                                  )
+                                : p == CardPart.number
+                                ? DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: color.withValues(alpha: .09),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: label,
+                                  )
+                                : label;
                           }
                           final active = p == selected && row <= 0;
                           placed[p] = Positioned(
@@ -272,7 +299,14 @@ class DesignedCard extends StatelessWidget {
                               onPanStart: onSelect == null
                                   ? null
                                   : (_) => onSelect!(p),
-                              onPanUpdate: onMove == null
+                              onPanUpdate: onPlace != null
+                                  ? (d) => onPlace!(
+                                      p,
+                                      (x + d.delta.dx) / math.max(1, width - w),
+                                      (rect.top + d.delta.dy) / font,
+                                      w / math.max(1, width),
+                                    )
+                                  : onMove == null
                                   ? null
                                   : (d) => onMove!(
                                       p,
@@ -303,32 +337,52 @@ class DesignedCard extends StatelessWidget {
                           if (placed[p] != null) layers.add(placed[p]!);
                         }
                         top = row < 0
-                            ? math.max(end, style.heading * font)
+                            ? math.max(
+                                end + (style.caption.isEmpty ? 0 : font * .4),
+                                style.heading * font,
+                              )
                             : end + style.gap * font;
                         if (style.divider &&
                             row >= 0 &&
                             row < items.length - 1) {
                           layers.add(
                             Positioned(
-                              left: 0,
-                              right: 0,
+                              left: layout.inset,
+                              right: bounds.maxWidth - width,
                               top: (end + top) / 2,
                               height: 1,
                               child: ColoredBox(
-                                color: ink.withValues(alpha: .13),
+                                color: ink.withValues(alpha: .09),
                               ),
                             ),
                           );
                         }
                       }
                       return SizedBox(
-                        width: width,
-                        height: math.max(height, 2 * font),
+                        width: bounds.maxWidth,
+                        height: math.max(
+                          height,
+                          reserved && style.stickers.length > 1
+                              ? math.max(
+                                  font * 2,
+                                  outer * .38 - 2 * style.padding * font,
+                                )
+                              : 2 * font,
+                        ),
                         child: Stack(children: layers),
                       );
                     },
                   ),
                 ),
+                if (style.stickers.isNotEmpty)
+                  Positioned.fill(
+                    child: StickerCanvas(
+                      layers: style.stickers,
+                      selected: stickerIndex,
+                      onSelect: onStickerSelect,
+                      onChange: onStickerChange,
+                    ),
+                  ),
               ],
             ),
           ),

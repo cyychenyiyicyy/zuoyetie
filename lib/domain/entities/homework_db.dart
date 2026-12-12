@@ -529,14 +529,10 @@ class HomeworkDb {
     bool includeSyncMeta = false,
     bool withImages = true,
   }) {
-    final json = toJson()
+    final json = toJson(withImages: withImages)
       ..remove('sync')
       ..remove('ai');
-    if (!withImages && styles.isNotEmpty) {
-      json['cardStyles'] = styles.map(
-        (key, v) => MapEntry(key, v.toJson(withImage: false)),
-      );
-    }
+
     if (includeSyncMeta) {
       json['_exportedAt'] = DateTime.now().toUtc().toIso8601String();
       json['_version'] = '1.0';
@@ -544,7 +540,7 @@ class HomeworkDb {
     return json;
   }
 
-  Map<String, dynamic> toJson() {
+  Map<String, dynamic> toJson({bool withImages = true}) {
     final daysJson = <String, dynamic>{};
     for (final entry in days.entries) {
       final subJson = <String, dynamic>{};
@@ -598,7 +594,9 @@ class HomeworkDb {
         'subjects': profiles.values.map((e) => e.toJson()).toList(),
       if (archived.isNotEmpty) 'archivedSubjects': archived.toList(),
       if (styles.isNotEmpty)
-        'cardStyles': styles.map((key, value) => MapEntry(key, value.toJson())),
+        'cardStyles': styles.map(
+          (key, value) => MapEntry(key, value.toJson(withImage: withImages)),
+        ),
       'prefs': prefs.toJson(),
       'recentPages': recentPages,
       'aiPick': aiPickJson,

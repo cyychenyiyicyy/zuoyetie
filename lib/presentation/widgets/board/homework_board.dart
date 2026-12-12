@@ -161,9 +161,12 @@ class _AiOrderSuggestionCard extends StatelessWidget {
       child: Container(
         padding: EdgeInsets.all(fontPx * 0.85),
         decoration: BoxDecoration(
-          color: t.tertiaryContainer.withValues(alpha: t.isDark ? 0.55 : 0.72),
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: t.primary.withValues(alpha: 0.25)),
+          color: Color.alphaBlend(
+            t.primary.withValues(alpha: .065),
+            t.isDark ? const Color(0xff1d2927) : Colors.white,
+          ),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: t.primary.withValues(alpha: 0.13)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -173,7 +176,7 @@ class _AiOrderSuggestionCard extends StatelessWidget {
                 Icon(
                   Icons.auto_awesome_rounded,
                   size: fontPx * 1.1,
-                  color: t.onTertiaryContainer,
+                  color: t.primary,
                 ),
                 SizedBox(width: fontPx * 0.4),
                 Expanded(
@@ -182,7 +185,7 @@ class _AiOrderSuggestionCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: fontPx * 1.05,
                       fontWeight: FontWeight.w700,
-                      color: t.onTertiaryContainer,
+                      color: t.primary,
                     ),
                   ),
                 ),
@@ -192,7 +195,7 @@ class _AiOrderSuggestionCard extends StatelessWidget {
                     '今天不再显示',
                     style: TextStyle(
                       fontSize: fontPx * 0.72,
-                      color: t.onTertiaryContainer.withValues(alpha: 0.8),
+                      color: t.primary.withValues(alpha: 0.8),
                     ),
                   ),
                 ),
@@ -210,7 +213,7 @@ class _AiOrderSuggestionCard extends StatelessWidget {
                       vertical: fontPx * 0.24,
                     ),
                     decoration: BoxDecoration(
-                      color: t.surfaceContainerLow.withValues(alpha: 0.85),
+                      color: t.isDark ? t.surfaceContainer : Colors.white,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
@@ -232,7 +235,7 @@ class _AiOrderSuggestionCard extends StatelessWidget {
                 order.tip,
                 style: TextStyle(
                   fontSize: fontPx * 0.82,
-                  color: t.onTertiaryContainer.withValues(alpha: 0.88),
+                  color: t.onSurfaceVariant,
                 ),
               ),
             ],

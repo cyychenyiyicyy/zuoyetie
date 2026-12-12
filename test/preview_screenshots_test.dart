@@ -1,4 +1,9 @@
 import 'dart:io';
+import 'dart:convert';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:zuoyetie/presentation/widgets/dialogs/card_studio.dart';
+
 import 'dart:ui';
 
 import 'package:flutter/rendering.dart';
@@ -10,6 +15,7 @@ import 'package:zuoyetie/application/providers/homework_controller.dart';
 import 'package:zuoyetie/core/theme/app_theme.dart';
 import 'package:zuoyetie/core/utils/date_utils.dart';
 import 'package:zuoyetie/domain/entities/homework_db.dart';
+import 'package:zuoyetie/domain/entities/card_style.dart';
 import 'package:zuoyetie/domain/entities/homework_item.dart';
 import 'package:zuoyetie/domain/repositories/homework_repository.dart';
 import 'package:zuoyetie/presentation/screens/main_board_screen.dart';
@@ -313,6 +319,7 @@ void main() {
       await tester.tap(find.text('数学').first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      await _captureToFile(tester, k5, '23-choose-book.png');
       await tester.tap(
         find
             .descendant(of: find.byType(Dialog), matching: find.text('校本作业'))
@@ -330,6 +337,7 @@ void main() {
         expect(tester.takeException(), isNull);
       }
 
+      await click(find.text('备注与题号').first);
       await click(find.text('选择题号').first);
       await _captureToFile(tester, k5, '08-questions.png');
 
@@ -352,6 +360,17 @@ void main() {
       await click(find.text('卡片样式').first);
       await click(find.text('设计卡片').at(1));
       await _captureToFile(tester, settingsKey, '13-card-studio.png');
+      await click(find.text('贴纸').last);
+      await click(find.byTooltip('添加橘猫').last);
+      await click(find.byTooltip('添加小太阳').last);
+      await tester.ensureVisible(find.text('添加本地贴纸'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 650)),
+      );
+      await tester.pumpAndSettle();
+      await _captureToFile(tester, settingsKey, '22-stickers.png');
+      await click(find.text('内容').last);
+      await click(find.byType(DropdownButton<CardPart>).last);
       await click(find.text('备注').last);
       await _captureToFile(tester, settingsKey, '14-card-layer.png');
       await click(find.text('保存样式').last);
@@ -463,14 +482,23 @@ void main() {
       await click(find.byTooltip('下一组科目'));
       await press('创意美术');
       await press('素描本');
+      expect(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(TextField),
+        ),
+        findsNothing,
+      );
       await press('7');
+      await press('-');
+      await press('9');
       await press('截止时间');
       await press('明天交');
       await press('应用');
       await press('添加到今天');
       final item = repo._db.itemsFor(ZuoyetieDateUtils.todayKey(), id).single;
       expect(item.book, '素描本');
-      expect(item.detail, contains('7'));
+      expect(item.detail, 'P7-9');
       expect(item.due, '明天交');
       await press('设置');
       await press('科目与作业本');
@@ -487,5 +515,122 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
     skip: !enabled,
+  );
+  testWidgets(
+    'local sticker multi-select, transform, layer order, save and reopen',
+    (tester) async {
+      tester.view.physicalSize = const Size(1140, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repo = _InMemoryHomeworkRepo(HomeworkDb.blank());
+      final font = enabled ? await tester.runAsync(_loadRealFonts) : null;
+      final key = GlobalKey();
+      final fixture = File('assets/bg-tex/sticker-mint.webp').readAsBytesSync();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [homeworkRepositoryProvider.overrideWithValue(repo)],
+          child: RepaintBoundary(
+            key: key,
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: _withFont(AppTheme.build('light'), font),
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => CardStudio(
+                        subject: repo._db.subject('math')!,
+                        chooseStickers: () async => [
+                          XFile.fromData(fixture, name: 'mint.webp'),
+                          XFile.fromData(
+                            File('assets/bg-tex/sticker-night.webp')
+                                .readAsBytesSync(),
+                            name: 'night.webp',
+                          ),
+                        ],
+                      ),
+                    ),
+                    child: const Text('设计卡片'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder f) async {
+        await tester.ensureVisible(f);
+        await tester.pumpAndSettle();
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      await tap(find.text('设计卡片'));
+      await tap(find.text('贴纸'));
+      await tester.tap(find.text('添加本地贴纸'));
+      for (var n = 0; n < 100; n++) {
+        await tester.pump();
+        if (find.text('已贴 2 张').evaluate().isNotEmpty) break;
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('已贴 2 张'), findsOneWidget);
+      final sticker = find.byKey(const ValueKey('sticker-1'));
+      expect(
+        tester.getRect(sticker).left,
+        greaterThan(tester.getRect(find.text('P42–44')).right),
+      );
+      if (enabled) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 600)),
+        );
+        await tester.pumpAndSettle();
+        await _captureToFile(tester, key, '24-local-stickers.png');
+      }
+      final original = tester.getCenter(sticker);
+      await tester.drag(sticker, const Offset(-70, -35));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(sticker).dx, lessThan(original.dx - 20));
+      final side = tester.getSize(sticker).width;
+      await tester.drag(
+        find.byKey(const ValueKey('resize-sticker')),
+        const Offset(35, 35),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sticker).width, greaterThan(side));
+      await tap(find.byTooltip('下移一层'));
+      await tap(find.byTooltip('复制贴纸'));
+      expect(find.text('已贴 3 张'), findsOneWidget);
+      await tap(find.byTooltip('移除贴纸'));
+      await tap(find.byKey(const ValueKey('layer-0')));
+
+      await tap(find.text('保存样式'));
+      final db = HomeworkDb.fromJson(
+        jsonDecode(jsonEncode(repo._db.toSafeExportJson())),
+      );
+      final saved = db.styles['math']!.stickers;
+      expect(saved, hasLength(2));
+      expect(saved.first.scale, greaterThan(.16));
+      expect(saved.first.x, lessThan(.94));
+      expect(saved.first.bytes!.take(4), [137, 80, 78, 71]);
+      expect(db.styles['chinese'], isNull);
+      expect(
+        jsonEncode(db.toSafeExportJson(withImages: false)),
+        isNot(contains('png')),
+      );
+      repo._db = db;
+      await tap(find.text('设计卡片'));
+      await tap(find.text('贴纸'));
+      expect(find.text('已贴 2 张'), findsOneWidget);
+      await tap(find.byTooltip('移除贴纸'));
+      await tap(find.text('取消'));
+      expect(repo._db.styles['math']!.stickers, hasLength(2));
+    },
   );
 }
