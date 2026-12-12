@@ -87,7 +87,7 @@ class _CalendarDialogState extends State<CalendarDialog> {
                         child: Center(
                           child: Text(
                             w,
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                               color: Colors.grey,

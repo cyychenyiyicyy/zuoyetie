@@ -13,6 +13,7 @@ import '../../data/audio/audio_capture_service.dart';
 import '../../data/audio/vad_dsp_processor.dart';
 import '../../data/repositories/tiecloud_ai_repository.dart';
 import '../../domain/entities/ai_lab_models.dart';
+import '../../domain/repositories/ai_service_repository.dart';
 import 'homework_controller.dart';
 
 class AiLabState {

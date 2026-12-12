@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1093,7 +1092,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     final groupA = <String>[];
     final groupB = <String>[];
     String titleA = '范围 / 对象';
-    String titleB = '具体要求';
+    const titleB = '具体要求';
 
     switch (_mode) {
       case _Step2Mode.chineseRecite:

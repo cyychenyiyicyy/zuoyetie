@@ -63,11 +63,11 @@ void main() {
     });
 
     test('Gitee double-Base64 roundtrip and additive mergeRemoteDays', () {
-      final remote = HomeworkDb(
+      const remote = HomeworkDb(
         days: <String, Map<String, List<HomeworkItem>>>{
           '2026-12-12': <String, List<HomeworkItem>>{
             'chinese': <HomeworkItem>[
-              const HomeworkItem(id: 'r1', book: '导学案', detail: '第7课', ts: 1),
+              HomeworkItem(id: 'r1', book: '导学案', detail: '第7课', ts: 1),
             ],
           },
         },
@@ -77,11 +77,11 @@ void main() {
       final decoded = GiteeCloudSyncRepository.decodeDoubleBase64(encoded);
       final parsedRemote = HomeworkDb.fromJson(decoded);
 
-      final local = HomeworkDb(
+      const local = HomeworkDb(
         days: <String, Map<String, List<HomeworkItem>>>{
           '2026-12-12': <String, List<HomeworkItem>>{
             'math': <HomeworkItem>[
-              const HomeworkItem(id: 'l1', book: '校本作业', detail: 'P5', ts: 2),
+              HomeworkItem(id: 'l1', book: '校本作业', detail: 'P5', ts: 2),
             ],
           },
         },

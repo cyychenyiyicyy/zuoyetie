@@ -799,9 +799,9 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(
+                    const Text(
                       '当前版本：v${AppConstants.appVersion}（独立原生版）',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+                      style: TextStyle(fontWeight: FontWeight.w700),
                     ),
                     Text(
                       _updateResult?.message ?? '支持整包签名版本检测，及教材目录/模板云端热更',

@@ -15,18 +15,17 @@ import '../../domain/repositories/homework_repository.dart';
 /// Atomic local JSON persistence (`data.json` + `data.json.bak`), plus automatic
 /// non-destructive migration from legacy ClassTool / 作业贴 data directories.
 class LocalHomeworkRepository implements HomeworkRepository {
-  LocalHomeworkRepository({Directory? overrideDataDir})
-      : _overrideDataDir = overrideDataDir;
+  LocalHomeworkRepository({this.overrideDataDir});
 
-  final Directory? _overrideDataDir;
+  final Directory? overrideDataDir;
   String? _cachedDataDir;
 
   @override
   Future<String> getDataDirectoryPath() async {
     if (_cachedDataDir != null) return _cachedDataDir!;
-    if (_overrideDataDir != null) {
-      await _overrideDataDir.create(recursive: true);
-      _cachedDataDir = _overrideDataDir.path;
+    if (overrideDataDir != null) {
+      await overrideDataDir!.create(recursive: true);
+      _cachedDataDir = overrideDataDir!.path;
       return _cachedDataDir!;
     }
     final base = await _resolveUserConfigRoot();
@@ -57,7 +56,7 @@ class LocalHomeworkRepository implements HomeworkRepository {
   }
 
   Future<File?> _findLegacyDataFile() async {
-    if (_overrideDataDir != null) return null;
+    if (overrideDataDir != null) return null;
     final root = await _resolveUserConfigRoot();
     for (final legacyName in AppConstants.legacyDataDirNames) {
       final candidate = File(p.join(root, legacyName, 'data', 'data.json'));

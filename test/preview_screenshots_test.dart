@@ -233,7 +233,7 @@ void main() {
         final key = GlobalKey();
         await tester.pumpWidget(
           ProviderScope(
-            overrides: <Override>[
+            overrides: [
               homeworkRepositoryProvider
                   .overrideWithValue(_InMemoryHomeworkRepo(db)),
             ],
@@ -287,7 +287,7 @@ void main() {
       final winterDb = _samplePopulatedDb('winter');
       await tester.pumpWidget(
         ProviderScope(
-          overrides: <Override>[
+          overrides: [
             homeworkRepositoryProvider
                 .overrideWithValue(_InMemoryHomeworkRepo(winterDb)),
           ],
@@ -313,7 +313,7 @@ void main() {
       final wizKey = GlobalKey();
       await tester.pumpWidget(
         ProviderScope(
-          overrides: <Override>[
+          overrides: [
             homeworkRepositoryProvider
                 .overrideWithValue(_InMemoryHomeworkRepo(winterDb)),
           ],

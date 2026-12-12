@@ -197,9 +197,9 @@ class GiteeCloudSyncRepository implements CloudSyncRepository {
       'content': content,
       'message': message,
       'branch': cfg.branch,
-      if (sha != null) 'sha': sha,
+      'sha': ?sha,
     };
-    final headers = const <String, String>{
+    const headers = <String, String>{
       'Content-Type': 'application/json; charset=utf-8',
     };
     final res = sha != null
