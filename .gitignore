@@ -1,0 +1,29 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+coverage/
+
+# Desktop build artifacts
+linux/flutter/ephemeral/
+windows/flutter/ephemeral/
+*.deb
+*.AppImage
+*.exe
+*.msix
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Local secrets & temp
+.secrets/
+.tmp/
+*.local.json

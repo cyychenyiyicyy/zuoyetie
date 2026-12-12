@@ -1,0 +1,739 @@
+import '../../core/constants/app_constants.dart';
+import '../../core/constants/bubble_themes.dart';
+import '../../core/constants/subjects.dart';
+import '../../core/utils/date_utils.dart';
+import '../../core/utils/id_generator.dart';
+import 'homework_item.dart';
+
+class UserPrefs {
+  const UserPrefs({
+    this.theme = 'winter',
+    this.scale = AppConstants.defaultScale,
+    this.snow = 1,
+    this.winterSeen = 1,
+  });
+
+  final String theme; // 'winter' | 'light' | 'dark'
+  final double scale; // [0.8, 1.8]
+  final int snow; // 0 | 1
+  final int winterSeen; // 0 | 1
+
+  bool get snowEnabled => snow != 0;
+
+  UserPrefs copyWith({
+    String? theme,
+    double? scale,
+    int? snow,
+    int? winterSeen,
+  }) {
+    return UserPrefs(
+      theme: theme ?? this.theme,
+      scale: (scale ?? this.scale).clamp(AppConstants.minScale, AppConstants.maxScale),
+      snow: snow ?? this.snow,
+      winterSeen: winterSeen ?? this.winterSeen,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'theme': theme,
+        'scale': double.parse(scale.toStringAsFixed(2)),
+        'snow': snow,
+        'winterSeen': winterSeen,
+      };
+
+  factory UserPrefs.fromJson(dynamic raw) {
+    if (raw is! Map) return const UserPrefs();
+    final t = raw['theme']?.toString();
+    final validTheme =
+        (t == 'winter' || t == 'light' || t == 'dark') ? t! : 'dark';
+    final rawScale = raw['scale'];
+    final scaleVal = rawScale is num
+        ? rawScale.toDouble()
+        : (double.tryParse(rawScale?.toString() ?? '') ??
+            AppConstants.defaultScale);
+    final rawSnow = raw['snow'];
+    final snowVal = rawSnow == 0 || rawSnow == false ? 0 : 1;
+    final rawSeen = raw['winterSeen'];
+    final seenVal = rawSeen == 0 || rawSeen == false ? 0 : 1;
+    return UserPrefs(
+      theme: validTheme,
+      scale: scaleVal.clamp(AppConstants.minScale, AppConstants.maxScale),
+      snow: snowVal,
+      winterSeen: seenVal,
+    );
+  }
+}
+
+class CardBgConfig {
+  const CardBgConfig({
+    required this.on,
+    required this.theme,
+  });
+
+  final int on;
+  final String theme;
+
+  bool get enabled => on != 0 && kBubbleThemeMap.containsKey(theme);
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'on': on,
+        'theme': theme,
+      };
+
+  static CardBgConfig? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final on = raw['on'] == 1 || raw['on'] == true ? 1 : 0;
+    if (on == 0) return null;
+    final resolved = resolveBubbleThemeId(
+      raw['theme']?.toString(),
+      raw['art']?.toString(),
+    );
+    if (resolved == null) return null;
+    return CardBgConfig(on: 1, theme: resolved);
+  }
+}
+
+class SyncConfig {
+  const SyncConfig({
+    this.on = 0,
+    this.owner = '',
+    this.repo = '',
+    this.branch = AppConstants.defaultSyncBranch,
+    this.token = '',
+    this.path = AppConstants.defaultSyncPath,
+    this.lastAt = 0,
+    this.lastMsg = '',
+  });
+
+  final int on;
+  final String owner;
+  final String repo;
+  final String branch;
+  final String token;
+  final String path;
+  final int lastAt;
+  final String lastMsg;
+
+  bool get enabled => on != 0;
+  bool get isConfigured =>
+      owner.trim().isNotEmpty &&
+      repo.trim().isNotEmpty &&
+      token.trim().isNotEmpty;
+
+  SyncConfig copyWith({
+    int? on,
+    String? owner,
+    String? repo,
+    String? branch,
+    String? token,
+    String? path,
+    int? lastAt,
+    String? lastMsg,
+  }) {
+    return SyncConfig(
+      on: on ?? this.on,
+      owner: owner ?? this.owner,
+      repo: repo ?? this.repo,
+      branch: branch ?? this.branch,
+      token: token ?? this.token,
+      path: path ?? this.path,
+      lastAt: lastAt ?? this.lastAt,
+      lastMsg: lastMsg ?? this.lastMsg,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'on': on,
+        'owner': owner,
+        'repo': repo,
+        'branch': branch.isEmpty ? AppConstants.defaultSyncBranch : branch,
+        'token': token,
+        'path': path.isEmpty ? AppConstants.defaultSyncPath : path,
+        'lastAt': lastAt,
+        'lastMsg': lastMsg,
+      };
+
+  factory SyncConfig.fromJson(dynamic raw) {
+    if (raw is! Map) return const SyncConfig();
+    final branch = (raw['branch'] ?? AppConstants.defaultSyncBranch).toString().trim();
+    final path = (raw['path'] ?? AppConstants.defaultSyncPath).toString().trim();
+    return SyncConfig(
+      on: raw['on'] == 1 || raw['on'] == true ? 1 : 0,
+      owner: (raw['owner'] ?? '').toString().trim(),
+      repo: (raw['repo'] ?? '').toString().trim(),
+      branch: branch.isEmpty ? AppConstants.defaultSyncBranch : branch,
+      token: (raw['token'] ?? '').toString().trim(),
+      path: path.isEmpty ? AppConstants.defaultSyncPath : path,
+      lastAt: raw['lastAt'] is num ? (raw['lastAt'] as num).toInt() : 0,
+      lastMsg: (raw['lastMsg'] ?? '').toString(),
+    );
+  }
+}
+
+class AiConfig {
+  const AiConfig({
+    this.provider = 'server-proxy',
+    this.key = '',
+    this.model = AppConstants.aiDefaultModel,
+    this.base = AppConstants.aiDefaultBase,
+    this.asrProvider = 'cloud',
+    this.llmProvider = 'cloud',
+    this.asrModel = AppConstants.aiMiniMaxAsrModel,
+    this.miniMaxModel = AppConstants.aiMiniMaxModel,
+    this.cloudToken = '',
+    this.speech = 0,
+  });
+
+  final String provider; // 'server-proxy' | 'minimax' | 'custom'
+  final String key;
+  final String model;
+  final String base;
+  final String asrProvider; // 'cloud' | 'minimax' | 'custom'
+  final String llmProvider; // 'cloud' | 'minimax' | 'custom'
+  final String asrModel;
+  final String miniMaxModel;
+  final String cloudToken;
+  final int speech; // 0 | 1
+
+  bool get speechEnabled => speech != 0;
+
+  bool isReady(String type) {
+    final p = type == 'asr' ? asrProvider : llmProvider;
+    if (p == 'cloud') return cloudToken.trim().isNotEmpty;
+    if (p == 'minimax') return key.trim().isNotEmpty;
+    return key.trim().isNotEmpty &&
+        base.trim().isNotEmpty &&
+        base.trim() != AppConstants.aiDefaultBase;
+  }
+
+  AiConfig copyWith({
+    String? provider,
+    String? key,
+    String? model,
+    String? base,
+    String? asrProvider,
+    String? llmProvider,
+    String? asrModel,
+    String? miniMaxModel,
+    String? cloudToken,
+    int? speech,
+  }) {
+    return AiConfig(
+      provider: provider ?? this.provider,
+      key: key ?? this.key,
+      model: model ?? this.model,
+      base: base ?? this.base,
+      asrProvider: asrProvider ?? this.asrProvider,
+      llmProvider: llmProvider ?? this.llmProvider,
+      asrModel: asrModel ?? this.asrModel,
+      miniMaxModel: miniMaxModel ?? this.miniMaxModel,
+      cloudToken: cloudToken ?? this.cloudToken,
+      speech: speech ?? this.speech,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'provider': provider,
+        'key': key,
+        'model': model,
+        'base': base.replaceAll(RegExp(r'/+$'), ''),
+        'asrProvider': asrProvider,
+        'llmProvider': llmProvider,
+        'asrModel': asrModel,
+        'miniMaxModel': miniMaxModel,
+        'cloudToken': cloudToken,
+        'speech': speech,
+      };
+
+  factory AiConfig.fromJson(dynamic raw) {
+    if (raw is! Map) return const AiConfig();
+    String normProvider(dynamic v, String fallback) {
+      final s = v?.toString().trim() ?? '';
+      if (s == 'cloud' || s == 'minimax' || s == 'custom') return s;
+      return fallback;
+    }
+
+    final base = (raw['base'] ?? AppConstants.aiDefaultBase)
+        .toString()
+        .trim()
+        .replaceAll(RegExp(r'/+$'), '');
+    final legacyProvider = (raw['provider'] ?? 'server-proxy').toString().trim();
+    final defaultRoute = legacyProvider == 'minimax'
+        ? 'minimax'
+        : (legacyProvider == 'server-proxy' ? 'cloud' : 'custom');
+    return AiConfig(
+      provider: legacyProvider.isEmpty ? 'server-proxy' : legacyProvider,
+      key: (raw['key'] ?? '').toString().trim(),
+      model: (raw['model'] ?? AppConstants.aiDefaultModel).toString().trim(),
+      base: base.isEmpty ? AppConstants.aiDefaultBase : base,
+      asrProvider: normProvider(raw['asrProvider'], defaultRoute),
+      llmProvider: normProvider(raw['llmProvider'], defaultRoute),
+      asrModel: (raw['asrModel'] ?? AppConstants.aiMiniMaxAsrModel).toString().trim(),
+      miniMaxModel:
+          (raw['miniMaxModel'] ?? AppConstants.aiMiniMaxModel).toString().trim(),
+      cloudToken: (raw['cloudToken'] ?? '').toString().trim(),
+      speech: raw['speech'] == 1 || raw['speech'] == true ? 1 : 0,
+    );
+  }
+}
+
+class AiOrderStep {
+  const AiOrderStep({required this.subject, required this.why});
+  final String subject;
+  final String why;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'subject': subject,
+        'why': why,
+      };
+
+  static AiOrderStep? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final sub = (raw['subject'] ?? '').toString().trim();
+    if (sub.isEmpty) return null;
+    final why = (raw['why'] ?? '').toString().trim();
+    return AiOrderStep(
+      subject: sub.length > 8 ? sub.substring(0, 8) : sub,
+      why: why.length > 12 ? why.substring(0, 12) : why,
+    );
+  }
+}
+
+class AiOrderCache {
+  const AiOrderCache({
+    required this.order,
+    this.tip = '',
+    required this.sig,
+    required this.at,
+  });
+
+  final List<AiOrderStep> order;
+  final String tip;
+  final String sig;
+  final int at;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'order': order.map((e) => e.toJson()).toList(),
+        'tip': tip,
+        'sig': sig,
+        'at': at,
+      };
+
+  static AiOrderCache? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final rawOrder = raw['order'];
+    if (rawOrder is! List) return null;
+    final steps = rawOrder
+        .map(AiOrderStep.fromJson)
+        .whereType<AiOrderStep>()
+        .take(10)
+        .toList();
+    if (steps.length < 2) return null;
+    final tip = (raw['tip'] ?? '').toString().trim();
+    final sig = (raw['sig'] ?? '').toString().trim();
+    return AiOrderCache(
+      order: steps,
+      tip: tip.length > 40 ? tip.substring(0, 40) : tip,
+      sig: sig.length > 400 ? sig.substring(0, 400) : sig,
+      at: raw['at'] is num ? (raw['at'] as num).toInt() : 0,
+    );
+  }
+}
+
+class AiPickEntry {
+  const AiPickEntry({
+    required this.names,
+    this.oneoff = const <String>[],
+    required this.at,
+  });
+
+  final List<String> names;
+  final List<String> oneoff;
+  final int at;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'names': names,
+        'oneoff': oneoff,
+        'at': at,
+      };
+
+  static AiPickEntry? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final rawNames = raw['names'];
+    if (rawNames is! List) return null;
+    final names = rawNames
+        .map((e) => e.toString().trim())
+        .where((e) => e.isNotEmpty && e.length <= 14)
+        .take(3)
+        .toList();
+    if (names.isEmpty) return null;
+    final rawOneoff = raw['oneoff'] is List ? raw['oneoff'] as List<dynamic> : const <dynamic>[];
+    final oneoff = rawOneoff
+        .map((e) => e.toString().trim())
+        .where((e) => e.isNotEmpty)
+        .take(20)
+        .toList();
+    return AiPickEntry(
+      names: names,
+      oneoff: oneoff,
+      at: raw['at'] is num ? (raw['at'] as num).toInt() : 0,
+    );
+  }
+}
+
+class AiHiddenMarker {
+  const AiHiddenMarker({required this.date, required this.at});
+  final String date;
+  final int at;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'date': date,
+        'at': at,
+      };
+
+  static AiHiddenMarker? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final d = raw['date']?.toString();
+    if (!ZuoyetieDateUtils.isValidDateKey(d)) return null;
+    return AiHiddenMarker(
+      date: d!,
+      at: raw['at'] is num ? (raw['at'] as num).toInt() : 0,
+    );
+  }
+}
+
+/// Complete database model 100% compatible with yitie's `data.json` v1.
+class HomeworkDb {
+  const HomeworkDb({
+    this.version = AppConstants.dbVersion,
+    this.days = const <String, Map<String, List<HomeworkItem>>>{},
+    this.prefs = const UserPrefs(),
+    this.recentPages = const <String, List<String>>{},
+    this.aiPick = const <String, Map<String, AiPickEntry>>{},
+    this.aiOrder = const <String, AiOrderCache>{},
+    this.aiHidden,
+    this.books = const <String, List<BookEntry>>{},
+    this.words = const <String, List<String>>{},
+    this.cardBg = const <String, CardBgConfig>{},
+    this.sync = const SyncConfig(),
+    this.ai = const AiConfig(),
+  });
+
+  final int version;
+  final Map<String, Map<String, List<HomeworkItem>>> days;
+  final UserPrefs prefs;
+  final Map<String, List<String>> recentPages;
+  final Map<String, Map<String, AiPickEntry>> aiPick;
+  final Map<String, AiOrderCache> aiOrder;
+  final AiHiddenMarker? aiHidden;
+  final Map<String, List<BookEntry>> books;
+  final Map<String, List<String>> words;
+  final Map<String, CardBgConfig> cardBg;
+  final SyncConfig sync;
+  final AiConfig ai;
+
+  factory HomeworkDb.blank() => const HomeworkDb();
+
+  List<BookEntry> booksOf(String subjectId) {
+    final custom = books[subjectId];
+    if (custom != null && custom.isNotEmpty) return custom;
+    return subjectById(subjectId)?.defaultBooks ?? const <BookEntry>[];
+  }
+
+  List<String> wordsOf(String subjectId) {
+    final custom = words[subjectId];
+    if (custom != null && custom.isNotEmpty) return custom;
+    return subjectById(subjectId)?.defaultWords ?? const <String>['订正', '临时练习'];
+  }
+
+  Map<String, List<HomeworkItem>> dayMap(String dateKey) =>
+      days[dateKey] ?? const <String, List<HomeworkItem>>{};
+
+  List<HomeworkItem> itemsFor(String dateKey, String subjectId) =>
+      dayMap(dateKey)[subjectId] ?? const <HomeworkItem>[];
+
+  int totalCountForDate(String dateKey) {
+    var total = 0;
+    for (final list in dayMap(dateKey).values) {
+      total += list.length;
+    }
+    return total;
+  }
+
+  String signatureForDate(String dateKey) {
+    final map = dayMap(dateKey);
+    final keys = map.keys.toList()..sort();
+    final parts = <String>[];
+    for (final sid in keys) {
+      final list = map[sid] ?? const <HomeworkItem>[];
+      for (final item in list) {
+        parts.add('$sid:${item.book}:${item.detail}:${item.due}');
+      }
+    }
+    return parts.join('|');
+  }
+
+  HomeworkDb copyWith({
+    int? version,
+    Map<String, Map<String, List<HomeworkItem>>>? days,
+    UserPrefs? prefs,
+    Map<String, List<String>>? recentPages,
+    Map<String, Map<String, AiPickEntry>>? aiPick,
+    Map<String, AiOrderCache>? aiOrder,
+    AiHiddenMarker? aiHidden,
+    bool clearAiHidden = false,
+    Map<String, List<BookEntry>>? books,
+    Map<String, List<String>>? words,
+    Map<String, CardBgConfig>? cardBg,
+    SyncConfig? sync,
+    AiConfig? ai,
+  }) {
+    return HomeworkDb(
+      version: version ?? this.version,
+      days: days ?? this.days,
+      prefs: prefs ?? this.prefs,
+      recentPages: recentPages ?? this.recentPages,
+      aiPick: aiPick ?? this.aiPick,
+      aiOrder: aiOrder ?? this.aiOrder,
+      aiHidden: clearAiHidden ? null : (aiHidden ?? this.aiHidden),
+      books: books ?? this.books,
+      words: words ?? this.words,
+      cardBg: cardBg ?? this.cardBg,
+      sync: sync ?? this.sync,
+      ai: ai ?? this.ai,
+    );
+  }
+
+  /// Strips secrets (`sync` & `ai`) for JSON export or Gitee cloud sync.
+  Map<String, dynamic> toSafeExportJson({bool includeSyncMeta = false}) {
+    final json = toJson()
+      ..remove('sync')
+      ..remove('ai');
+    if (includeSyncMeta) {
+      json['_exportedAt'] = DateTime.now().toUtc().toIso8601String();
+      json['_version'] = '1.0';
+    }
+    return json;
+  }
+
+  Map<String, dynamic> toJson() {
+    final daysJson = <String, dynamic>{};
+    for (final entry in days.entries) {
+      final subJson = <String, dynamic>{};
+      for (final subEntry in entry.value.entries) {
+        if (subEntry.value.isNotEmpty) {
+          subJson[subEntry.key] =
+              subEntry.value.map((item) => item.toJson()).toList();
+        }
+      }
+      if (subJson.isNotEmpty) {
+        daysJson[entry.key] = subJson;
+      }
+    }
+
+    final booksJson = <String, dynamic>{};
+    for (final e in books.entries) {
+      if (e.value.isNotEmpty) {
+        booksJson[e.key] = e.value.map((b) => b.toJson()).toList();
+      }
+    }
+
+    final wordsJson = <String, dynamic>{};
+    for (final e in words.entries) {
+      if (e.value.isNotEmpty) {
+        wordsJson[e.key] = e.value.map((w) => <String, String>{'name': w}).toList();
+      }
+    }
+
+    final cardBgJson = <String, dynamic>{};
+    for (final e in cardBg.entries) {
+      if (e.value.enabled) {
+        cardBgJson[e.key] = e.value.toJson();
+      }
+    }
+
+    final aiPickJson = <String, dynamic>{};
+    for (final e in aiPick.entries) {
+      aiPickJson[e.key] = <String, dynamic>{
+        for (final sub in e.value.entries) sub.key: sub.value.toJson(),
+      };
+    }
+
+    final aiOrderJson = <String, dynamic>{};
+    for (final e in aiOrder.entries) {
+      aiOrderJson[e.key] = e.value.toJson();
+    }
+
+    return <String, dynamic>{
+      'version': version,
+      'days': daysJson,
+      'prefs': prefs.toJson(),
+      'recentPages': recentPages,
+      'aiPick': aiPickJson,
+      'aiOrder': aiOrderJson,
+      'aiHidden': aiHidden?.toJson(),
+      'books': booksJson,
+      'words': wordsJson,
+      'cardBg': cardBgJson,
+      'sync': sync.toJson(),
+      'ai': ai.toJson(),
+    };
+  }
+
+  /// Sanitizes and parses arbitrary `data.json`, enforcing all yitie invariants.
+  factory HomeworkDb.fromJson(dynamic raw) {
+    if (raw is! Map) return HomeworkDb.blank();
+
+    // 1. Days
+    final days = <String, Map<String, List<HomeworkItem>>>{};
+    final rawDays = raw['days'];
+    if (rawDays is Map) {
+      for (final dEntry in rawDays.entries) {
+        final dateKey = dEntry.key.toString();
+        if (!ZuoyetieDateUtils.isValidDateKey(dateKey)) continue;
+        final rawSub = dEntry.value;
+        if (rawSub is! Map) continue;
+        final subMap = <String, List<HomeworkItem>>{};
+        for (final sEntry in rawSub.entries) {
+          final sid = sEntry.key.toString();
+          if (!kSubjectMap.containsKey(sid)) continue;
+          final rawList = sEntry.value;
+          if (rawList is! List) continue;
+          final seenIds = <String>{};
+          final list = <HomeworkItem>[];
+          for (final rawItem in rawList) {
+            final item = HomeworkItem.fromJson(rawItem);
+            if (item == null) continue;
+            final uniqueId =
+                seenIds.contains(item.id) ? IdGenerator.next() : item.id;
+            seenIds.add(uniqueId);
+            list.add(uniqueId == item.id ? item : item.copyWith(id: uniqueId));
+          }
+          if (list.isNotEmpty) {
+            subMap[sid] = list;
+          }
+        }
+        if (subMap.isNotEmpty) {
+          days[dateKey] = subMap;
+        }
+      }
+    }
+
+    // 2. Recent pages (cap 8 per key)
+    final recentPages = <String, List<String>>{};
+    final rawRecent = raw['recentPages'];
+    if (rawRecent is Map) {
+      for (final e in rawRecent.entries) {
+        if (e.value is! List) continue;
+        final cleaned = (e.value as List<dynamic>)
+            .map((x) => x.toString().trim())
+            .where((x) => x.isNotEmpty)
+            .take(AppConstants.maxRecentPages)
+            .toList();
+        if (cleaned.isNotEmpty) {
+          recentPages[e.key.toString()] = cleaned;
+        }
+      }
+    }
+
+    // 3. AI Pick (keep latest 3 date keys)
+    final aiPick = <String, Map<String, AiPickEntry>>{};
+    final rawPick = raw['aiPick'];
+    if (rawPick is Map) {
+      final validDates = rawPick.keys
+          .map((k) => k.toString())
+          .where(ZuoyetieDateUtils.isValidDateKey)
+          .toList()
+        ..sort((a, b) => b.compareTo(a));
+      for (final dk in validDates.take(3)) {
+        final subRaw = rawPick[dk];
+        if (subRaw is! Map) continue;
+        final subMap = <String, AiPickEntry>{};
+        for (final se in subRaw.entries) {
+          final sid = se.key.toString();
+          if (!kSubjectMap.containsKey(sid)) continue;
+          final parsed = AiPickEntry.fromJson(se.value);
+          if (parsed != null) subMap[sid] = parsed;
+        }
+        if (subMap.isNotEmpty) aiPick[dk] = subMap;
+      }
+    }
+
+    // 4. AI Order (keep latest 5 date keys)
+    final aiOrder = <String, AiOrderCache>{};
+    final rawOrder = raw['aiOrder'];
+    if (rawOrder is Map) {
+      final validDates = rawOrder.keys
+          .map((k) => k.toString())
+          .where(ZuoyetieDateUtils.isValidDateKey)
+          .toList()
+        ..sort((a, b) => b.compareTo(a));
+      for (final dk in validDates.take(5)) {
+        final parsed = AiOrderCache.fromJson(rawOrder[dk]);
+        if (parsed != null) aiOrder[dk] = parsed;
+      }
+    }
+
+    // 5. Books
+    final books = <String, List<BookEntry>>{};
+    final rawBooks = raw['books'];
+    if (rawBooks is Map) {
+      for (final e in rawBooks.entries) {
+        final sid = e.key.toString();
+        if (!kSubjectMap.containsKey(sid) || e.value is! List) continue;
+        final parsed = (e.value as List<dynamic>)
+            .map(BookEntry.fromJson)
+            .whereType<BookEntry>()
+            .toList();
+        if (parsed.isNotEmpty) books[sid] = parsed;
+      }
+    }
+
+    // 6. Words
+    final words = <String, List<String>>{};
+    final rawWords = raw['words'];
+    if (rawWords is Map) {
+      for (final e in rawWords.entries) {
+        final sid = e.key.toString();
+        if (!kSubjectMap.containsKey(sid) || e.value is! List) continue;
+        final parsed = <String>[];
+        for (final item in (e.value as List<dynamic>)) {
+          final name = item is Map
+              ? (item['name'] ?? '').toString().trim()
+              : item.toString().trim();
+          if (name.isNotEmpty && !parsed.contains(name)) {
+            parsed.add(name);
+          }
+        }
+        if (parsed.isNotEmpty) words[sid] = parsed;
+      }
+    }
+
+    // 7. Card bubble backgrounds (auto-migrating legacy Beta art)
+    final cardBg = <String, CardBgConfig>{};
+    final rawBg = raw['cardBg'];
+    if (rawBg is Map) {
+      for (final e in rawBg.entries) {
+        final sid = e.key.toString();
+        if (!kSubjectMap.containsKey(sid)) continue;
+        final cfg = CardBgConfig.fromJson(e.value);
+        if (cfg != null) cardBg[sid] = cfg;
+      }
+    }
+
+    return HomeworkDb(
+      version: AppConstants.dbVersion,
+      days: days,
+      prefs: UserPrefs.fromJson(raw['prefs']),
+      recentPages: recentPages,
+      aiPick: aiPick,
+      aiOrder: aiOrder,
+      aiHidden: AiHiddenMarker.fromJson(raw['aiHidden']),
+      books: books,
+      words: words,
+      cardBg: cardBg,
+      sync: SyncConfig.fromJson(raw['sync']),
+      ai: AiConfig.fromJson(raw['ai']),
+    );
+  }
+}

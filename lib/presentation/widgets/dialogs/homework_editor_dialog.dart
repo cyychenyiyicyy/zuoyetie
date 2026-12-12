@@ -1,0 +1,1780 @@
+import 'dart:async';
+import 'dart:ui';
+
+import 'package:collection/collection.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../application/providers/homework_controller.dart';
+import '../../../core/constants/app_constants.dart';
+import '../../../core/constants/subjects.dart';
+import '../../../core/theme/zuoyetie_tokens.dart';
+import '../../../core/utils/date_utils.dart';
+import '../../../core/utils/detail_parser.dart';
+import '../../../domain/entities/homework_db.dart';
+import '../../../domain/entities/homework_item.dart';
+import '../../../domain/entities/textbook_catalog.dart';
+import '../../common/voice_text_field.dart';
+
+enum _Step2Mode { page, lesson, chineseRecite, englishRecite, correct, generic }
+
+/// Complete split 2-pane Add / Edit Homework dialog faithfully migrating
+/// yitie's Quick 2-Step Wizard (Modes A/B/C + Due + Note/Question-Grid) and Custom Tab.
+class HomeworkEditorDialog extends ConsumerStatefulWidget {
+  const HomeworkEditorDialog({
+    super.key,
+    required this.subjectId,
+    required this.onBackToRing,
+    this.initialEditItem,
+  });
+
+  final String subjectId;
+  final VoidCallback onBackToRing;
+  final HomeworkItem? initialEditItem;
+
+  @override
+  ConsumerState<HomeworkEditorDialog> createState() =>
+      _HomeworkEditorDialogState();
+}
+
+class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
+  // Tabs: 0 = Quick, 1 = Custom
+  int _tabIndex = 0;
+  // Quick step: 1 = pick book/word, 2 = fill detail
+  int _quickStep = 1;
+  bool _expandAllBooks = false;
+  bool _expandAllPoems = false;
+  bool _showMoreDue = false;
+  bool _showQuestionBuilder = false;
+
+  // Editing target
+  HomeworkItem? _editing;
+
+  // Quick wizard state
+  String _pickedBook = '';
+  _Step2Mode _mode = _Step2Mode.page;
+  bool _usePagePrefix = true;
+  String _detailText = '';
+  String _lessonTitle = '';
+  String _selectedChapter = '全部章节';
+  String _lessonSearch = '';
+  String _comboGroupA = '';
+  String _comboGroupB = '';
+
+  // Extended due & multi-clause note builder
+  String _dueDay = '不设';
+  String _duePeriod = '不限';
+  String _clauseType = AppConstants.noteClauseTypes.first.label;
+  int _questionPage = 0; // 0..2 (1-40, 41-80, 81-120)
+  final Set<int> _selectedNumbers = <int>{};
+
+  // Text controllers
+  final TextEditingController _quickFreeCtrl = TextEditingController();
+  final TextEditingController _lessonFreeCtrl = TextEditingController();
+  final TextEditingController _lessonSearchCtrl = TextEditingController();
+  final TextEditingController _dueCtrl = TextEditingController();
+  final TextEditingController _noteCtrl = TextEditingController();
+  final TextEditingController _customTitleCtrl = TextEditingController();
+  final TextEditingController _customBodyCtrl = TextEditingController();
+  final TextEditingController _customNoteCtrl = TextEditingController();
+
+  TextbookCatalog? _catalog;
+
+  SubjectConfig get _subject => subjectById(widget.subjectId)!;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadCatalog());
+    if (widget.initialEditItem != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _beginEdit(widget.initialEditItem!);
+      });
+    }
+  }
+
+  Future<void> _loadCatalog() async {
+    final cat = await ref
+        .read(textbookRepositoryProvider)
+        .loadForSubject(widget.subjectId);
+    if (mounted) setState(() => _catalog = cat);
+  }
+
+  @override
+  void dispose() {
+    _quickFreeCtrl.dispose();
+    _lessonFreeCtrl.dispose();
+    _lessonSearchCtrl.dispose();
+    _dueCtrl.dispose();
+    _noteCtrl.dispose();
+    _customTitleCtrl.dispose();
+    _customBodyCtrl.dispose();
+    _customNoteCtrl.dispose();
+    super.dispose();
+  }
+
+  _Step2Mode _detectMode(String bookName, BookKind? explicitKind) {
+    if (explicitKind == BookKind.lesson || bookName.contains('导学案')) {
+      return _Step2Mode.lesson;
+    }
+    if (widget.subjectId == 'chinese' &&
+        RegExp(r'背|默|背诵|默写|翻译|预习|复习|评析').hasMatch(bookName)) {
+      return _Step2Mode.chineseRecite;
+    }
+    if (widget.subjectId == 'english' &&
+        RegExp(r'背诵|听写|默写|朗读').hasMatch(bookName)) {
+      return _Step2Mode.englishRecite;
+    }
+    if (RegExp(r'订正|错题').hasMatch(bookName)) {
+      return _Step2Mode.correct;
+    }
+    if (explicitKind == BookKind.page) return _Step2Mode.page;
+    final words = ref.read(homeworkControllerProvider).db.wordsOf(widget.subjectId);
+    if (words.contains(bookName)) return _Step2Mode.generic;
+    return _Step2Mode.page;
+  }
+
+  void _pickBookOrWord(String name, {BookKind? kind, HomeworkItem? prefill}) {
+    final mode = _detectMode(name, kind);
+    setState(() {
+      _pickedBook = name;
+      _mode = mode;
+      _quickStep = 2;
+      _usePagePrefix = !DetailParser.preferSerialPrefix(widget.subjectId, name);
+      _detailText = prefill?.detail ?? '';
+      _lessonTitle = prefill?.lessonTitle ?? '';
+      _comboGroupA = '';
+      _comboGroupB = '';
+      _quickFreeCtrl.text = prefill?.detail ?? '';
+      _lessonFreeCtrl.text = prefill?.detail ?? '';
+      _dueCtrl.text = prefill?.due ?? '';
+      _noteCtrl.text = prefill?.note ?? '';
+      _showQuestionBuilder = false;
+      _selectedNumbers.clear();
+    });
+  }
+
+  void _beginEdit(HomeworkItem item) {
+    final isComplex = item.book.length > 16 ||
+        item.detail.length > 28 ||
+        item.note.length > 36;
+    if (isComplex) {
+      setState(() {
+        _editing = item;
+        _tabIndex = 1;
+        _customTitleCtrl.text = item.book;
+        _customBodyCtrl.text = item.detail;
+        _customNoteCtrl.text = item.note;
+        _dueCtrl.text = item.due;
+      });
+      return;
+    }
+    final db = ref.read(homeworkControllerProvider).db;
+    final matchedBook = db
+        .booksOf(widget.subjectId)
+        .where((b) => b.name == item.book)
+        .firstOrNull;
+    setState(() {
+      _editing = item;
+      _tabIndex = 0;
+    });
+    _pickBookOrWord(
+      item.book,
+      kind: matchedBook?.kind,
+      prefill: item,
+    );
+  }
+
+  void _cancelEdit() {
+    setState(() {
+      _editing = null;
+      _quickStep = 1;
+      _pickedBook = '';
+      _detailText = '';
+      _lessonTitle = '';
+      _dueCtrl.clear();
+      _noteCtrl.clear();
+      _customTitleCtrl.clear();
+      _customBodyCtrl.clear();
+      _customNoteCtrl.clear();
+    });
+  }
+
+  Future<void> _submit() async {
+    final ctrl = ref.read(homeworkControllerProvider.notifier);
+    late final String book;
+    late final String detail;
+    late final String due;
+    late final String note;
+    var lessonTitle = '';
+
+    if (_tabIndex == 1) {
+      book = _customTitleCtrl.text.trim();
+      detail = _customBodyCtrl.text.trim();
+      due = _dueCtrl.text.trim();
+      note = _customNoteCtrl.text.trim();
+    } else {
+      if (_quickStep == 1 || _pickedBook.trim().isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('请先选择一本作业本或任务')),
+        );
+        return;
+      }
+      book = _pickedBook.trim();
+      detail = _detailText.trim();
+      due = _dueCtrl.text.trim();
+      note = _noteCtrl.text.trim();
+      lessonTitle = _lessonTitle.trim();
+    }
+
+    if (book.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请填写作业名称')),
+      );
+      return;
+    }
+
+    if (_editing != null) {
+      await ctrl.updateHomework(
+        subjectId: widget.subjectId,
+        updated: _editing!.copyWith(
+          book: book,
+          detail: detail,
+          due: due,
+          note: note,
+          lessonTitle: lessonTitle,
+        ),
+      );
+    } else {
+      await ctrl.addHomework(
+        subjectId: widget.subjectId,
+        book: book,
+        detail: detail,
+        due: due,
+        note: note,
+        lessonTitle: lessonTitle,
+      );
+    }
+    _cancelEdit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hwState = ref.watch(homeworkControllerProvider);
+    final t = ZuoyetieTokens.of(context);
+    final accent = _subject.accentForTheme(t.themeId);
+    final todayItems = hwState.db.itemsFor(hwState.activeDate, widget.subjectId);
+
+    return Dialog(
+      insetPadding: const EdgeInsets.all(24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1120, maxHeight: 780),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: <Widget>[
+              // Header bar
+              Row(
+                children: <Widget>[
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: t.isDark ? 0.22 : 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(_subject.icon, color: accent),
+                  ),
+                  const SizedBox(width: 10),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        _editing == null
+                            ? '${_subject.name} · 添加作业'
+                            : '${_subject.name} · 编辑作业',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: t.onSurface,
+                        ),
+                      ),
+                      Text(
+                        ZuoyetieDateUtils.formatDisplay(hwState.activeDate),
+                        style:
+                            TextStyle(fontSize: 12, color: t.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(width: 24),
+                  SegmentedButton<int>(
+                    segments: const <ButtonSegment<int>>[
+                      ButtonSegment<int>(
+                        value: 0,
+                        icon: Icon(Icons.bolt_rounded, size: 18),
+                        label: Text('快捷添加'),
+                      ),
+                      ButtonSegment<int>(
+                        value: 1,
+                        icon: Icon(Icons.edit_note_rounded, size: 18),
+                        label: Text('自定义'),
+                      ),
+                    ],
+                    selected: <int>{_tabIndex},
+                    onSelectionChanged: (s) =>
+                        setState(() => _tabIndex = s.first),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: '关闭',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+
+              // Split 2-pane content (1.75 : 0.85)
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    // Left pane: Wizard / Custom editor
+                    Expanded(
+                      flex: 175,
+                      child: Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: t.surfaceContainer,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: _tabIndex == 0
+                            ? (_quickStep == 1
+                                ? _buildStep1(hwState.db, hwState.activeDate, t,
+                                    accent)
+                                : _buildStep2(hwState.db, hwState.activeDate, t,
+                                    accent))
+                            : _buildCustomTab(t),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+
+                    // Right pane: Today's subject list
+                    Expanded(
+                      flex: 85,
+                      child: _buildRightPane(
+                        todayItems: todayItems,
+                        t: t,
+                        accent: accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // Footer actions
+              Row(
+                children: <Widget>[
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      widget.onBackToRing();
+                    },
+                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                    label: const Text('换个科目'),
+                  ),
+                  if (_editing != null) ...<Widget>[
+                    const SizedBox(width: 10),
+                    TextButton(
+                      onPressed: _cancelEdit,
+                      child: const Text('取消编辑'),
+                    ),
+                  ],
+                  const Spacer(),
+                  if (_tabIndex == 0 && _quickStep == 2) ...<Widget>[
+                    OutlinedButton(
+                      onPressed: () => setState(() => _quickStep = 1),
+                      child: const Text('重选作业本'),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  FilledButton.icon(
+                    onPressed: (_tabIndex == 1 || _quickStep == 2)
+                        ? _submit
+                        : null,
+                    icon: Icon(_editing == null
+                        ? Icons.check_rounded
+                        : Icons.save_rounded),
+                    label: Text(_editing == null ? '添加到今天的作业' : '保存修改'),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 14,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---------------- Step 1: Pick Book or Quick Word ----------------
+
+  Widget _buildStep1(
+    HomeworkDb db,
+    String activeDate,
+    ZuoyetieTokens t,
+    Color accent,
+  ) {
+    final carryItems = _findCarryOverItems(db, activeDate);
+    final aiPickNames =
+        db.aiPick[activeDate]?[widget.subjectId]?.names ?? const <String>[];
+    final books = _sortedBooksWithHistory(db, activeDate);
+    final visibleCap = aiPickNames.isNotEmpty ? 4 : 6;
+    final shownBooks =
+        _expandAllBooks ? books : books.take(visibleCap).toList();
+
+    final words = List<String>.from(db.wordsOf(widget.subjectId));
+    if (ZuoyetieDateUtils.isWeekendSoon()) {
+      words.sort((a, b) {
+        final aBoost = RegExp(r'周练|周末作业|试卷').hasMatch(a) ? 0 : 1;
+        final bBoost = RegExp(r'周练|周末作业|试卷').hasMatch(b) ? 0 : 1;
+        return aBoost.compareTo(bBoost);
+      });
+    }
+
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          // 1. Carry-over from most recent prior date
+          if (carryItems.isNotEmpty) ...<Widget>[
+            Text(
+              '延续上次（点击预填，点 + 直接复用）',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: t.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                for (final item in carryItems)
+                  Container(
+                    decoration: BoxDecoration(
+                      color: t.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: t.outlineVariant),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        InkWell(
+                          onTap: () =>
+                              _pickBookOrWord(item.book, prefill: item),
+                          borderRadius: const BorderRadius.horizontal(
+                            left: Radius.circular(14),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            child: Text(
+                              '${item.book}${item.detail.isNotEmpty ? ' · ${item.detail}' : ''}',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: t.onSurface,
+                              ),
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: '一键添加到今天',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () {
+                            unawaited(ref
+                                .read(homeworkControllerProvider.notifier)
+                                .addHomework(
+                                  subjectId: widget.subjectId,
+                                  book: item.book,
+                                  detail: item.detail,
+                                  due: item.due,
+                                  note: item.note,
+                                  lessonTitle: item.lessonTitle,
+                                ));
+                          },
+                          icon: Icon(Icons.add_circle_rounded,
+                              color: accent, size: 20),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+          ],
+
+          // 2. AI Pick whitelist section
+          if (aiPickNames.isNotEmpty) ...<Widget>[
+            Row(
+              children: <Widget>[
+                Icon(Icons.auto_awesome_rounded, size: 16, color: t.primary),
+                const SizedBox(width: 5),
+                Text(
+                  'AI 近期常写',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: t.primary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                for (final name in aiPickNames)
+                  ActionChip(
+                    avatar: Icon(Icons.bolt_rounded, size: 16, color: accent),
+                    label: Text(name),
+                    onPressed: () => _pickBookOrWord(name),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+          ],
+
+          // 3. Books grid
+          Row(
+            children: <Widget>[
+              Text(
+                '选择作业本',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: t.onSurface,
+                ),
+              ),
+              const Spacer(),
+              if (books.length > visibleCap)
+                TextButton(
+                  onPressed: () =>
+                      setState(() => _expandAllBooks = !_expandAllBooks),
+                  child: Text(_expandAllBooks
+                      ? '收起'
+                      : '展开全部 (${books.length})'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: <Widget>[
+              for (final b in shownBooks)
+                InkWell(
+                  onTap: () => _pickBookOrWord(b.entry.name, kind: b.entry.kind),
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    width: 196,
+                    padding: const EdgeInsets.all(13),
+                    decoration: BoxDecoration(
+                      color: t.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: accent.withValues(alpha: 0.30),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                b.entry.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: t.onSurface,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                b.entry.kind == BookKind.lesson ? '课时' : '页码',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: accent,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          b.lastDetail.isEmpty
+                              ? '点击进入录入'
+                              : '上次：${b.lastDetail}${b.daysAgo > 0 ? ' (${b.daysAgo}天前)' : ''}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: t.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 20),
+
+          // 4. Quick task words
+          Text(
+            '任务与练习',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: t.onSurface,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: <Widget>[
+              for (final w in words)
+                ActionChip(
+                  label: Text(w),
+                  onPressed: () => _pickBookOrWord(w),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------- Step 2: Mode A / B / C + Due + Note ----------------
+
+  Widget _buildStep2(
+    HomeworkDb db,
+    String activeDate,
+    ZuoyetieTokens t,
+    Color accent,
+  ) {
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          // Live Preview Strip
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: t.isDark ? 0.16 : 0.10),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: accent.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              children: <Widget>[
+                Icon(Icons.visibility_rounded, size: 18, color: accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '预览：$_pickedBook'
+                    '${_detailText.trim().isNotEmpty ? ' ${_detailText.trim()}' : ''}'
+                    '${_lessonTitle.isNotEmpty && !_detailText.contains(_lessonTitle) ? ' $_lessonTitle' : ''}'
+                    '${_dueCtrl.text.trim().isNotEmpty ? ' · ${_dueCtrl.text.trim()}' : ''}'
+                    '${_noteCtrl.text.trim().isNotEmpty ? '（${_noteCtrl.text.trim()}）' : ''}',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: t.onSurface,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Mode body
+          switch (_mode) {
+            _Step2Mode.page => _buildModeAPageKeypad(db, activeDate, t, accent),
+            _Step2Mode.lesson => _buildModeBLessonCatalog(db, activeDate, t, accent),
+            _ => _buildModeCSmartCombo(db, t, accent),
+          },
+
+          const SizedBox(height: 16),
+          const Divider(),
+          const SizedBox(height: 10),
+
+          // Persistent Extra: Due + Note + Question Builder
+          _buildPersistentExtra(t, accent),
+        ],
+      ),
+    );
+  }
+
+  // Mode A: Page / Serial Keypad
+  Widget _buildModeAPageKeypad(
+    HomeworkDb db,
+    String activeDate,
+    ZuoyetieTokens t,
+    Color accent,
+  ) {
+    final lastDetail = _findLastDetailForBook(db, activeDate, _pickedBook);
+    final suggestions = DetailParser.buildNextSuggestions(lastDetail);
+    final recents =
+        (db.recentPages['${widget.subjectId}/$_pickedBook'] ?? const <String>[])
+            .take(5)
+            .toList();
+
+    void appendKey(String token) {
+      setState(() {
+        if (token == 'CLEAR') {
+          _detailText = '';
+          return;
+        }
+        if (token == 'BKSP') {
+          if (_detailText.isNotEmpty) {
+            _detailText = _detailText.substring(0, _detailText.length - 1);
+          }
+          return;
+        }
+        if (_detailText.length >= AppConstants.maxDetailLength) return;
+        if (_detailText.isEmpty &&
+            _usePagePrefix &&
+            RegExp(r'^\d$').hasMatch(token)) {
+          _detailText = 'P$token';
+        } else {
+          _detailText = '$_detailText$token';
+        }
+      });
+    }
+
+    const keys = <List<String>>[
+      <String>['1', '2', '3', 'BKSP'],
+      <String>['4', '5', '6', '-'],
+      <String>['7', '8', '9', '、'],
+      <String>['0', '.', 'CLEAR'],
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        if (suggestions.isNotEmpty) ...<Widget>[
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: <Widget>[
+              for (final s in suggestions)
+                ActionChip(
+                  avatar: Icon(Icons.auto_fix_high_rounded,
+                      size: 16, color: accent),
+                  label: Text(s.label),
+                  onPressed: () => setState(() => _detailText = s.value),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+        ],
+
+        // Display bar + P / 序号 toggle
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Container(
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                alignment: Alignment.centerLeft,
+                decoration: BoxDecoration(
+                  color: t.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: t.outlineVariant),
+                ),
+                child: Text(
+                  _detailText.isEmpty
+                      ? (_usePagePrefix ? '点击数字键输入页码（如 P12-14）' : '点击数字键输入序号')
+                      : _detailText,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: _detailText.isEmpty
+                        ? t.onSurfaceVariant
+                        : t.onSurface,
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            SegmentedButton<bool>(
+              segments: const <ButtonSegment<bool>>[
+                ButtonSegment<bool>(value: true, label: Text('页码 P')),
+                ButtonSegment<bool>(value: false, label: Text('序号')),
+              ],
+              selected: <bool>{_usePagePrefix},
+              onSelectionChanged: (s) {
+                setState(() {
+                  _usePagePrefix = s.first;
+                  if (_usePagePrefix &&
+                      _detailText.isNotEmpty &&
+                      !_detailText.startsWith('P') &&
+                      RegExp(r'^\d').hasMatch(_detailText)) {
+                    _detailText = 'P$_detailText';
+                  } else if (!_usePagePrefix && _detailText.startsWith('P')) {
+                    _detailText = _detailText.substring(1);
+                  }
+                });
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+
+        // 4x4 Touch-friendly keypad
+        for (final row in keys) ...<Widget>[
+          Row(
+            children: <Widget>[
+              for (final k in row) ...<Widget>[
+                Expanded(
+                  flex: k == 'CLEAR' ? 2 : 1,
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: FilledButton.tonal(
+                      onPressed: () => appendKey(k),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 46),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: k == 'BKSP'
+                          ? const Icon(Icons.backspace_outlined, size: 20)
+                          : Text(
+                              k == 'CLEAR' ? '清空' : k,
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+        const SizedBox(height: 8),
+
+        // Modifiers + Recents
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            for (final mod in AppConstants.pageModifiers)
+              ActionChip(
+                label: Text(mod),
+                onPressed: () => setState(() {
+                  _detailText = _detailText.isEmpty ? mod : '$_detailText $mod';
+                }),
+              ),
+            for (final r in recents)
+              InputChip(
+                label: Text(r),
+                onPressed: () => setState(() => _detailText = r),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // Mode B: Textbook Lesson Catalog (250 lessons)
+  Widget _buildModeBLessonCatalog(
+    HomeworkDb db,
+    String activeDate,
+    ZuoyetieTokens t,
+    Color accent,
+  ) {
+    final cat = _catalog;
+    final lastItem = _findLastItemForBook(db, activeDate, _pickedBook);
+    final lastIdx = cat?.findLessonIndex(
+          detail: lastItem?.detail,
+          lessonTitle: lastItem?.lessonTitle,
+        ) ??
+        -1;
+    final nextIdx =
+        (cat != null && lastIdx >= 0 && lastIdx + 1 < cat.lessons.length)
+            ? lastIdx + 1
+            : -1;
+
+    final chapters = <String>['全部章节', ...?cat?.chapters];
+    final filtered = (cat?.lessons ?? const <LessonEntry>[]).where((l) {
+      if (_selectedChapter != '全部章节' && l.chapter != _selectedChapter) {
+        return false;
+      }
+      if (_lessonSearch.trim().isNotEmpty) {
+        final q = _lessonSearch.trim().toLowerCase();
+        return l.no.toLowerCase().contains(q) ||
+            l.title.toLowerCase().contains(q) ||
+            l.chapter.toLowerCase().contains(q);
+      }
+      return true;
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        if (_subject.hideLessonTitleNotice)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: t.tertiaryContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              '由于特殊原因，暂不提供具体课程名称',
+              style: TextStyle(fontSize: 13, color: t.onTertiaryContainer),
+            ),
+          ),
+
+        // Chapter dropdown + search + free input
+        Row(
+          children: <Widget>[
+            DropdownButton<String>(
+              value: chapters.contains(_selectedChapter)
+                  ? _selectedChapter
+                  : '全部章节',
+              items: chapters
+                  .map((c) => DropdownMenuItem<String>(
+                        value: c,
+                        child: Text(c, overflow: TextOverflow.ellipsis),
+                      ))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _selectedChapter = v);
+              },
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                controller: _lessonSearchCtrl,
+                decoration: const InputDecoration(
+                  hintText: '搜索课时号或篇目...',
+                  prefixIcon: Icon(Icons.search_rounded, size: 18),
+                  isDense: true,
+                ),
+                onChanged: (v) => setState(() => _lessonSearch = v),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+
+        // Lesson list
+        Container(
+          height: 220,
+          decoration: BoxDecoration(
+            color: t.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: t.outlineVariant),
+          ),
+          child: filtered.isEmpty
+              ? Center(
+                  child: Text(
+                    cat == null ? '本科目无内置课时目录，请在下方手填' : '无匹配课时',
+                    style: TextStyle(color: t.onSurfaceVariant),
+                  ),
+                )
+              : ListView.builder(
+                  itemCount: filtered.length,
+                  itemBuilder: (context, i) {
+                    final l = filtered[i];
+                    final origIdx = cat?.lessons.indexOf(l) ?? -1;
+                    final isLast = origIdx >= 0 && origIdx == lastIdx;
+                    final isNext = origIdx >= 0 && origIdx == nextIdx;
+                    final selected = _detailText == l.no &&
+                        _lessonTitle == l.title;
+
+                    return ListTile(
+                      dense: true,
+                      selected: selected,
+                      selectedTileColor: accent.withValues(alpha: 0.14),
+                      title: Row(
+                        children: <Widget>[
+                          Text(
+                            l.no,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: accent,
+                            ),
+                          ),
+                          if (l.title.isNotEmpty) ...<Widget>[
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                l.title,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ] else
+                            const Spacer(),
+                          if (isLast)
+                            _LessonBadge(label: '上次', color: t.outline),
+                          if (isNext)
+                            _LessonBadge(label: '下一课', color: t.primary),
+                        ],
+                      ),
+                      subtitle: Text(
+                        l.chapter,
+                        style: TextStyle(fontSize: 11, color: t.onSurfaceVariant),
+                      ),
+                      onTap: () {
+                        setState(() {
+                          _detailText = l.no;
+                          _lessonTitle = l.title;
+                          _lessonFreeCtrl.text = l.no;
+                        });
+                      },
+                    );
+                  },
+                ),
+        ),
+        const SizedBox(height: 8),
+        VoiceTextField(
+          controller: _lessonFreeCtrl,
+          labelText: '或直接输入课时（如 第5课 / 5.3）',
+          onChanged: (v) => setState(() {
+            _detailText = v;
+            _lessonTitle = '';
+          }),
+        ),
+      ],
+    );
+  }
+
+  // Mode C: Subject Smart Combo (Chinese recite / English recite / Correct / Generic)
+  Widget _buildModeCSmartCombo(
+    HomeworkDb db,
+    ZuoyetieTokens t,
+    Color accent,
+  ) {
+    final groupA = <String>[];
+    final groupB = <String>[];
+    String titleA = '范围 / 对象';
+    String titleB = '具体要求';
+
+    switch (_mode) {
+      case _Step2Mode.chineseRecite:
+        titleA = '选择篇目';
+        final poems =
+            (_catalog?.lessons ?? const <LessonEntry>[]).map((l) => l.title).where((e) => e.isNotEmpty).toList();
+        groupA.addAll(_expandAllPoems ? poems : poems.take(8));
+        groupB.addAll(AppConstants.chineseReciteScopes);
+      case _Step2Mode.englishRecite:
+        titleA = '选择单元';
+        groupA.addAll(AppConstants.englishUnits);
+        groupB.addAll(AppConstants.englishReciteScopes);
+      case _Step2Mode.correct:
+        titleA = '订正对象';
+        groupA.addAll(AppConstants.correctTargets);
+        groupB.addAll(AppConstants.correctMethods);
+      default:
+        titleA = '快捷内容';
+        if (RegExp(r'周练|试卷').hasMatch(_pickedBook)) {
+          groupA.addAll(const <String>['全写', '第一面', '一张', '两张', '选择题', '大题', '剩下的写完']);
+        } else if (RegExp(r'作文|小练笔').hasMatch(_pickedBook)) {
+          groupA.addAll(const <String>['200字以上', '修改', '写在练笔本', '800字']);
+        } else if (_pickedBook.contains('思考题')) {
+          groupA.addAll(const <String>['写书上', '课上提问']);
+        } else {
+          groupA.addAll(const <String>['全背', '背熟', '提纲', '知识点', '自主预习']);
+        }
+    }
+
+    void syncCombo() {
+      final joined = <String>[
+        if (_comboGroupA.isNotEmpty) _comboGroupA,
+        if (_comboGroupB.isNotEmpty) _comboGroupB,
+      ].join(' ');
+      _detailText = joined;
+      _quickFreeCtrl.text = joined;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Text(titleA,
+                style:
+                    TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: t.onSurfaceVariant)),
+            if (_mode == _Step2Mode.chineseRecite &&
+                (_catalog?.lessons.length ?? 0) > 8) ...<Widget>[
+              const Spacer(),
+              TextButton(
+                onPressed: () =>
+                    setState(() => _expandAllPoems = !_expandAllPoems),
+                child: Text(_expandAllPoems ? '收起篇目' : '展开全部篇目'),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            for (final a in groupA)
+              ChoiceChip(
+                label: Text(a),
+                selected: _comboGroupA == a,
+                onSelected: (sel) => setState(() {
+                  _comboGroupA = sel ? a : '';
+                  syncCombo();
+                }),
+              ),
+          ],
+        ),
+        if (groupB.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 12),
+          Text(titleB,
+              style:
+                  TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: t.onSurfaceVariant)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: <Widget>[
+              for (final b in groupB)
+                ChoiceChip(
+                  label: Text(b),
+                  selected: _comboGroupB == b,
+                  onSelected: (sel) => setState(() {
+                    _comboGroupB = sel ? b : '';
+                    syncCombo();
+                  }),
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 12),
+        VoiceTextField(
+          controller: _quickFreeCtrl,
+          labelText: '具体内容（可留空或自由填写）',
+          onChanged: (v) => setState(() => _detailText = v),
+        ),
+      ],
+    );
+  }
+
+  // Persistent Bottom Extra: Due + Note + Multi-Clause 120-Question Builder
+  Widget _buildPersistentExtra(ZuoyetieTokens t, Color accent) {
+    final duePresets = List<String>.from(AppConstants.dueQuickPresets);
+    if (ZuoyetieDateUtils.isWeekendSoon() && duePresets.remove('下周一交')) {
+      duePresets.insert(0, '下周一交');
+    }
+
+    final currentClauseSpec = AppConstants.noteClauseTypes.firstWhere(
+      (c) => c.label == _clauseType,
+      orElse: () => AppConstants.noteClauseTypes.first,
+    );
+
+    void appendNoteClause(String clause) {
+      final clean = clause.trim();
+      if (clean.isEmpty) return;
+      final existing = _noteCtrl.text
+          .split('；')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (!existing.contains(clean)) {
+        existing.add(clean);
+      }
+      _noteCtrl.text = existing.join('；');
+      setState(() {});
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        // Due Time Section
+        Row(
+          children: <Widget>[
+            Text('交作业时间',
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: t.onSurface)),
+            const Spacer(),
+            TextButton(
+              onPressed: () => setState(() => _showMoreDue = !_showMoreDue),
+              child: Text(_showMoreDue ? '收起更多时间' : '更多时间（天×节次）'),
+            ),
+          ],
+        ),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: <Widget>[
+            for (final d in duePresets)
+              ChoiceChip(
+                label: Text(d),
+                selected: _dueCtrl.text.trim() == d,
+                onSelected: (sel) => setState(() {
+                  _dueCtrl.text = sel ? d : '';
+                }),
+              ),
+          ],
+        ),
+        if (_showMoreDue) ...<Widget>[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: t.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: <Widget>[
+                    for (final day in AppConstants.dueDays)
+                      ChoiceChip(
+                        label: Text(day),
+                        selected: _dueDay == day,
+                        onSelected: (_) => setState(() {
+                          _dueDay = day;
+                          _dueCtrl.text =
+                              DetailParser.combineDue(_dueDay, _duePeriod);
+                        }),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: <Widget>[
+                    for (final p in AppConstants.duePeriods)
+                      ChoiceChip(
+                        label: Text(p),
+                        selected: _duePeriod == p,
+                        onSelected: (_) => setState(() {
+                          _duePeriod = p;
+                          _dueCtrl.text =
+                              DetailParser.combineDue(_dueDay, _duePeriod);
+                        }),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        VoiceTextField(
+          controller: _dueCtrl,
+          labelText: '自定义截止时间',
+          hintText: '例如：明天早读交 / 晚自习第2节交',
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 12),
+
+        // Note Section + Question Number Builder
+        Row(
+          children: <Widget>[
+            Text('备注与题号要求',
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: t.onSurface)),
+            const Spacer(),
+            TextButton.icon(
+              onPressed: () =>
+                  setState(() => _showQuestionBuilder = !_showQuestionBuilder),
+              icon: const Icon(Icons.dialpad_rounded, size: 16),
+              label: Text(_showQuestionBuilder ? '收起题号器' : '+ 题号 / 条款'),
+            ),
+          ],
+        ),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: <Widget>[
+            for (final n in AppConstants.notePresets.take(7))
+              ActionChip(
+                label: Text(n),
+                onPressed: () => appendNoteClause(n),
+              ),
+          ],
+        ),
+        if (_showQuestionBuilder) ...<Widget>[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: t.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: t.outlineVariant),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: <Widget>[
+                    for (final ct in AppConstants.noteClauseTypes)
+                      ChoiceChip(
+                        label: Text(ct.label),
+                        selected: _clauseType == ct.label,
+                        onSelected: (_) => setState(() => _clauseType = ct.label),
+                      ),
+                  ],
+                ),
+                if (currentClauseSpec.supportsNumber) ...<Widget>[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: <Widget>[
+                      const Text('选择题号：',
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600)),
+                      const SizedBox(width: 8),
+                      for (var pg = 0; pg < 3; pg++)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            label: Text('${pg * 40 + 1}-${(pg + 1) * 40}'),
+                            selected: _questionPage == pg,
+                            onSelected: (_) =>
+                                setState(() => _questionPage = pg),
+                          ),
+                        ),
+                      const Spacer(),
+                      if (_selectedNumbers.isNotEmpty)
+                        TextButton(
+                          onPressed: () =>
+                              setState(() => _selectedNumbers.clear()),
+                          child: const Text('清空题号'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: <Widget>[
+                      for (var n = _questionPage * 40 + 1;
+                          n <= (_questionPage + 1) * 40;
+                          n++)
+                        FilterChip(
+                          label: Text('$n'),
+                          visualDensity: VisualDensity.compact,
+                          selected: _selectedNumbers.contains(n),
+                          onSelected: (sel) => setState(() {
+                            if (sel) {
+                              _selectedNumbers.add(n);
+                            } else {
+                              _selectedNumbers.remove(n);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.tonal(
+                    onPressed: () {
+                      final clause = DetailParser.buildNoteClause(
+                        _clauseType,
+                        currentClauseSpec.supportsNumber
+                            ? _selectedNumbers.toList()
+                            : const <int>[],
+                      );
+                      appendNoteClause(clause);
+                      setState(() => _selectedNumbers.clear());
+                    },
+                    child: const Text('插入此条备注'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        VoiceTextField(
+          controller: _noteCtrl,
+          labelText: '自定义备注',
+          hintText: '多条要求用全角分号「；」隔开',
+          onChanged: (_) => setState(() {}),
+        ),
+      ],
+    );
+  }
+
+  // ---------------- Tab 2: Custom Editor ----------------
+
+  Widget _buildCustomTab(ZuoyetieTokens t) {
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          VoiceTextField(
+            controller: _customTitleCtrl,
+            labelText: '作业名称 / 标题 *',
+            hintText: '如：校本作业、试卷、作文',
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: <Widget>[
+              for (final preset in AppConstants.customTitlePresets)
+                ActionChip(
+                  label: Text(preset),
+                  onPressed: () =>
+                      setState(() => _customTitleCtrl.text = preset),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          VoiceTextField(
+            controller: _customBodyCtrl,
+            labelText: '具体内容 / 页码 / 范围',
+            hintText: '如：P12-14、全册复习',
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: <Widget>[
+              for (final preset in AppConstants.customBodyPresets)
+                ActionChip(
+                  label: Text(preset),
+                  onPressed: () =>
+                      setState(() => _customBodyCtrl.text = preset),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          VoiceTextField(
+            controller: _dueCtrl,
+            labelText: '交作业时间',
+            hintText: '如：明天交、晚自习下课交',
+          ),
+          const SizedBox(height: 14),
+          VoiceTextField(
+            controller: _customNoteCtrl,
+            labelText: '备注要求',
+            maxLines: 2,
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: <Widget>[
+              for (final w in AppConstants.customNotePresets)
+                ActionChip(
+                  label: Text(w),
+                  onPressed: () {
+                    final cur = _customNoteCtrl.text.trim();
+                    _customNoteCtrl.text = cur.isEmpty ? w : '$cur；$w';
+                    setState(() {});
+                  },
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------- Right Pane: Today's Items ----------------
+
+  Widget _buildRightPane({
+    required List<HomeworkItem> todayItems,
+    required ZuoyetieTokens t,
+    required Color accent,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.surfaceContainer,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Text(
+                '今日${_subject.name}（${todayItems.length}）',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: t.onSurface,
+                ),
+              ),
+              const Spacer(),
+              if (todayItems.isNotEmpty)
+                TextButton(
+                  onPressed: () => ref
+                      .read(homeworkControllerProvider.notifier)
+                      .clearSubject(widget.subjectId),
+                  child: Text('清空本科', style: TextStyle(color: t.error)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: todayItems.isEmpty
+                ? Center(
+                    child: Text(
+                      '暂无作业',
+                      style: TextStyle(color: t.onSurfaceVariant),
+                    ),
+                  )
+                : ListView.separated(
+                    itemCount: todayItems.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, idx) {
+                      final item = todayItems[idx];
+                      final isEditingThis = _editing?.id == item.id;
+                      return Material(
+                        color: isEditingThis
+                            ? accent.withValues(alpha: 0.16)
+                            : t.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(14),
+                        child: InkWell(
+                          onTap: () => _beginEdit(item),
+                          borderRadius: BorderRadius.circular(14),
+                          child: Padding(
+                            padding: const EdgeInsets.all(11),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Text(
+                                        '${item.book}${item.detail.isNotEmpty ? ' ${item.detail}' : ''}',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          color: t.onSurface,
+                                        ),
+                                      ),
+                                      if (item.due.isNotEmpty ||
+                                          item.note.isNotEmpty)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 3),
+                                          child: Text(
+                                            <String>[
+                                              if (item.due.isNotEmpty) item.due,
+                                              if (item.note.isNotEmpty)
+                                                item.note,
+                                            ].join(' · '),
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: t.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: '删除',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => ref
+                                      .read(homeworkControllerProvider.notifier)
+                                      .deleteHomework(
+                                        subjectId: widget.subjectId,
+                                        itemId: item.id,
+                                      ),
+                                  icon: Icon(Icons.delete_outline_rounded,
+                                      size: 18, color: t.error),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------- History Intelligence Helpers ----------------
+
+  List<HomeworkItem> _findCarryOverItems(HomeworkDb db, String activeDate) {
+    final todayList = db.itemsFor(activeDate, widget.subjectId);
+    final priorDates = db.days.keys
+        .where((dk) => dk.compareTo(activeDate) < 0)
+        .toList()
+      ..sort((a, b) => b.compareTo(a));
+
+    for (final dk in priorDates) {
+      final list = db.itemsFor(dk, widget.subjectId);
+      if (list.isEmpty) continue;
+      final out = <HomeworkItem>[];
+      for (final item in list) {
+        final dup = todayList.any(
+          (x) => x.book == item.book && x.detail == item.detail,
+        );
+        if (!dup) out.add(item);
+        if (out.length >= 2) break;
+      }
+      if (out.isNotEmpty) return out;
+    }
+    return const <HomeworkItem>[];
+  }
+
+  List<_ScoredBook> _sortedBooksWithHistory(HomeworkDb db, String activeDate) {
+    final baseBooks = db.booksOf(widget.subjectId);
+    final freq = <String, int>{};
+    final recentCount = <String, int>{};
+    final lastDetail = <String, String>{};
+    final lastAgo = <String, int>{};
+
+    final dates = db.days.keys.toList()..sort((a, b) => b.compareTo(a));
+    for (final dk in dates) {
+      final ago = ZuoyetieDateUtils.daysBetween(dk, activeDate).clamp(0, 999);
+      for (final item in db.itemsFor(dk, widget.subjectId)) {
+        final canonical = DetailParser.canonicalBookName(item.book);
+        freq[canonical] = (freq[canonical] ?? 0) + 1;
+        if (ago <= 14) {
+          recentCount[canonical] = (recentCount[canonical] ?? 0) + 1;
+        }
+        if (!lastDetail.containsKey(canonical)) {
+          lastDetail[canonical] = item.detail;
+          lastAgo[canonical] = ago;
+        }
+      }
+    }
+
+    final result = <_ScoredBook>[];
+    for (final b in baseBooks) {
+      final c = DetailParser.canonicalBookName(b.name);
+      final r = recentCount[c] ?? 0;
+      final f = freq[c] ?? 0;
+      final ago = lastAgo[c] ?? 35;
+      final score = r * 3.2 + f * 0.7 - ago.clamp(0, 35) * 1.1;
+      result.add(_ScoredBook(
+        entry: b,
+        score: score,
+        lastDetail: lastDetail[c] ?? '',
+        daysAgo: lastAgo[c] ?? 0,
+      ));
+    }
+    result.sort((a, b) => b.score.compareTo(a.score));
+    return result;
+  }
+
+  HomeworkItem? _findLastItemForBook(
+    HomeworkDb db,
+    String activeDate,
+    String bookName,
+  ) {
+    final dates = db.days.keys.toList()..sort((a, b) => b.compareTo(a));
+    final target = DetailParser.canonicalBookName(bookName);
+    for (final dk in dates) {
+      for (final item in db.itemsFor(dk, widget.subjectId).reversed) {
+        if (DetailParser.canonicalBookName(item.book) == target) {
+          return item;
+        }
+      }
+    }
+    return null;
+  }
+
+  String? _findLastDetailForBook(
+    HomeworkDb db,
+    String activeDate,
+    String bookName,
+  ) {
+    return _findLastItemForBook(db, activeDate, bookName)?.detail;
+  }
+}
+
+class _ScoredBook {
+  const _ScoredBook({
+    required this.entry,
+    required this.score,
+    required this.lastDetail,
+    required this.daysAgo,
+  });
+
+  final BookEntry entry;
+  final double score;
+  final String lastDetail;
+  final int daysAgo;
+}
+
+class _LessonBadge extends StatelessWidget {
+  const _LessonBadge({required this.label, required this.color});
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(left: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+    );
+  }
+}

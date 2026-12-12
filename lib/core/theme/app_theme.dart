@@ -1,0 +1,98 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'zuoyetie_tokens.dart';
+
+class AppTheme {
+  const AppTheme._();
+
+  static ThemeData build(String themeId) {
+    final t = ZuoyetieTokens.byId(themeId);
+    final scheme = ColorScheme(
+      brightness: t.isDark ? Brightness.dark : Brightness.light,
+      primary: t.primary,
+      onPrimary: t.onPrimary,
+      primaryContainer: t.primaryContainer,
+      onPrimaryContainer: t.onPrimaryContainer,
+      secondary: t.primary,
+      onSecondary: t.onPrimary,
+      secondaryContainer: t.secondaryContainer,
+      onSecondaryContainer: t.onSecondaryContainer,
+      tertiary: t.primary,
+      onTertiary: t.onPrimary,
+      tertiaryContainer: t.tertiaryContainer,
+      onTertiaryContainer: t.onTertiaryContainer,
+      error: t.error,
+      onError: t.isDark ? const Color(0xFF690005) : Colors.white,
+      errorContainer: t.errorContainer,
+      onErrorContainer: t.onErrorContainer,
+      surface: t.surface,
+      onSurface: t.onSurface,
+      onSurfaceVariant: t.onSurfaceVariant,
+      outline: t.outline,
+      outlineVariant: t.outlineVariant,
+      shadow: Colors.black,
+      scrim: t.scrim,
+      inverseSurface: t.inverseSurface,
+      onInverseSurface: t.inverseOnSurface,
+      inversePrimary: t.primary,
+      surfaceContainerLowest: t.surface,
+      surfaceContainerLow: t.surfaceContainerLow,
+      surfaceContainer: t.surfaceContainer,
+      surfaceContainerHigh: t.surfaceContainerHigh,
+      surfaceContainerHighest: t.surfaceContainerHighest,
+    );
+
+    final baseText =
+        (t.isDark ? Typography.whiteMountainView : Typography.blackMountainView)
+            .apply(
+      fontFamilyFallback: ZuoyetieTokens.cjkFontFallback,
+      bodyColor: t.onSurface,
+      displayColor: t.onSurface,
+    );
+
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: t.surface,
+      textTheme: baseText,
+      cardTheme: CardThemeData(
+        color: t.surfaceContainerLow,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: t.outlineVariant.withValues(alpha: 0.7)),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: t.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(28),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: t.inverseSurface,
+        contentTextStyle: TextStyle(color: t.inverseOnSurface, fontSize: 14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: t.surfaceContainer,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: t.outlineVariant),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: t.outlineVariant),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: t.primary, width: 1.8),
+        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      ),
+      extensions: <ThemeExtension<dynamic>>[t],
+    );
+  }
+}

@@ -1,0 +1,25 @@
+display_name: 作业帖
+package_name: zuoyetie
+maintainer:
+  name: Zuoyetie Maintainers
+  email: zuoyetie@e1e.site
+priority: optional
+section: education
+installed_size: 48000
+essential: false
+icon: assets/icons/icon256.png
+keywords:
+  - Education
+  - Homework
+  - Classroom
+  - Zuoyetie
+generic_name: 教室大屏每日作业看板
+categories:
+  - Education
+  - Utility
+startup_notify: true
+depends:
+  - libgtk-3-0
+  - pulseaudio-utils
+  - fonts-noto-cjk
+# fastforge deb maker uses xz compression compatible with Debian 10 / deepin / UOS 20
