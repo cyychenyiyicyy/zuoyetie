@@ -327,13 +327,11 @@ class _EmptyBoardHero extends StatelessWidget {
                     icon: const Icon(Icons.add_rounded),
                     label: const Text('开始添加作业'),
                     style: FilledButton.styleFrom(
+                      backgroundColor: t.primary,
+                      foregroundColor: t.onPrimary,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 24,
                         vertical: 15,
-                      ),
-                      textStyle: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),

@@ -407,6 +407,8 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                         : Icons.save_rounded),
                     label: Text(_editing == null ? '添加到今天的作业' : '保存修改'),
                     style: FilledButton.styleFrom(
+                      backgroundColor: t.primary,
+                      foregroundColor: t.onPrimary,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 24,
                         vertical: 14,

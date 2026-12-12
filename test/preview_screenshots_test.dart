@@ -311,7 +311,8 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
       await tester.pump(const Duration(milliseconds: 250));
       await tester.tap(find.text('添加作业'));
-      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 550));
       await _captureToFile(tester, ringKey, '04-dual-ring.png');
 
       // 5. Add/Edit Wizard (Step 2 - Math Mode A Keypad + Due + Today List)
