@@ -8,6 +8,7 @@ import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../data/audio/audio_capture_service.dart';
 import '../../../domain/entities/ai_lab_models.dart';
 import '../../common/modal_dialog_helper.dart';
+import '../../common/zuoyetie_snackbar.dart';
 
 /// AI Add dialog: press-to-record -> ASR -> LLM parse -> editable rows -> batch add.
 class AiAddDialog extends ConsumerStatefulWidget {
@@ -35,7 +36,7 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
   Future<void> _toggleRecord() async {
     final aiCfg = ref.read(homeworkControllerProvider).db.ai;
     if (!aiCfg.isReady('asr')) {
-      setState(() => _status = '请先在「设置 → 云同步与 AI」激活贴云或填写语音 API Key');
+      setState(() => _status = '请先在「设置 → 云同步与 AI」配置 ASR 语音接口或自部署云端服务');
       return;
     }
 
@@ -96,7 +97,7 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
     if (!aiCfg.isReady('llm')) {
       setState(() {
         _busy = false;
-        _status = '请先在「设置 → 云同步与 AI」激活贴云或填写大语言模型 Key';
+        _status = '请先在「设置 → 云同步与 AI」配置 OpenAI 兼容接口或自部署云端服务';
       });
       return;
     }
@@ -140,9 +141,11 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
       );
     }
     if (mounted) {
-      ScaffoldMessenger.of(
+      showZuoyetieSnackBar(
         context,
-      ).showSnackBar(SnackBar(content: Text('已添加 ${_items.length} 条 AI 识别作业')));
+        '已添加 ${_items.length} 条 AI 识别作业',
+        icon: Icons.check_circle_outline_rounded,
+      );
       Navigator.of(context).pop();
     }
   }

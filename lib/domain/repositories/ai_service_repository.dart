@@ -28,10 +28,19 @@ class AiParseResult {
 }
 
 abstract class AiServiceRepository {
-  Future<String> activateTieCloud(String sixDigitCode);
-  Future<bool> verifyTieCloudActivation(String cloudToken);
-  Future<TieCloudHealth> fetchTieCloudHealth();
-  Future<String> testLlmConnection(AiConfig config);
+  Future<String> activateCloudServer({
+    required String serverUrl,
+    required String authCode,
+  });
+  Future<bool> verifyCloudActivation({
+    required String serverUrl,
+    required String credential,
+  });
+  Future<TieCloudHealth> fetchCloudHealth(String serverUrl);
+  Future<String> testLlmConnection(
+    AiConfig config, {
+    AiProviderEntry? singleProvider,
+  });
   Future<String> transcribeWav(
     AiConfig config,
     Uint8List wavBytes, {

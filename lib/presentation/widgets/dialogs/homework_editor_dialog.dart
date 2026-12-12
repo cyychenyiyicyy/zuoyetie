@@ -16,6 +16,7 @@ import '../../../domain/entities/homework_item.dart';
 import '../../../domain/entities/textbook_catalog.dart';
 import '../../common/voice_text_field.dart';
 import '../../common/modal_dialog_helper.dart';
+import '../../common/zuoyetie_snackbar.dart';
 import 'subject_settings.dart';
 
 enum _Step2Mode { page, lesson, chineseRecite, englishRecite, correct, generic }
@@ -241,8 +242,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
       }
     } else {
       if (_quickStep == 1 || _pickedBook.trim().isEmpty) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('请先选择一本作业本或任务')));
+        showZuoyetieSnackBar(context, '请先选择一本作业本或任务');
         return;
       }
       book = _pickedBook.trim();
@@ -253,8 +253,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     }
 
     if (book.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('请填写作业名称')));
+      showZuoyetieSnackBar(context, '请填写作业名称');
       return;
     }
 
@@ -576,6 +575,13 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                       onPressed: () => _showAdded(t, accent),
                       child: Text('已添加 ${items.length}'),
                     ),
+                  if (!choosing && !custom && (!archived || editing))
+                    TextButton.icon(
+                      key: const ValueKey('header-custom-entry'),
+                      onPressed: _openCustom,
+                      icon: const Icon(Icons.edit_note_rounded, size: 18),
+                      label: const Text('自定义填写'),
+                    ),
                   PopupMenuButton<String>(
                     tooltip: '更多操作',
                     icon: const Icon(Icons.more_horiz_rounded),
@@ -589,11 +595,6 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                         const PopupMenuItem(
                           value: 'cancel',
                           child: Text('取消编辑'),
-                        ),
-                      if (!custom && (!archived || editing))
-                        const PopupMenuItem(
-                          value: 'custom',
-                          child: Text('自定义作业'),
                         ),
                       if (!choosing && items.isNotEmpty)
                         const PopupMenuItem(
@@ -613,8 +614,6 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                           _submit(again: true);
                         case 'cancel':
                           _cancelEdit();
-                        case 'custom':
-                          _openCustom();
                         case 'added':
                           _showAdded(t, accent);
                         case 'settings':
@@ -1004,6 +1003,54 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
               icon: const Icon(Icons.add_rounded),
               label: const Text('作业本设置'),
             ),
+          const SizedBox(height: 16),
+          Material(
+            key: const ValueKey('custom-homework-entry'),
+            color: accent.withValues(alpha: t.isDark ? 0.14 : 0.08),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(
+                color: accent.withValues(alpha: t.isDark ? 0.34 : 0.24),
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 4,
+              ),
+              leading: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  Icons.edit_note_rounded,
+                  size: 22,
+                  color: accent,
+                ),
+              ),
+              title: Text(
+                '自定义填写作业',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: t.onSurface,
+                ),
+              ),
+              subtitle: Text(
+                '自由输入作业名称、内容、截止时间与备注',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: t.onSurfaceVariant,
+                ),
+              ),
+              trailing: Icon(Icons.chevron_right_rounded, color: accent),
+              onTap: _openCustom,
+            ),
+          ),
         ],
       ),
     );

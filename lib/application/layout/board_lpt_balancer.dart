@@ -19,10 +19,24 @@ class BalancedBoardLayout {
   const BalancedBoardLayout({
     required this.columns,
     required this.autoFitScale,
+    this.sparseBoost = 1.0,
+    this.maxContentWidth = double.infinity,
+    this.isSparse = false,
   });
 
   final List<List<BoardCardMetric>> columns;
   final double autoFitScale;
+
+  /// Gentle font/spacing boost (> 1.0) applied when only a few cards/items exist
+  /// and generous vertical headroom is available.
+  final double sparseBoost;
+
+  /// Responsive max inner width so single/double cards never stretch overly wide
+  /// across classroom displays while dense boards remain spacious.
+  final double maxContentWidth;
+
+  /// Whether the board is in sparse presentation mode (few cards, optical centering).
+  final bool isSparse;
 }
 
 /// Pure-Dart LPT (Longest Processing Time first) 3-column balancer and analytical
@@ -53,7 +67,8 @@ class BoardLptBalancer {
   }
 
   /// Balances active subject cards into 1..3 columns using LPT greedy assignment,
-  /// and analytically solves the auto-fit shrink factor `k` in `[0.75, 1.0]`.
+  /// solves the bounded auto-fit shrink factor `k` in `[0.75, 1.0]`, and computes
+  /// optimal max content width & gentle sparse boost for low-density boards.
   static BalancedBoardLayout balance({
     required Map<String, List<HomeworkItem>> dayMap,
     required List<String> subjectOrder,
@@ -63,9 +78,11 @@ class BoardLptBalancer {
     bool includeAiOrderCard = false,
   }) {
     final metrics = <BoardCardMetric>[];
+    var totalItems = 0;
     for (final sid in subjectOrder) {
       final list = dayMap[sid];
       if (list == null || list.isEmpty) continue;
+      totalItems += list.length;
       metrics.add(BoardCardMetric(
         subjectId: sid,
         items: list,
@@ -87,7 +104,8 @@ class BoardLptBalancer {
       return b.items.length.compareTo(a.items.length);
     });
 
-    final maxCols = viewportWidth < 760 ? 1 : (viewportWidth < 1120 ? 2 : 3);
+    // Guard minimum card width (~340px) so columns never become too narrow.
+    final maxCols = viewportWidth < 740 ? 1 : (viewportWidth < 1100 ? 2 : 3);
     final totalCards = metrics.length + (includeAiOrderCard ? 1 : 0);
     final colCount = math.min(maxCols, totalCards);
 
@@ -115,20 +133,64 @@ class BoardLptBalancer {
       colLoads[minIdx] += 5.5;
     }
 
-    // Analytical auto-fit solver (max 5 iterations, clamped to [0.75, 1.0])
+    // Analytical auto-fit solver (clamped strictly to [0.75, 1.0])
     final tallestUnits = colLoads.fold<double>(0.0, math.max);
+    final estimatedPxAtOne = tallestUnits * baseFontPx * 1.48;
     var fit = 1.0;
     if (availableHeight > 120 && tallestUnits > 0) {
-      final estimatedPxAtOne = tallestUnits * baseFontPx * 1.48;
       if (estimatedPxAtOne > availableHeight * AppConstants.fitSafetyMargin) {
         fit = (availableHeight * AppConstants.fitSafetyMargin) / estimatedPxAtOne;
         fit = fit.clamp(AppConstants.minAutoFit, 1.0);
       }
     }
 
+    // Responsive max content width to prevent overly stretched cards on wide displays
+    final innerAvail = math.max(320.0, viewportWidth - 40.0);
+    final double maxContentWidth;
+    if (colCount == 1) {
+      maxContentWidth = math.min(innerAvail, 740.0);
+    } else if (colCount == 2) {
+      maxContentWidth = math.min(innerAvail, 1140.0);
+    } else if (totalCards <= 3) {
+      maxContentWidth = math.min(innerAvail, 1460.0);
+    } else {
+      maxContentWidth = math.min(innerAvail, 1840.0);
+    }
+
+    // Gentle sparse boost & sparse framing when <= 3 cards and generous headroom
+    var sparseBoost = 1.0;
+    var isSparse = false;
+    if (fit >= 0.999 &&
+        totalCards <= 3 &&
+        availableHeight > 260 &&
+        estimatedPxAtOne > 0) {
+      final double targetBoost;
+      if (totalCards == 1) {
+        targetBoost = totalItems <= 2 ? 1.22 : (totalItems <= 4 ? 1.14 : 1.06);
+      } else if (totalCards == 2) {
+        targetBoost = totalItems <= 4 ? 1.14 : (totalItems <= 6 ? 1.08 : 1.03);
+      } else {
+        targetBoost = totalItems <= 5 ? 1.08 : 1.0;
+      }
+
+      const chromeReserve = 165.0;
+      if (availableHeight > chromeReserve + 80) {
+        final headroomBoost =
+            (availableHeight - chromeReserve) / estimatedPxAtOne;
+        if (headroomBoost > 1.0) {
+          sparseBoost = math.min(targetBoost, headroomBoost).clamp(1.0, 1.24);
+          isSparse =
+              (estimatedPxAtOne * sparseBoost) < (availableHeight - 135.0);
+        }
+      }
+    }
+
     return BalancedBoardLayout(
       columns: columns,
       autoFitScale: fit,
+      sparseBoost: sparseBoost,
+      maxContentWidth: maxContentWidth,
+      isSparse: isSparse,
     );
   }
 }

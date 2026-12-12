@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../application/providers/homework_controller.dart';
 import '../../core/theme/zuoyetie_tokens.dart';
 import '../../data/audio/audio_capture_service.dart';
+import 'zuoyetie_snackbar.dart';
 
 /// TextField wrapper that automatically mounts a live microphone button when
 /// `DB.ai.speech == 1 && ai.isReady('asr')`, preserving yitie's `mountVoiceButtons`.
@@ -51,8 +52,10 @@ class _VoiceTextFieldState extends ConsumerState<VoiceTextField> {
     if (!_recording) {
       final ok = await _capture.startSingleShot();
       if (!ok && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('无法打开麦克风，请检查系统录音权限与设备')),
+        showZuoyetieSnackBar(
+          context,
+          '无法打开麦克风，请检查系统录音权限与设备',
+          isError: true,
         );
         return;
       }
@@ -68,9 +71,7 @@ class _VoiceTextFieldState extends ConsumerState<VoiceTextField> {
       final wav = await _capture.stopSingleShotWav();
       if (wav == null || wav.length <= 44) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('未采集到有效语音')),
-          );
+          showZuoyetieSnackBar(context, '未采集到有效语音');
         }
         return;
       }
@@ -89,9 +90,7 @@ class _VoiceTextFieldState extends ConsumerState<VoiceTextField> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('语音转写失败：$e')),
-        );
+        showZuoyetieSnackBar(context, '语音转写失败：$e', isError: true);
       }
     } finally {
       if (mounted) setState(() => _transcribing = false);

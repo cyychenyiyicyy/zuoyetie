@@ -216,7 +216,7 @@ class AiLabController extends Notifier<AiLabState> {
     if (!aiCfg.isReady('asr') || !aiCfg.isReady('llm')) {
       state = state.copyWith(
         phase: AiLabPhase.error,
-        lastError: '请先在「设置 → 云同步与 AI」激活贴云或配置 API Key',
+        lastError: '请先在「设置 → 云同步与 AI」配置模型/语音接口或自部署云端服务',
       );
       _logEvent('error', state.lastError);
       return;

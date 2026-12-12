@@ -47,22 +47,36 @@ jobs:
           flutter test --no-pub test/preview_screenshots_test.dart
           ls -lh screenshots/
 
-      - name: Upload UI screenshots to rolling GitHub Pre-Release (avoids Artifact quota)
+      - name: Publish UI screenshots (Formal Release on v* tag / preview-latest on branches)
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio' || startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view preview-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create preview-latest --repo "$GITHUB_REPOSITORY" \
-              --prerelease --title "Zuoyetie Preview Artifacts" \
-              --notes "Rolling CI preview screenshots and desktop builds."
-          fi
-          if [[ "$GITHUB_REF" == refs/heads/feature/card-studio ]]; then
-            FILE="Zuoyetie-ui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="$GITHUB_REF_NAME"
+            VER="${TAG#v}"
+            if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+                --latest \
+                --title "作业帖 Zuoyetie $TAG" \
+                --notes-file RELEASE_NOTES.md
+            fi
+            FILE="Zuoyetie-${VER}-ui-screenshots.zip"
             zip -j "$FILE" screenshots/*.png
-            gh release upload preview-latest "$FILE" --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" "$FILE" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release upload preview-latest screenshots/*.png --repo "$GITHUB_REPOSITORY" --clobber
+            if ! gh release view preview-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release create preview-latest --repo "$GITHUB_REPOSITORY" \
+                --prerelease --title "Zuoyetie Preview Artifacts" \
+                --notes "Rolling CI preview screenshots and desktop builds."
+            fi
+            if [[ "$GITHUB_REF" == refs/heads/feature/card-studio ]]; then
+              FILE="Zuoyetie-ui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
+              zip -j "$FILE" screenshots/*.png
+              gh release upload preview-latest "$FILE" --repo "$GITHUB_REPOSITORY"
+            else
+              gh release upload preview-latest screenshots/*.png --repo "$GITHUB_REPOSITORY" --clobber
+            fi
           fi
 
   build-linux-uos20:
@@ -154,15 +168,19 @@ jobs:
           test -x build/deb-test/opt/zuoyetie/zuoyetie
           test -L build/deb-test/usr/bin/zuoyetie
           test -s build/deb-test/usr/share/applications/zuoyetie.desktop
-      - name: Upload Linux UOS 20 .deb to rolling GitHub Pre-Release
+      - name: Upload Linux UOS 20 .deb to GitHub Release
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio' || startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          TARGET_TAG="preview-latest"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TARGET_TAG="$GITHUB_REF_NAME"
+          fi
           REL_JSON=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/preview-latest")
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$TARGET_TAG")
           REL_ID=$(printf '%s' "$REL_JSON" | sed -n 's/.*"id": *\([0-9]*\).*/\1/p' | head -n 1)
           for f in build/distribution/*; do
             NAME=$(basename "$f")
@@ -204,12 +222,13 @@ jobs:
       - name: Test Windows install, reinstall and uninstall
         shell: pwsh
         run: ./installer/test-install.ps1
-      - name: Upload Windows x64 installer to rolling GitHub Pre-Release
+      - name: Upload Windows x64 installer to GitHub Release
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio' || startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $targetTag = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME } else { 'preview-latest' }
           $options = @()
           if ($env:GITHUB_REF -ne 'refs/heads/feature/card-studio') { $options += '--clobber' }
-          gh release upload preview-latest build/distribution/* --repo "$env:GITHUB_REPOSITORY" @options
+          gh release upload $targetTag build/distribution/* --repo "$env:GITHUB_REPOSITORY" @options

@@ -10,6 +10,7 @@ import '../board/subject_card.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/homework_db.dart';
+import '../../common/zuoyetie_snackbar.dart';
 
 /// Native PNG share card preview & exporter powered by `RepaintBoundary.toImage`.
 class SharePreviewDialog extends StatefulWidget {
@@ -53,14 +54,16 @@ class _SharePreviewDialogState extends State<SharePreviewDialog> {
       await File(location.path)
           .writeAsBytes(byteData.buffer.asUint8List(), flush: true);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('已导出高清分享图：${location.path}')));
+        showZuoyetieSnackBar(
+          context,
+          '已导出高清分享图：${location.path}',
+          icon: Icons.check_circle_outline_rounded,
+        );
         Navigator.of(context).pop();
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('导出 PNG 失败：$e')));
+        showZuoyetieSnackBar(context, '导出 PNG 失败：$e', isError: true);
       }
     } finally {
       if (mounted) setState(() => _saving = false);

@@ -152,113 +152,354 @@ class SyncConfig {
   }
 }
 
+class AiProviderEntry {
+  const AiProviderEntry({
+    required this.id,
+    required this.name,
+    required this.baseUrl,
+    required this.apiKey,
+    required this.model,
+    this.endpointPath = '',
+    this.enabled = true,
+  });
+
+  final String id;
+  final String name;
+  final String baseUrl;
+  final String apiKey;
+  final String model;
+  final String endpointPath;
+  final bool enabled;
+
+  bool get isConfigured =>
+      enabled &&
+      baseUrl.trim().isNotEmpty &&
+      apiKey.trim().isNotEmpty &&
+      model.trim().isNotEmpty;
+
+  String get normalizedBaseUrl =>
+      baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+
+  AiProviderEntry copyWith({
+    String? id,
+    String? name,
+    String? baseUrl,
+    String? apiKey,
+    String? model,
+    String? endpointPath,
+    bool? enabled,
+  }) {
+    return AiProviderEntry(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      baseUrl: baseUrl ?? this.baseUrl,
+      apiKey: apiKey ?? this.apiKey,
+      model: model ?? this.model,
+      endpointPath: endpointPath ?? this.endpointPath,
+      enabled: enabled ?? this.enabled,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'name': name,
+    'baseUrl': normalizedBaseUrl,
+    'apiKey': apiKey.trim(),
+    'model': model.trim(),
+    if (endpointPath.trim().isNotEmpty) 'endpointPath': endpointPath.trim(),
+    'enabled': enabled,
+  };
+
+  static AiProviderEntry? fromJson(dynamic raw, {int fallbackIndex = 0}) {
+    if (raw is! Map) return null;
+    final baseUrl =
+        (raw['baseUrl'] ??
+                raw['base_url'] ??
+                raw['base'] ??
+                raw['url'] ??
+                '')
+            .toString()
+            .trim()
+            .replaceAll(RegExp(r'/+$'), '');
+    final apiKey =
+        (raw['apiKey'] ?? raw['api_key'] ?? raw['key'] ?? raw['token'] ?? '')
+            .toString()
+            .trim();
+    final model =
+        (raw['model'] ?? raw['modelId'] ?? raw['model_id'] ?? '')
+            .toString()
+            .trim();
+    final endpointPath =
+        (raw['endpointPath'] ?? raw['endpoint_path'] ?? raw['path'] ?? '')
+            .toString()
+            .trim();
+    final rawName = (raw['name'] ?? raw['label'] ?? '').toString().trim();
+    final name = rawName.isNotEmpty
+        ? rawName
+        : (model.isNotEmpty ? model : '接口 ${fallbackIndex + 1}');
+    if (baseUrl.isEmpty && apiKey.isEmpty && model.isEmpty) {
+      return null;
+    }
+    final rawId = (raw['id'] ?? '').toString().trim();
+    final enabledRaw = raw['enabled'];
+    final enabled = enabledRaw == null
+        ? true
+        : (enabledRaw == true || enabledRaw == 1 || enabledRaw == 'true');
+    return AiProviderEntry(
+      id: rawId.isNotEmpty ? rawId : IdGenerator.next(),
+      name: name,
+      baseUrl: baseUrl,
+      apiKey: apiKey,
+      model: model,
+      endpointPath: endpointPath,
+      enabled: enabled,
+    );
+  }
+}
+
 class AiConfig {
   const AiConfig({
-    this.provider = 'server-proxy',
-    this.key = '',
-    this.model = AppConstants.aiDefaultModel,
-    this.base = AppConstants.aiDefaultBase,
-    this.asrProvider = 'cloud',
-    this.llmProvider = 'cloud',
-    this.asrModel = AppConstants.aiMiniMaxAsrModel,
-    this.miniMaxModel = AppConstants.aiMiniMaxModel,
+    this.mode = 'providers',
+    this.llmProviders = const <AiProviderEntry>[],
+    this.asrProviders = const <AiProviderEntry>[],
+    this.cloudServerUrl = '',
+    this.cloudAuthCode = '',
     this.cloudToken = '',
     this.speech = 0,
   });
 
-  final String provider; // 'server-proxy' | 'minimax' | 'custom'
-  final String key;
-  final String model;
-  final String base;
-  final String asrProvider; // 'cloud' | 'minimax' | 'custom'
-  final String llmProvider; // 'cloud' | 'minimax' | 'custom'
-  final String asrModel;
-  final String miniMaxModel;
+  /// 'providers' (OpenAI-compatible multi-provider with ordered fallback)
+  /// or 'cloud' (self-hosted server URL + auth code).
+  final String mode;
+  final List<AiProviderEntry> llmProviders;
+  final List<AiProviderEntry> asrProviders;
+  final String cloudServerUrl;
+  final String cloudAuthCode;
   final String cloudToken;
   final int speech; // 0 | 1
 
+  bool get isCloudMode => mode == 'cloud';
   bool get speechEnabled => speech != 0;
 
+  String get normalizedCloudServerUrl =>
+      cloudServerUrl.trim().replaceAll(RegExp(r'/+$'), '');
+
+  String get effectiveCloudCredential => cloudToken.trim().isNotEmpty
+      ? cloudToken.trim()
+      : cloudAuthCode.trim();
+
+  List<AiProviderEntry> get activeLlmProviders =>
+      llmProviders.where((p) => p.isConfigured).toList();
+
+  List<AiProviderEntry> get activeAsrProviders =>
+      asrProviders.where((p) => p.isConfigured).toList();
+
   bool isReady(String type) {
-    final p = type == 'asr' ? asrProvider : llmProvider;
-    if (p == 'cloud') return cloudToken.trim().isNotEmpty;
-    if (p == 'minimax') return key.trim().isNotEmpty;
-    return key.trim().isNotEmpty &&
-        base.trim().isNotEmpty &&
-        base.trim() != AppConstants.aiDefaultBase;
+    if (isCloudMode) {
+      return normalizedCloudServerUrl.isNotEmpty &&
+          effectiveCloudCredential.isNotEmpty;
+    }
+    return type == 'asr'
+        ? activeAsrProviders.isNotEmpty
+        : activeLlmProviders.isNotEmpty;
   }
 
   AiConfig copyWith({
-    String? provider,
-    String? key,
-    String? model,
-    String? base,
-    String? asrProvider,
-    String? llmProvider,
-    String? asrModel,
-    String? miniMaxModel,
+    String? mode,
+    List<AiProviderEntry>? llmProviders,
+    List<AiProviderEntry>? asrProviders,
+    String? cloudServerUrl,
+    String? cloudAuthCode,
     String? cloudToken,
     int? speech,
   }) {
     return AiConfig(
-      provider: provider ?? this.provider,
-      key: key ?? this.key,
-      model: model ?? this.model,
-      base: base ?? this.base,
-      asrProvider: asrProvider ?? this.asrProvider,
-      llmProvider: llmProvider ?? this.llmProvider,
-      asrModel: asrModel ?? this.asrModel,
-      miniMaxModel: miniMaxModel ?? this.miniMaxModel,
+      mode: mode ?? this.mode,
+      llmProviders: llmProviders ?? this.llmProviders,
+      asrProviders: asrProviders ?? this.asrProviders,
+      cloudServerUrl: cloudServerUrl ?? this.cloudServerUrl,
+      cloudAuthCode: cloudAuthCode ?? this.cloudAuthCode,
       cloudToken: cloudToken ?? this.cloudToken,
       speech: speech ?? this.speech,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-    'provider': provider,
-    'key': key,
-    'model': model,
-    'base': base.replaceAll(RegExp(r'/+$'), ''),
-    'asrProvider': asrProvider,
-    'llmProvider': llmProvider,
-    'asrModel': asrModel,
-    'miniMaxModel': miniMaxModel,
-    'cloudToken': cloudToken,
+    'mode': mode,
+    'llmProviders': llmProviders.map((e) => e.toJson()).toList(),
+    'asrProviders': asrProviders.map((e) => e.toJson()).toList(),
+    'cloudServerUrl': normalizedCloudServerUrl,
+    'cloudAuthCode': cloudAuthCode.trim(),
+    'cloudToken': cloudToken.trim(),
     'speech': speech,
   };
 
+  /// Parses full config or user-supplied JSON import (supporting modern
+  /// multi-provider JSON, unified `providers` arrays, self-hosted cloud fields,
+  /// and legacy v1.0-v1.3 single-key fields).
   factory AiConfig.fromJson(dynamic raw) {
     if (raw is! Map) return const AiConfig();
-    String normProvider(dynamic v, String fallback) {
-      final s = v?.toString().trim() ?? '';
-      if (s == 'cloud' || s == 'minimax' || s == 'custom') return s;
-      return fallback;
+
+    List<AiProviderEntry> parseList(dynamic src) {
+      if (src is! List) return const <AiProviderEntry>[];
+      final out = <AiProviderEntry>[];
+      for (var i = 0; i < src.length; i++) {
+        final entry = AiProviderEntry.fromJson(src[i], fallbackIndex: i);
+        if (entry != null) out.add(entry);
+      }
+      return out;
     }
 
-    final base = (raw['base'] ?? AppConstants.aiDefaultBase)
+    final llm = <AiProviderEntry>[
+      ...parseList(raw['llmProviders'] ?? raw['llm_providers'] ?? raw['llm']),
+    ];
+    final asr = <AiProviderEntry>[
+      ...parseList(raw['asrProviders'] ?? raw['asr_providers'] ?? raw['asr']),
+    ];
+
+    // Also accept unified `providers: [{type: 'llm'|'asr', ...}]`
+    final unified = raw['providers'];
+    if (unified is List<dynamic>) {
+      for (var i = 0; i < unified.length; i++) {
+        final item = unified[i];
+        if (item is! Map<dynamic, dynamic>) continue;
+        final kind = (item['type'] ?? item['kind'] ?? 'llm')
+            .toString()
+            .trim()
+            .toLowerCase();
+        final entry = AiProviderEntry.fromJson(item, fallbackIndex: i);
+        if (entry == null) continue;
+        if (kind == 'asr' || kind == 'speech' || kind == 'audio') {
+          asr.add(entry);
+        } else {
+          llm.add(entry);
+        }
+      }
+    }
+
+    // Legacy v1.0-v1.3 migration: single `key` + `base` + `model` / `minimax`
+    final legacyKey = (raw['key'] ?? '').toString().trim();
+    final legacyBase = (raw['base'] ?? '')
         .toString()
         .trim()
         .replaceAll(RegExp(r'/+$'), '');
-    final legacyProvider = (raw['provider'] ?? 'server-proxy')
+    final legacyModel = (raw['model'] ?? '').toString().trim();
+    final legacyAsrModel = (raw['asrModel'] ?? '').toString().trim();
+    final legacyMiniMaxModel = (raw['miniMaxModel'] ?? '').toString().trim();
+    final legacyLlmProvider = (raw['llmProvider'] ?? raw['provider'] ?? '')
         .toString()
         .trim();
-    final defaultRoute = legacyProvider == 'minimax'
-        ? 'minimax'
-        : (legacyProvider == 'server-proxy' ? 'cloud' : 'custom');
+    final legacyAsrProvider = (raw['asrProvider'] ?? raw['provider'] ?? '')
+        .toString()
+        .trim();
+
+    if (llm.isEmpty && legacyKey.isNotEmpty) {
+      final isMiniMax = legacyLlmProvider == 'minimax';
+      final resolvedBase = isMiniMax
+          ? (legacyBase.contains('api-bj.minimaxi.com')
+                ? AppConstants.aiMiniMaxBaseBj
+                : AppConstants.aiMiniMaxBase)
+          : legacyBase;
+      final resolvedModel = isMiniMax
+          ? (legacyMiniMaxModel.isNotEmpty
+                ? legacyMiniMaxModel
+                : AppConstants.aiMiniMaxModel)
+          : (legacyModel.isNotEmpty
+                ? legacyModel
+                : AppConstants.aiDefaultModel);
+      if (resolvedBase.isNotEmpty) {
+        llm.add(
+          AiProviderEntry(
+            id: 'legacy-llm',
+            name: isMiniMax ? 'MiniMax' : '自定义 LLM',
+            baseUrl: resolvedBase,
+            apiKey: legacyKey,
+            model: resolvedModel,
+          ),
+        );
+      }
+    }
+
+    if (asr.isEmpty && legacyKey.isNotEmpty) {
+      final isMiniMax = legacyAsrProvider == 'minimax';
+      final resolvedBase = isMiniMax
+          ? (legacyBase.contains('api-bj.minimaxi.com')
+                ? AppConstants.aiMiniMaxBaseBj
+                : AppConstants.aiMiniMaxBase)
+          : legacyBase;
+      final resolvedModel = isMiniMax
+          ? AppConstants.aiMiniMaxAsrModel
+          : (legacyAsrModel.isNotEmpty
+                ? legacyAsrModel
+                : AppConstants.aiDefaultAsrModel);
+      if (resolvedBase.isNotEmpty) {
+        asr.add(
+          AiProviderEntry(
+            id: 'legacy-asr',
+            name: isMiniMax ? 'MiniMax ASR' : '自定义 ASR',
+            baseUrl: resolvedBase,
+            apiKey: legacyKey,
+            model: resolvedModel,
+            endpointPath: isMiniMax ? '/v1/speech_to_text' : '',
+          ),
+        );
+      }
+    }
+
+    final cloudMap = raw['cloud'] is Map<dynamic, dynamic>
+        ? raw['cloud'] as Map<dynamic, dynamic>
+        : null;
+    final cloudServerUrl =
+        (raw['cloudServerUrl'] ??
+                raw['cloud_server_url'] ??
+                raw['serverUrl'] ??
+                raw['server_url'] ??
+                cloudMap?['serverUrl'] ??
+                cloudMap?['url'] ??
+                '')
+            .toString()
+            .trim()
+            .replaceAll(RegExp(r'/+$'), '');
+    final cloudAuthCode =
+        (raw['cloudAuthCode'] ??
+                raw['cloud_auth_code'] ??
+                raw['authCode'] ??
+                raw['auth_code'] ??
+                cloudMap?['authCode'] ??
+                cloudMap?['code'] ??
+                '')
+            .toString()
+            .trim();
+    final cloudToken =
+        (raw['cloudToken'] ?? raw['cloud_token'] ?? cloudMap?['token'] ?? '')
+            .toString()
+            .trim();
+
+    final rawMode = (raw['mode'] ?? '').toString().trim().toLowerCase();
+    String mode;
+    if (rawMode == 'cloud' || rawMode == 'self-hosted' || rawMode == 'server') {
+      mode = 'cloud';
+    } else if (rawMode == 'providers' ||
+        rawMode == 'custom' ||
+        rawMode == 'openai') {
+      mode = 'providers';
+    } else if (llm.isEmpty &&
+        asr.isEmpty &&
+        (cloudServerUrl.isNotEmpty ||
+            cloudAuthCode.isNotEmpty ||
+            cloudToken.isNotEmpty)) {
+      mode = 'cloud';
+    } else {
+      mode = 'providers';
+    }
+
     return AiConfig(
-      provider: legacyProvider.isEmpty ? 'server-proxy' : legacyProvider,
-      key: (raw['key'] ?? '').toString().trim(),
-      model: (raw['model'] ?? AppConstants.aiDefaultModel).toString().trim(),
-      base: base.isEmpty ? AppConstants.aiDefaultBase : base,
-      asrProvider: normProvider(raw['asrProvider'], defaultRoute),
-      llmProvider: normProvider(raw['llmProvider'], defaultRoute),
-      asrModel: (raw['asrModel'] ?? AppConstants.aiMiniMaxAsrModel)
-          .toString()
-          .trim(),
-      miniMaxModel: (raw['miniMaxModel'] ?? AppConstants.aiMiniMaxModel)
-          .toString()
-          .trim(),
-      cloudToken: (raw['cloudToken'] ?? '').toString().trim(),
+      mode: mode,
+      llmProviders: llm,
+      asrProviders: asr,
+      cloudServerUrl: cloudServerUrl,
+      cloudAuthCode: cloudAuthCode,
+      cloudToken: cloudToken,
       speech: raw['speech'] == 1 || raw['speech'] == true ? 1 : 0,
     );
   }

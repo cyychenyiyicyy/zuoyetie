@@ -393,6 +393,9 @@ void main() {
       await click(find.text('设置').first);
       await click(find.text('云同步与 AI').first);
       await _captureToFile(tester, settingsKey, '19-cloud.png');
+      await click(find.byKey(const ValueKey('ai-scheme-cloud')));
+      await _captureToFile(tester, settingsKey, '34-cloud-selfhosted.png');
+      await click(find.byKey(const ValueKey('ai-scheme-providers')));
       await click(find.text('数据管理').first);
       await _captureToFile(tester, settingsKey, '20-data.png');
       await click(find.text('预览导出').first);
@@ -408,6 +411,36 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await _captureToFile(tester, k6, '06-weekly-overview.png');
+
+      // 6b. Sparse 1-card Board (centered bounded width + quick strip)
+      final todayKey = ZuoyetieDateUtils.todayKey();
+      final sparseDb = HomeworkDb(
+        prefs: const UserPrefs(theme: 'light', scale: 1.0),
+        cardBg: const <String, CardBgConfig>{
+          'math': CardBgConfig(on: 1, theme: 'sky'),
+        },
+        days: <String, Map<String, List<HomeworkItem>>>{
+          todayKey: const <String, List<HomeworkItem>>{
+            'math': <HomeworkItem>[
+              HomeworkItem(
+                id: 'sm1',
+                book: '同步学与练',
+                detail: 'P42-44',
+                due: '明天交',
+                note: '第5题选做',
+                ts: 1,
+              ),
+            ],
+          },
+        },
+      );
+      final kSparse = await mountApp(
+        sceneId: '33-sparse-board',
+        size: const Size(1440, 900),
+        db: sparseDb,
+        home: const MainBoardScreen(),
+      );
+      await _captureToFile(tester, kSparse, '33-sparse-board.png');
 
       // 7. Compact Always-on-Top Mini Window (360x620)
       final k7 = await mountApp(

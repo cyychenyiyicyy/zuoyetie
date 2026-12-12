@@ -1,77 +1,243 @@
-# 作业帖（Zuoyetie）
+<div align="center">
 
-独立跨平台原生教室大屏每日作业看板，采用 **Flutter 3.50+ / Clean Architecture / Riverpod** 全面重构，彻底脱离原 ClassTool Electron 单文件 HTML 架构，首批支持 **Linux（统信 UOS 20 / Debian 10+）** 与 **Windows**。
+<img src="assets/icons/icon256.png" alt="Zuoyetie Logo" width="108" height="108" />
 
-完整架构与性能设计说明见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+# 作业帖 · Zuoyetie
+
+**专为教室大屏打造的跨平台原生每日作业看板**
+
+采用 **Flutter 3.50+ · Skia · Clean Architecture · Riverpod** 原生构建  
+离线优先 · 触屏极速录入 · 自由卡片贴纸 · 多 Provider AI 语音辅助 · 支持 Windows 与 Linux / 统信 UOS 20
+
+<p>
+  <a href="https://github.com/cyychenyiyicyy/zuoyetie/releases/latest">
+    <img src="https://img.shields.io/github/v/release/cyychenyiyicyy/zuoyetie?style=flat-square&color=2E7D52&label=Release" alt="Latest Release" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/github/license/cyychenyiyicyy/zuoyetie?style=flat-square&color=0E7490" alt="MIT License" />
+  </a>
+  <a href="https://github.com/cyychenyiyicyy/zuoyetie/actions/workflows/desktop-ci.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/cyychenyiyicyy/zuoyetie/desktop-ci.yml?branch=main&style=flat-square&label=Desktop%20CI" alt="Desktop CI" />
+  </a>
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20UOS%2020-3B82F6?style=flat-square" alt="Platforms" />
+  <img src="https://img.shields.io/badge/Flutter-3.50%2B-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter 3.50+" />
+</p>
+
+[核心亮点](#核心亮点) · [界面预览](#界面预览) · [下载与安装](#下载与安装) · [AI 与云端配置](#ai-与云端配置) · [快捷键](#快捷键一览) · [从源码构建](#从源码构建) · [开源协议](#开源协议)
+
+</div>
 
 ---
 
-## 1.3 安装与首次使用
+## 这是什么
 
-- Windows x64 双击 `Zuoyetie-…-Setup-x64.exe`，选择是否创建桌面快捷方式，点击「一键安装」。程序安装到当前用户的 LocalAppData 下的 Programs/Zuoyetie。升级前从托盘退出。卸载可在系统「已安装的应用」中完成，作业和用户设置会保留。
-- Linux x64 和统信 UOS 双击 `.deb`，用系统安装器安装，由系统处理依赖和授权。
-- 首次打开会显示可跳过的 Logo 动画。按向导选择科目，增减作业本和常用词，预览看板主题和字号。完成时统一应用。已有作业数据的电脑可在「设置 → 引导与隐私」重开向导。
-- 选择作业本后，点内容栏左侧的双向箭头会循环切换。页码本按「页码 → 序号 → 自己填写」轮换，课时本有目录时按「课时目录 → 序号 → 自己填写」轮换。不同方式会保留草稿。新增或编辑作业本时也能把「自己填写」设为默认。
-- 「引导与隐私」中的本机使用日志默认关闭。主动开启后记录本机时间、版本、预定义功能及读写错误类型。保留最近 500 条，按日志汇总展示各类使用次数。数据目录中的 local-usage.json 和作业数据库相互独立，日志不含作业原文、账号、设备标识或异常堆栈，不上传，不随备份导出。可查看和清空，关闭会清空日志。
+**作业帖（Zuoyetie）** 是一款面向教室希沃白板、多媒体一体机与日常桌面端设计的**开源原生每日作业看板**。
 
-## 看板与卡片使用指南
+它彻底告别浏览器标签页和卡顿的单页壳，针对教室真实触屏场景打磨交互：老师和课代表无需打字即可在几秒内点选科目、作业本、页码或教材课时并自动排布上墙；全屏展示清晰护眼，一键切换置顶小窗，同时支持自配 OpenAI 兼容多模型接口或自部署云端服务实现口述拆解与全天课堂自动识别。
 
-- 教室触屏录入时，点「添加作业」选科目和作业本。点数字和短横线可录入连续页码，点「页码」切换序号，按住退格键清空。「快捷内容」中有常用要求和历史页码。课时本可以直接选章节和课时，也可以点选课时号。
-- 截止时间、备注和题号通过弹窗点选，点选后按「应用」。从右上角更多菜单可连续添加或进入自定义作业。点「已添加」可修改、删除同科作业。
-- **设置 → 卡片样式 → 设计卡片 → 贴纸** 可添加内置插画或多选 PNG、WebP、JPG。每张卡最多 16 张贴纸，单张原图不超过 15 MB。贴纸会缩至最长边不超过 400 像素，透明背景保留。默认靠右留白，可通过「为贴纸留出右侧空间」关闭。拖动图片移动位置，拖右下角缩放，点缩略图选择被遮挡的贴纸，还能旋转、调透明度、复制、调整前后次序和移除。点「保存样式」后对本科目生效。
+---
 
+## 界面预览
 
-- 打开 **设置 → 科目与作业本**，新增科目或修改名称、简称、配色和图标。删除后停止在轮盘显示，历史记录保留，可展开「已删除科目」恢复。至少保留一个科目。
-- 点 **作业本设置** 管理当前科目的页码本、课时本及高频任务词。调整顺序后按手动顺序显示。无教材目录的科目可点选课时号。重命名只影响此后的快捷选项。
-- 打开 **设置 → 卡片样式 → 设计卡片**，选择主题贴纸或本地图片，调整底色、强调色、圆角、内边距、间距和阴影。在预览中拖动元素，或通过右侧列表调整可见性、坐标、宽度、大小、颜色、对齐、粗细、不透明度和层次。作业字段按每条作业重复，位置相对各行独立计算。保存后应用到看板与 PNG，取消则保留原样。
-- 卡片默认按文字宽度排版。科目、作业本和备注共用左边线，页码跟随书名，数量与截止时间靠右。旧版手动布局保留。点「自动排版」恢复默认对齐与字段位置，保留图片、贴纸、配色、字号和显隐设置，确认后再保存。
-- 本地背景图和贴纸随 JSON 备份导出。云同步仅包含布局、科目和主题等数据，排除图片内容。合并时已有本地自定义设置优先。旧客户端可能无法识别自定义科目，升级前请备份。
-- 宣传片图标源文件为 `assets/icons/brand.svg`。准备好 @resvg/resvg-js 2.6.2 后运行 `node tool/export_icons.cjs` 可导出应用、托盘及安装包图标。
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/01-board-light.png" alt="白板浅色模式" />
+      <br />
+      <sub><b>白板（浅色）看板</b> · 三列 LPT 自适应平衡 + 气泡主题卡片</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/02-board-dark.png" alt="黑板深色模式" />
+      <br />
+      <sub><b>黑板（深色）看板</b> · 低眩光教室板面 + 紧迫截止高亮</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/04-dual-ring.png" alt="双环选科轮盘" />
+      <br />
+      <sub><b>原地双环选科轮盘</b> · 十科双同心弧弹射 + 零黑屏遮罩</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/13-card-studio.png" alt="分科卡片工坊" />
+      <br />
+      <sub><b>分科卡片工坊</b> · 拖拽排版、底色强调色、文字对齐自定义</sub>
+    </td>
+  </tr>
+</table>
 
-## 核心特性
+<details>
+<summary><b>展开查看更多界面截图（自由贴纸排版 / 置顶紧凑小窗）</b></summary>
+<br />
+<table>
+  <tr>
+    <td align="center" width="62%">
+      <img src="docs/screenshots/22-stickers.png" alt="自由贴纸与本地图片" />
+      <br />
+      <sub><b>自由贴纸画布</b> · 支持多选 PNG / WebP / JPG 缩放旋转与文字避让</sub>
+    </td>
+    <td align="center" width="38%">
+      <img src="docs/screenshots/07-mini-window.png" alt="紧凑置顶小窗" width="260" />
+      <br />
+      <sub><b>单窗无缝小窗置顶</b> · 讲评课件时浮于顶层，字号二分自适应</sub>
+    </td>
+  </tr>
+</table>
+</details>
+
+---
+
+## 核心亮点
 
 | 模块 | 能力说明 |
 |---|---|
-| **三列自适应看板** | LPT 贪心三列平衡 + 解析式 `autoFit`（0.75–1.0）防溢出、白板（浅色）/ 黑板（深色）双主题（深色白色图标 + 浅色科目色图标）、统一纸张卡片 + 20 套外置 WebP 主题与贴纸、按截止紧迫度自动高亮、AI 推荐完成顺序卡 |
-| **极速录入体验** | 底部固定像素三段式希沃风工具栏、原地不动的双环选科菜单（每组十科双同心弧 + 弹射动效）、两步快捷向导（模式 A 页码/序号键盘 + 智能续页、模式 B 9 科 250 课时目录与上次/下一课标记、模式 C 分科智能组合、120 题号多条款备注器）+ 自定义编辑 + 7 秒撤销 |
-| **原生流畅优化** | Linux 入口默认关闭 Impeller 强制 Skia（规避无 GPU 教室机软渲染劣化，支持 `ZUOYETIE_IMPELLER=1` 覆写）；字号滑杆拖动零落盘、松手提交；每张卡片独立 `RepaintBoundary` 隔离重绘；全部弹窗采用磨砂透底遮罩 |
-| **桌面壳与单窗小窗** | 单窗无缝变形为无边框置顶紧凑小窗（记忆位置尺寸、9–18px 二分自适应免滚动条、可一键还原）；系统托盘常驻、单实例保护、全屏切换、Windows/Linux 开机后台静默自启（`--background`） |
-| **平滑数据兼容** | 向后读取 `data.json` v1 格式与原子写盘（`.tmp` → `.bak` → rename）；首次启动自动从旧版 `Class Tool` / `作业贴` 目录只读迁移历史作业 |
-| **云同步与分享** | Gitee v5 双层 Base64 云同步（5 分钟防抖自动上传 + 每日快照 + 仅增量合并，与网页版互通）、脱敏 JSON 备份导入导出、Markdown 导出、原生 `RepaintBoundary` 2x 高清 PNG 分享图导出 |
-| **贴云 AI 与 24/7 实验室** | 贴云 6 位授权码激活、ASR/LLM 自由路由（贴云 / MiniMax BYOK / 自定义 OpenAI 兼容）、全局语音输入、AI 口述拆解、全天课堂监听（完整 Dart 重写 80Hz HPF + 16kHz VAD DSP + 严格防幻觉原话/数字校验） |
-| **签名更新与热更** | 纯 Dart Ed25519 签名校验（沿用 `KEYRING k1`）检测原生整包新版本，同时支持教材课时目录与素材静默云端热更至 `hot_assets/` |
+| **自适应智能看板** | **多科密集**时采用 LPT 贪心三列平衡 + 解析式 `autoFit` 防溢出；**少量作业（1–3 科）**时自动约束卡片最大宽度、启用光学居中与温和字号增益，并提供快速补充科目条，绝不空荡也不拉伸 |
+| **触屏极速录入** | 底部固定像素三段式希沃风工具栏 + 双环选科轮盘；内置 **9 科 250 课时教材目录**、数字页码键盘与智能续页、120 题号备注构建器；主页直达 **「自定义填写作业」**，点按单按钮即可在页码 / 序号 / 自己填写间轮换并保留草稿 |
+| **自由卡片与贴纸工坊** | 内置 20 套外置 WebP 水光气泡主题与插画；每科支持独立设计底色、圆角、阴影、字段布局与最多 **16 张本地透明贴纸**（拖动、缩放、旋转、图层排序与右侧文字避让） |
+| **双方案灵活 AI 接入** | **方案一（自配多 Provider）**：填写多个 OpenAI 兼容 LLM 与 ASR 接口密钥，支持顺序调整，**当首选模型不可用时自动顺延切换至下一个 Provider**，支持 JSON 一键导入导出；**方案二（自部署云端）**：填写自部署服务器地址与授权码，无私有硬编码依赖 |
+| **24/7 AI 课堂实验室** | 纯 Dart 实时音频流水线（80Hz 高通滤波 + 16kHz VAD 语音活动检测），配合严格**防幻觉原话与数字落地校验**，过滤收发卷等非作业口令，自动整理上墙 |
+| **桌面壳与单窗小窗** | 单窗无缝变形为无边框置顶小窗（记忆位置尺寸、9–18px 二分自适应免滚动条）；系统托盘常驻、单实例保护、全屏切换、Windows/Linux 开机静默后台自启（`--background`） |
+| **低配教室机友好** | Linux 默认关闭 Impeller 强制 **Skia 渲染**（避免老旧教室核显/无 GPU 软渲染劣化，支持 `ZUOYETIE_IMPELLER=1` 覆写）；每张卡片独立 `RepaintBoundary`；字号滑杆拖动零落盘 |
+| **隐私优先与数据互通** | 完全离线可用；本机使用日志**默认关闭**且仅存本地、绝不上传；支持原子写盘、脱敏 JSON 备份、Markdown / 2x 高清 PNG 分享图导出、Gitee 云同步与 Ed25519 签名更新校验 |
 
 ---
 
-## 本地开发与验证
+## 下载与安装
 
-需要 **Flutter Stable 3.50.1+**（Dart 3.14+）：
+前往 [**GitHub Releases**](https://github.com/cyychenyiyicyy/zuoyetie/releases/latest) 下载对应平台的正式安装包：
+
+| 平台 | 推荐安装包 | 安装与升级说明 |
+|---|---|---|
+| **Windows 10 / 11 (x64)** | `Zuoyetie-x.y.z-Setup-x64.exe` | 双击运行一键安装至当前用户 `LocalAppData\Programs\Zuoyetie`，无需管理员权限；覆盖升级前请先从托盘退出，卸载时自动保留历史作业与设置 |
+| **Linux x64 / 统信 UOS 20** | `zuoyetie_x.y.z_amd64.deb` | 基于 Debian 10（`GLIBC ≤ 2.28`）工具链构建，双击用系统安装器安装，或执行 `sudo apt install ./zuoyetie_*.deb` |
+
+> [!TIP]
+> **首次使用引导**：初次启动会展示可跳过的开屏 Logo 动画，随后通过四步引导自由选择常用科目、配置作业本与常用词、预览浅/深色主题与字号。已有旧版 `Class Tool` / `作业贴` 数据的电脑将自动只读迁移历史作业。
+
+---
+
+## AI 与云端配置
+
+打开 **设置 → 云同步与 AI**，可在两种方案间自由切换：
+
+### 方案一：自配接口（多 Provider + 顺序自动降级 + JSON 导入）
+
+1. 分别添加任意数量的 **OpenAI 兼容大语言模型（LLM）** 与 **语音识别（ASR）** 接口（内置 DeepSeek、OpenAI、硅基流动、Groq、MiniMax、Ollama 本地等一键填充模板）。
+2. 通过列表右侧的 **上移 / 下移** 按钮调整优先级（`#1 优先` → `#2 备选` → `#3 备选`），运行时若靠前的模型限流、超时或返回异常，系统将**自动顺延尝试下一个已启用的 Provider**。
+3. 支持点击 **「导入 JSON 配置」** 批量导入，配置文件格式如下：
+
+```json
+{
+  "ai": {
+    "mode": "providers",
+    "speech": 1,
+    "llmProviders": [
+      {
+        "name": "DeepSeek 主线路",
+        "baseUrl": "https://api.deepseek.com",
+        "apiKey": "sk-your-deepseek-key",
+        "model": "deepseek-chat",
+        "enabled": true
+      },
+      {
+        "name": "OpenAI 备用线路",
+        "baseUrl": "https://api.openai.com/v1",
+        "apiKey": "sk-your-openai-key",
+        "model": "gpt-4o-mini",
+        "enabled": true
+      }
+    ],
+    "asrProviders": [
+      {
+        "name": "OpenAI Whisper",
+        "baseUrl": "https://api.openai.com/v1",
+        "apiKey": "sk-your-openai-key",
+        "model": "whisper-1",
+        "endpointPath": "/v1/audio/transcriptions",
+        "enabled": true
+      }
+    ]
+  }
+}
+```
+
+### 方案二：自部署云端服务
+
+如果你在学校或个人服务器部署了作业帖代理后端，切换到 **「方案二 · 自部署云端服务」**，填入：
+- **自部署服务器地址**：例如 `https://your-server.example.com/yitieapi`
+- **授权码 / 访问凭证**：支持通过 `/v1/activate` 换取授权令牌，也支持服务端直接校验 Bearer 授权码。
+
+> [!NOTE]
+> 所有 API Key、授权码与云同步 Token 仅保存在本机数据目录中；通过「数据管理 → 导出全部作业」导出的 JSON 备份会自动剔除全部敏感密钥。
+
+---
+
+## 快捷键一览
+
+| 快捷键 | 功能 |
+|---|---|
+| `N` | 展开 / 收起双环选科轮盘 |
+| `←` / `→` | 切换前一天 / 后一天作业 |
+| `T` | 一键回到今天 |
+| `D` | 切换白板（浅色）/ 黑板（深色）主题 |
+| `F` 或 `F11` | 切换全屏 / 窗口模式 |
+| `+` / `-` | 微调整屏看板字号缩放（80%–180%） |
+| `Esc` | 关闭当前轮盘或浮层 |
+
+---
+
+## 从源码构建
+
+### 环境要求
+
+- **Flutter Stable 3.50.1+**（Dart 3.13+）
+- **Windows**：Visual Studio 2022（Desktop development with C++），打包安装器需 Inno Setup 6
+- **Linux**：`clang`、`cmake`、`ninja-build`、`pkg-config`、`libgtk-3-dev`、`libx11-dev`、`libxi-dev`、`liblzma-dev`
+
+### 开发与测试命令
 
 ```bash
-# 1. 安装依赖与静态检查
+# 1. 克隆仓库并安装依赖
+git clone https://github.com/cyychenyiyicyy/zuoyetie.git
+cd zuoyetie
 flutter pub get
-dart format --output=none --set-exit-if-changed lib test
+
+# 2. 静态检查、单元测试与结构契约自检
 flutter analyze
 flutter test
-
-# 2. 本地无依赖结构与资产契约自检
 node tool/verify_project.cjs
 
 # 3. 运行桌面端
 flutter run -d windows
 flutter run -d linux
+
+# 4. 构建 Release 产物
+flutter build windows --release
+flutter build linux --release
 ```
 
-> **Windows 提示**：若将 Flutter SDK 放在工作区低完整性目录内，Windows 可能会以 `0xC0000142` 阻止 `dart.exe` 初始化；建议将 Flutter SDK 安装在标准目录（如 `C:\flutter`）并加入 `PATH`，或直接通过 [Desktop CI](.github/workflows/desktop-ci.yml) 在云端运行全量检查、Debian 10（glibc ≤ 2.28）`.deb` 打包与 Windows x64 构建。
+更多分层架构、渲染优化与持久化设计细节请参阅 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ---
 
-## 发布与 CI 闸门
+## CI 自动化与质量闸门
 
-[.github/workflows/desktop-ci.yml](.github/workflows/desktop-ci.yml) 自动执行三道流水线：
+项目通过 [Desktop CI](.github/workflows/desktop-ci.yml) 在每次提交与正式发版时自动执行三道验证：
 
-1. `analyze-and-test`：`flutter analyze` + `flutter test` + 真实字体截图；
-2. `build-linux-uos20`：在 `debian:buster` 容器构建 Linux Release，对主程序与所有 `.so` 执行 `objdump -T` **GLIBC ≤ 2.28 硬闸门校验**，并打包 `xz` 压缩的 UOS 20 兼容 `.deb`；
-3. `build-windows`：在 `windows-latest` 构建 Windows x64 Release，再通过 installer/build.ps1 和 Inno Setup 6 生成标准安装包与 SHA-256 校验文件。在临时 Windows runner 上验证安装、覆盖安装和卸载。
+1. **`analyze-and-test`**：运行严格模式 `flutter analyze`、`flutter test` 与真实 Noto CJK 字体 UI 回归截图渲染。
+2. **`build-linux-uos20`**：在 `debian:buster` 容器内编译 Linux Release，对主程序与所有 `.so` 执行 `objdump -T` **`GLIBC ≤ 2.28` 硬闸门检查**，并打包 `xz` 压缩的 UOS 20 兼容 `.deb` 及解包自检。
+3. **`build-windows`**：在 `windows-latest` 构建 Windows x64 Release 与 Inno Setup 6 品牌安装器，并在干净环境中自动完成**静默安装 → 同版覆盖安装 → 卸载**端到端回归测试。
 
-feature/card-studio 分支复用 preview-latest 预发布附件。文件名包含本次运行编号与重试序号，截图打包为 ZIP，保留旧附件。
+---
+
+## 参与贡献与开源协议
+
+欢迎提交 Issue 反馈教室真实使用中的问题，或发起 Pull Request 共同完善作业帖！
+
+- 本项目基于 [**MIT License**](LICENSE) 开源，你可以自由使用、修改与分发（请保留原作者版权声明）。
+- 图标源文件位于 [`assets/icons/brand.svg`](assets/icons/brand.svg)，使用 `node tool/export_icons.cjs` 可重新生成各端图标。
+
+<div align="center">
+  <br />
+  <sub>Made with Flutter for classrooms everywhere · Copyright © 2026 yiyi</sub>
+</div>

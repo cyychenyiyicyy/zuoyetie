@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -8,12 +7,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../../application/providers/desktop_shell_controller.dart';
 import '../../../application/providers/homework_controller.dart';
 import '../../../core/constants/app_constants.dart';
+import 'cloud_ai_settings_section.dart';
 import 'subject_settings.dart';
 import 'setup_wizard.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../domain/entities/homework_db.dart';
-import '../../../domain/entities/update_manifest.dart';
 import '../../common/modal_dialog_helper.dart';
+import '../../common/zuoyetie_snackbar.dart';
 import 'share_preview_dialog.dart';
 
 /// Complete 4-tab MD3 NavigationRail Settings Dialog:
@@ -30,41 +30,11 @@ class SettingsDialog extends ConsumerStatefulWidget {
 class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   late int _tab;
   double? _previewScale;
-  bool _busy = false;
-  String _aiMsg = '';
-  UpdateCheckResult? _updateResult;
-
-  final TextEditingController _activationCodeCtrl = TextEditingController();
-  final TextEditingController _apiKeyCtrl = TextEditingController();
-  final TextEditingController _customBaseCtrl = TextEditingController();
-  final TextEditingController _customModelCtrl = TextEditingController();
-  final TextEditingController _giteeOwnerCtrl = TextEditingController();
-  final TextEditingController _giteeRepoCtrl = TextEditingController();
-  final TextEditingController _giteeTokenCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _tab = widget.initialTab.clamp(0, 5);
-    final db = ref.read(homeworkControllerProvider).db;
-    _apiKeyCtrl.text = db.ai.key;
-    _customBaseCtrl.text = db.ai.base;
-    _customModelCtrl.text = db.ai.model;
-    _giteeOwnerCtrl.text = db.sync.owner;
-    _giteeRepoCtrl.text = db.sync.repo;
-    _giteeTokenCtrl.text = db.sync.token;
-  }
-
-  @override
-  void dispose() {
-    _activationCodeCtrl.dispose();
-    _apiKeyCtrl.dispose();
-    _customBaseCtrl.dispose();
-    _customModelCtrl.dispose();
-    _giteeOwnerCtrl.dispose();
-    _giteeRepoCtrl.dispose();
-    _giteeTokenCtrl.dispose();
-    super.dispose();
   }
 
   @override
@@ -201,7 +171,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                           1 => const SubjectSettings(),
                           4 => const SubjectSettings(studio: true),
                           5 => const UsageSettings(),
-                          2 => _buildSyncAiTab(hwState.db, t),
+                          2 => const CloudAiSettingsSection(),
                           _ => _buildDataTab(hwState, t),
                         },
                       ),
@@ -294,374 +264,6 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
               shellCtrl.toggleMiniMode();
             },
             child: const Text('打开小窗'),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ---------------- Tab 2: Cloud Sync, TieCloud AI & Updates ----------------
-
-  Widget _buildSyncAiTab(HomeworkDb db, ZuoyetieTokens t) {
-    final ctrl = ref.read(homeworkControllerProvider.notifier);
-    final aiRepo = ref.read(aiServiceRepositoryProvider);
-    final updateRepo = ref.read(updateRepositoryProvider);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        // One-click import config JSON
-        Row(
-          children: <Widget>[
-            const Text('快捷配置导入', style: TextStyle(fontWeight: FontWeight.w700)),
-            const Spacer(),
-            OutlinedButton.icon(
-              onPressed: _importConfigFile,
-              icon: const Icon(Icons.upload_file_rounded, size: 18),
-              label: const Text('导入云同步/AI 配置文件 (.json)'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-
-        // TieCloud 6-digit Activation
-        _SectionCard(
-          title: '贴云授权（内置 DeepSeek ASR + LLM）',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                db.ai.cloudToken.isNotEmpty
-                    ? '当前状态：已激活贴云授权'
-                    : '当前状态：未激活（输入 6 位产品授权码即可一键使用）',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: db.ai.cloudToken.isNotEmpty
-                      ? const Color(0xFF2E9E5B)
-                      : t.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: TextField(
-                      controller: _activationCodeCtrl,
-                      maxLength: 6,
-                      decoration: const InputDecoration(
-                        labelText: '6 位数字授权码',
-                        counterText: '',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  FilledButton(
-                    onPressed: _busy
-                        ? null
-                        : () async {
-                            setState(() {
-                              _busy = true;
-                              _aiMsg = '正在激活贴云...';
-                            });
-                            try {
-                              final token = await aiRepo.activateTieCloud(
-                                _activationCodeCtrl.text,
-                              );
-                              await ctrl.updateAiConfig(
-                                db.ai.copyWith(cloudToken: token),
-                              );
-                              await aiRepo.fetchTieCloudHealth();
-                              setState(() => _aiMsg = '贴云激活成功');
-                            } catch (e) {
-                              setState(() => _aiMsg = '$e');
-                            } finally {
-                              if (mounted) setState(() => _busy = false);
-                            }
-                          },
-                    child: Text(db.ai.cloudToken.isNotEmpty ? '重新激活' : '激活贴云'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-
-        // ASR & LLM Provider Routing + BYOK Key
-        _SectionCard(
-          title: '语音识别（ASR）与大语言模型（LLM）选型',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  const SizedBox(width: 96, child: Text('语音识别：')),
-                  DropdownButton<String>(
-                    value: db.ai.asrProvider,
-                    items: const <DropdownMenuItem<String>>[
-                      DropdownMenuItem(
-                        value: 'cloud',
-                        child: Text('贴云（DeepSeek ASR）'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'minimax',
-                        child: Text('MiniMax (BYOK)'),
-                      ),
-                      DropdownMenuItem(value: 'custom', child: Text('自定义兼容接口')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        ctrl.updateAiConfig(db.ai.copyWith(asrProvider: v));
-                      }
-                    },
-                  ),
-                ],
-              ),
-              Row(
-                children: <Widget>[
-                  const SizedBox(width: 96, child: Text('大语言模型：')),
-                  DropdownButton<String>(
-                    value: db.ai.llmProvider,
-                    items: const <DropdownMenuItem<String>>[
-                      DropdownMenuItem(value: 'cloud', child: Text('贴云内置模型')),
-                      DropdownMenuItem(
-                        value: 'minimax',
-                        child: Text('MiniMax (BYOK)'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'custom',
-                        child: Text('自定义 OpenAI 兼容'),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        ctrl.updateAiConfig(db.ai.copyWith(llmProvider: v));
-                      }
-                    },
-                  ),
-                ],
-              ),
-              if (db.ai.asrProvider != 'cloud' ||
-                  db.ai.llmProvider != 'cloud') ...<Widget>[
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _apiKeyCtrl,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'BYOK API Key（MiniMax / 自定义）',
-                    isDense: true,
-                  ),
-                ),
-                if (db.ai.asrProvider == 'custom' ||
-                    db.ai.llmProvider == 'custom') ...<Widget>[
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _customBaseCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '自定义 Base URL（不含末尾斜杠）',
-                      isDense: true,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _customModelCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '自定义模型 ID',
-                      isDense: true,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                Row(
-                  children: <Widget>[
-                    FilledButton.tonal(
-                      onPressed: () => ctrl.updateAiConfig(
-                        db.ai.copyWith(
-                          key: _apiKeyCtrl.text.trim(),
-                          base: _customBaseCtrl.text.trim(),
-                          model: _customModelCtrl.text.trim(),
-                        ),
-                      ),
-                      child: const Text('保存 API 配置'),
-                    ),
-                    const SizedBox(width: 8),
-                    TextButton(
-                      onPressed: () {
-                        _apiKeyCtrl.clear();
-                        ctrl.updateAiConfig(db.ai.copyWith(key: ''));
-                      },
-                      child: const Text('清除 Key'),
-                    ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 8),
-              Row(
-                children: <Widget>[
-                  OutlinedButton(
-                    onPressed: _busy
-                        ? null
-                        : () async {
-                            setState(() {
-                              _busy = true;
-                              _aiMsg = '正在测试模型连通性...';
-                            });
-                            try {
-                              final r = await aiRepo.testLlmConnection(db.ai);
-                              setState(() => _aiMsg = '连接正常：$r');
-                            } catch (e) {
-                              setState(() => _aiMsg = '连接失败：$e');
-                            } finally {
-                              if (mounted) setState(() => _busy = false);
-                            }
-                          },
-                    child: const Text('测试模型连接'),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      _aiMsg,
-                      style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
-                    ),
-                  ),
-                ],
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('全局输入框语音输入按钮'),
-                subtitle: const Text('开启后在录入弹窗的输入框右侧显示麦克风按钮'),
-                value: db.ai.speechEnabled,
-                onChanged: (v) =>
-                    ctrl.updateAiConfig(db.ai.copyWith(speech: v ? 1 : 0)),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-
-        // Gitee Cloud Sync
-        _SectionCard(
-          title: 'Gitee 作业云同步（与网页版完全互通）',
-          child: Column(
-            children: <Widget>[
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('开启自动云同步（改动 5 分钟防抖上传 + 每日快照）'),
-                value: db.sync.enabled,
-                onChanged: (v) =>
-                    ctrl.updateSyncConfig(db.sync.copyWith(on: v ? 1 : 0)),
-              ),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: TextField(
-                      controller: _giteeOwnerCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Gitee 用户名 (owner)',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _giteeRepoCtrl,
-                      decoration: const InputDecoration(
-                        labelText: '仓库名 (repo)',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _giteeTokenCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Gitee Personal Access Token',
-                  isDense: true,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: <Widget>[
-                  FilledButton.tonal(
-                    onPressed: () => ctrl.updateSyncConfig(
-                      db.sync.copyWith(
-                        owner: _giteeOwnerCtrl.text.trim(),
-                        repo: _giteeRepoCtrl.text.trim(),
-                        token: _giteeTokenCtrl.text.trim(),
-                      ),
-                    ),
-                    child: const Text('保存配置'),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: () async {
-                      final r = await ctrl.syncDownloadNow();
-                      if (mounted) {
-                        ScaffoldMessenger.of(context)
-                            .showSnackBar(SnackBar(content: Text(r.message)));
-                      }
-                    },
-                    child: const Text('从云端恢复（合并）'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: () async {
-                      final r = await ctrl.syncUploadNow();
-                      if (mounted) {
-                        ScaffoldMessenger.of(context)
-                            .showSnackBar(SnackBar(content: Text(r.message)));
-                      }
-                    },
-                    child: const Text('立即上传'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-
-        // Signed Update + Hot Data Sync
-        _SectionCard(
-          title: '应用更新与云端数据热更（Ed25519 验签）',
-          child: Row(
-            children: <Widget>[
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    const Text(
-                      '当前版本：v${AppConstants.appVersion}（独立原生版）',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    Text(
-                      _updateResult?.message ?? '支持整包签名版本检测，及教材目录/模板云端热更',
-                      style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-              FilledButton.tonal(
-                onPressed: _busy
-                    ? null
-                    : () async {
-                        setState(() => _busy = true);
-                        final res = await updateRepo.checkForUpdates();
-                        if (mounted) {
-                          setState(() {
-                            _updateResult = res;
-                            _busy = false;
-                          });
-                        }
-                      },
-                child: const Text('检查更新'),
-              ),
-            ],
           ),
         ),
       ],
@@ -786,8 +388,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                   if (ok == true) {
                     await ctrl.wipeAllData();
                     if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('已重置全部本地数据')),
+                      showZuoyetieSnackBar(
+                        context,
+                        '已重置全部本地数据',
+                        icon: Icons.check_circle_outline_rounded,
                       );
                     }
                   }
@@ -815,8 +419,11 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     if (loc == null) return;
     await File(loc.path).writeAsString(content, flush: true);
     if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('已保存：${loc.path}')));
+      showZuoyetieSnackBar(
+        context,
+        '已保存：${loc.path}',
+        icon: Icons.check_circle_outline_rounded,
+      );
     }
   }
 
@@ -831,53 +438,15 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       final raw = await file.readAsString();
       await ref.read(homeworkControllerProvider.notifier).importJsonData(raw);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('已成功导入并合并作业数据')));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('导入失败：$e')));
-      }
-    }
-  }
-
-  Future<void> _importConfigFile() async {
-    final file = await openFile(
-      acceptedTypeGroups: const <XTypeGroup>[
-        XTypeGroup(label: 'JSON 配置文件', extensions: <String>['json']),
-      ],
-    );
-    if (file == null) return;
-    try {
-      final map = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-      final ctrl = ref.read(homeworkControllerProvider.notifier);
-      final db = ref.read(homeworkControllerProvider).db;
-      if (map['owner'] != null && map['repo'] != null) {
-        final nextSync = SyncConfig.fromJson(map).copyWith(on: 1);
-        await ctrl.updateSyncConfig(nextSync);
-        _giteeOwnerCtrl.text = nextSync.owner;
-        _giteeRepoCtrl.text = nextSync.repo;
-        _giteeTokenCtrl.text = nextSync.token;
-      }
-      if (map['ai'] is Map) {
-        final nextAi = AiConfig.fromJson(map['ai']);
-        await ctrl.updateAiConfig(nextAi);
-        _apiKeyCtrl.text = nextAi.key;
-      } else if (map['minimax'] is Map) {
-        final mm = map['minimax'] as Map<dynamic, dynamic>;
-        await ctrl.updateAiConfig(
-          db.ai.copyWith(key: (mm['key'] ?? db.ai.key).toString()),
+        showZuoyetieSnackBar(
+          context,
+          '已成功导入并合并作业数据',
+          icon: Icons.check_circle_outline_rounded,
         );
       }
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('配置文件已导入')));
-      }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('配置文件解析失败：$e')));
+        showZuoyetieSnackBar(context, '导入失败：$e', isError: true);
       }
     }
   }
@@ -999,36 +568,6 @@ class _ThemePreviewCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _SectionCard extends StatelessWidget {
-  const _SectionCard({required this.title, required this.child});
-  final String title;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ZuoyetieTokens.of(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: t.surfaceContainer,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            title,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 10),
-          Material(type: MaterialType.transparency, child: child),
-        ],
       ),
     );
   }

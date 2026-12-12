@@ -6,7 +6,7 @@ class AppConstants {
 
   static const String appName = '作业帖';
   static const String appEnName = 'Zuoyetie';
-  static const String appVersion = '1.3.0';
+  static const String appVersion = '1.4.0';
   static const int dbVersion = 1;
 
   // User data directory names (new independent app + legacy ClassTool/作业贴 paths for migration)
@@ -49,10 +49,11 @@ class AppConstants {
   static const Duration aiOrderDebounce = Duration(minutes: 5);
   static const Duration midnightPollInterval = Duration(seconds: 20);
 
-  // TieCloud & BYOK AI defaults
-  static const String aiDefaultBase = 'https://106.53.223.250/yitieapi';
-  static const String aiDefaultModel = 'deepseek-v4.1-flash';
-  static const String aiDefaultAsrModel = 'deepseek-asr';
+  // Self-hosted Cloud & OpenAI-compatible AI defaults
+  static const String aiDefaultBase = '';
+  static const String aiDefaultModel = 'deepseek-chat';
+  static const String aiDefaultAsrModel = 'whisper-1';
+  static const String aiDefaultAsrPath = '/v1/audio/transcriptions';
   static const String aiMiniMaxBase = 'https://api.minimaxi.com';
   static const String aiMiniMaxBaseBj = 'https://api-bj.minimaxi.com';
   static const String aiMiniMaxModel = 'MiniMax-M3.1-Flash';

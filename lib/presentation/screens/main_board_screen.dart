@@ -10,6 +10,7 @@ import '../../application/providers/homework_controller.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/zuoyetie_tokens.dart';
 import '../common/modal_dialog_helper.dart';
+import '../common/zuoyetie_snackbar.dart';
 import '../widgets/board/homework_board.dart';
 import '../widgets/dialogs/ai_add_dialog.dart';
 import '../widgets/dialogs/ai_lab_dialog.dart';
@@ -155,8 +156,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
         .copyFromYesterday();
     if (!mounted) return;
     if (count == 0) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('昨天没有可沿用的新作业')));
+      showZuoyetieSnackBar(context, '昨天没有可沿用的新作业');
     }
   }
 
@@ -220,18 +220,14 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
       homeworkControllerProvider.select((s) => s.pendingUndo),
       (prev, next) {
         if (next != null && next != prev && mounted) {
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(
-              SnackBar(
-                duration: AppConstants.undoDuration,
-                content: Text(next.label),
-                action: SnackBarAction(
-                  label: '撤销',
-                  onPressed: () => unawaited(hwCtrl.undoLast()),
-                ),
-              ),
-            );
+          showZuoyetieSnackBar(
+            context,
+            next.label,
+            duration: AppConstants.undoDuration,
+            icon: Icons.check_circle_outline_rounded,
+            actionLabel: '撤销',
+            onAction: () => unawaited(hwCtrl.undoLast()),
+          );
         }
       },
     );

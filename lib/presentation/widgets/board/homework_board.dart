@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../application/layout/board_lpt_balancer.dart';
@@ -70,15 +72,93 @@ class HomeworkBoard extends StatelessWidget {
           includeAiOrderCard: showAiOrder,
         );
 
-        final effectiveFontPx = (rawFontPx * layout.autoFitScale).clamp(
-          12.0,
-          44.0,
-        );
+        final effectiveFontPx =
+            (rawFontPx * layout.autoFitScale * layout.sparseBoost).clamp(
+              12.0,
+              44.0,
+            );
         final compactAiOrder = layout.autoFitScale < 0.82;
         final canRenderAiOrder = showAiOrder && layout.autoFitScale >= 0.72;
+        final totalItems = db.totalCountForDate(activeDate);
 
         // Place AI order card in the last (lightest) column
         final lightestColIdx = _findLightestColumn(layout.columns);
+
+        final remainingSubjects = layout.isSparse && dayMap.length <= 2
+            ? db.subjects
+                  .where((s) => !dayMap.containsKey(s.id))
+                  .take(6)
+                  .toList()
+            : const <SubjectConfig>[];
+
+        final boardColumns = Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            for (var c = 0; c < layout.columns.length; c++) ...<Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    for (final metric in layout.columns[c]) ...<Widget>[
+                      SubjectCard(
+                        subject: db.subject(metric.subjectId)!,
+                        items: metric.items,
+                        fontPx: effectiveFontPx,
+                        style: db.styles[metric.subjectId],
+                        bgConfig: db.cardBg[metric.subjectId],
+                        isHot: hotSubjectId == metric.subjectId,
+                        onTap: () => onOpenSubject(metric.subjectId),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    if (canRenderAiOrder && c == lightestColIdx)
+                      _AiOrderSuggestionCard(
+                        order: aiOrder,
+                        fontPx: effectiveFontPx,
+                        compact: compactAiOrder,
+                        onDismissToday: onHideAiOrder,
+                      ),
+                  ],
+                ),
+              ),
+              if (c < layout.columns.length - 1) const SizedBox(width: 16),
+            ],
+          ],
+        );
+
+        final innerContent = ConstrainedBox(
+          key: const ValueKey('board-content-frame'),
+          constraints: BoxConstraints(maxWidth: layout.maxContentWidth),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (layout.isSparse) ...<Widget>[
+                _SparseBoardHeader(
+                  activeDate: activeDate,
+                  subjectCount: dayMap.length,
+                  itemCount: totalItems,
+                  onAddMore: onOpenRingPicker,
+                ),
+                const SizedBox(height: 16),
+              ],
+              boardColumns,
+              if (remainingSubjects.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 6),
+                _SparseQuickAddStrip(
+                  subjects: remainingSubjects,
+                  onOpenSubject: onOpenSubject,
+                  onOpenRingPicker: onOpenRingPicker,
+                ),
+              ],
+            ],
+          ),
+        );
+
+        final minCanvasHeight = math.max(
+          0.0,
+          height - AppConstants.dockHeight - 52,
+        );
 
         return SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(
@@ -87,39 +167,14 @@ class HomeworkBoard extends StatelessWidget {
             20,
             AppConstants.dockHeight + 34,
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              for (var c = 0; c < layout.columns.length; c++) ...<Widget>[
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      for (final metric in layout.columns[c]) ...<Widget>[
-                        SubjectCard(
-                          subject: db.subject(metric.subjectId)!,
-                          items: metric.items,
-                          fontPx: effectiveFontPx,
-                          style: db.styles[metric.subjectId],
-                          bgConfig: db.cardBg[metric.subjectId],
-                          isHot: hotSubjectId == metric.subjectId,
-                          onTap: () => onOpenSubject(metric.subjectId),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-                      if (canRenderAiOrder && c == lightestColIdx)
-                        _AiOrderSuggestionCard(
-                          order: aiOrder,
-                          fontPx: effectiveFontPx,
-                          compact: compactAiOrder,
-                          onDismissToday: onHideAiOrder,
-                        ),
-                    ],
-                  ),
-                ),
-                if (c < layout.columns.length - 1) const SizedBox(width: 16),
-              ],
-            ],
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minCanvasHeight),
+            child: Align(
+              alignment: layout.isSparse
+                  ? const Alignment(0.0, -0.22)
+                  : Alignment.topCenter,
+              child: innerContent,
+            ),
           ),
         );
       },
@@ -138,6 +193,152 @@ class HomeworkBoard extends StatelessWidget {
       }
     }
     return best;
+  }
+}
+
+class _SparseBoardHeader extends StatelessWidget {
+  const _SparseBoardHeader({
+    required this.activeDate,
+    required this.subjectCount,
+    required this.itemCount,
+    required this.onAddMore,
+  });
+
+  final String activeDate;
+  final int subjectCount;
+  final int itemCount;
+  final VoidCallback onAddMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ZuoyetieTokens.of(context);
+    final isToday = activeDate == ZuoyetieDateUtils.todayKey();
+    return Container(
+      key: const ValueKey('sparse-board-header'),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      decoration: BoxDecoration(
+        color: t.surfaceContainerLow.withValues(alpha: t.isDark ? 0.82 : 0.92),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: t.outlineVariant.withValues(alpha: t.isDark ? 0.55 : 0.72),
+        ),
+      ),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: t.primaryContainer,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Icon(
+              Icons.event_note_rounded,
+              size: 19,
+              color: t.onPrimaryContainer,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                Text(
+                  '${isToday ? '今日作业' : '作业看板'} · ${ZuoyetieDateUtils.formatDisplay(activeDate)}',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: t.onSurface,
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: t.primary.withValues(alpha: t.isDark ? 0.18 : 0.10),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$subjectCount 科 · 共 $itemCount 项',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: t.primary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          TextButton.icon(
+            onPressed: onAddMore,
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('继续添加'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SparseQuickAddStrip extends StatelessWidget {
+  const _SparseQuickAddStrip({
+    required this.subjects,
+    required this.onOpenSubject,
+    required this.onOpenRingPicker,
+  });
+
+  final List<SubjectConfig> subjects;
+  final ValueChanged<String> onOpenSubject;
+  final VoidCallback onOpenRingPicker;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ZuoyetieTokens.of(context);
+    return Container(
+      key: const ValueKey('sparse-quick-add-strip'),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: t.surfaceContainerLow.withValues(alpha: t.isDark ? 0.56 : 0.72),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: t.outlineVariant.withValues(alpha: t.isDark ? 0.45 : 0.55),
+        ),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: <Widget>[
+          Text(
+            '快速补充其他科目',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: t.onSurfaceVariant,
+            ),
+          ),
+          for (final s in subjects)
+            ActionChip(
+              avatar: Icon(
+                s.icon,
+                size: 16,
+                color: s.accentForTheme(t.themeId),
+              ),
+              label: Text(s.name),
+              onPressed: () => onOpenSubject(s.id),
+            ),
+          TextButton(
+            onPressed: onOpenRingPicker,
+            child: const Text('全部科目 ›'),
+          ),
+        ],
+      ),
+    );
   }
 }
 

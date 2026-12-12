@@ -11,20 +11,25 @@ import '../../domain/repositories/ai_service_repository.dart';
 
 class _AiRoute {
   const _AiRoute({
+    required this.label,
     required this.base,
     required this.key,
     required this.model,
     required this.isCloud,
+    this.endpointPath = '',
   });
 
+  final String label;
   final String base;
   final String key;
   final String model;
   final bool isCloud;
+  final String endpointPath;
 }
 
-/// TieCloud (`/yitieapi`), MiniMax, and Custom OpenAI-compatible AI repository,
-/// including strict anti-hallucination validation for AI Lab extraction.
+/// Multi-provider OpenAI-compatible (LLM + ASR with automatic ordered fallback)
+/// and Self-Hosted Cloud AI repository, including strict anti-hallucination
+/// validation for AI Lab extraction.
 class TieCloudAiRepository implements AiServiceRepository {
   final List<SubjectConfig> Function()? subjects;
   List<SubjectConfig> get _subjects => subjects?.call() ?? kSubjects;
@@ -49,46 +54,111 @@ class TieCloudAiRepository implements AiServiceRepository {
     caseSensitive: false,
   );
 
-  _AiRoute _resolveRoute(AiConfig config, String type) {
-    final provider = type == 'asr' ? config.asrProvider : config.llmProvider;
-    if (provider == 'cloud') {
-      return _AiRoute(
-        base: AppConstants.aiDefaultBase,
-        key: config.cloudToken.trim(),
-        model: type == 'asr' ? _cloudAsrModel : _cloudLlmModel,
-        isCloud: true,
-      );
+  static String normalizeServerUrl(String raw) =>
+      raw.trim().replaceAll(RegExp(r'/+$'), '');
+
+  /// Resolves an OpenAI-compatible chat completions URL cleanly regardless of
+  /// whether the user entered `https://api.example.com`, `.../v1`, or the full
+  /// `.../v1/chat/completions`.
+  static Uri resolveChatCompletionUri(String baseUrl) {
+    final clean = normalizeServerUrl(baseUrl);
+    if (clean.endsWith('/chat/completions')) {
+      return Uri.parse(clean);
     }
-    if (provider == 'minimax') {
-      final base = config.base.contains('api-bj.minimaxi.com')
-          ? AppConstants.aiMiniMaxBaseBj
-          : AppConstants.aiMiniMaxBase;
-      return _AiRoute(
-        base: base,
-        key: config.key.trim(),
-        model: type == 'asr'
-            ? AppConstants.aiMiniMaxAsrModel
-            : config.miniMaxModel,
-        isCloud: false,
-      );
+    if (RegExp(r'/v\d+(?:beta)?$').hasMatch(clean)) {
+      return Uri.parse('$clean/chat/completions');
     }
-    return _AiRoute(
-      base: config.base.replaceAll(RegExp(r'/+$'), ''),
-      key: config.key.trim(),
-      model: type == 'asr' ? config.asrModel : config.model,
-      isCloud: false,
-    );
+    return Uri.parse('$clean/v1/chat/completions');
+  }
+
+  /// Resolves an ASR transcription endpoint URL, supporting OpenAI Whisper
+  /// (`/v1/audio/transcriptions`), MiniMax / self-hosted (`/v1/speech_to_text`),
+  /// or an explicit [endpointPath].
+  static Uri resolveAsrUri(
+    String baseUrl, {
+    String endpointPath = '',
+    bool isCloud = false,
+  }) {
+    final clean = normalizeServerUrl(baseUrl);
+    final customPath = endpointPath.trim();
+    if (customPath.isNotEmpty) {
+      if (customPath.startsWith('http://') ||
+          customPath.startsWith('https://')) {
+        return Uri.parse(customPath);
+      }
+      final normalizedPath = customPath.startsWith('/')
+          ? customPath
+          : '/$customPath';
+      if (RegExp(r'/v\d+(?:beta)?$').hasMatch(clean) &&
+          normalizedPath.startsWith('/v1/')) {
+        return Uri.parse('$clean${normalizedPath.substring(3)}');
+      }
+      return Uri.parse('$clean$normalizedPath');
+    }
+    if (clean.endsWith('/audio/transcriptions') ||
+        clean.endsWith('/speech_to_text')) {
+      return Uri.parse(clean);
+    }
+    if (isCloud) {
+      if (RegExp(r'/v\d+(?:beta)?$').hasMatch(clean)) {
+        return Uri.parse('$clean/speech_to_text');
+      }
+      return Uri.parse('$clean/v1/speech_to_text');
+    }
+    if (RegExp(r'/v\d+(?:beta)?$').hasMatch(clean)) {
+      return Uri.parse('$clean/audio/transcriptions');
+    }
+    return Uri.parse('$clean${AppConstants.aiDefaultAsrPath}');
+  }
+
+  List<_AiRoute> _resolveRoutes(AiConfig config, String type) {
+    if (config.isCloudMode) {
+      final server = config.normalizedCloudServerUrl;
+      final cred = config.effectiveCloudCredential;
+      if (server.isEmpty || cred.isEmpty) return const <_AiRoute>[];
+      return <_AiRoute>[
+        _AiRoute(
+          label: '自部署云端服务',
+          base: server,
+          key: cred,
+          model: type == 'asr' ? _cloudAsrModel : _cloudLlmModel,
+          isCloud: true,
+        ),
+      ];
+    }
+    final list = type == 'asr'
+        ? config.activeAsrProviders
+        : config.activeLlmProviders;
+    return <_AiRoute>[
+      for (var i = 0; i < list.length; i++)
+        _AiRoute(
+          label: '#${i + 1} ${list[i].name} (${list[i].model})',
+          base: list[i].normalizedBaseUrl,
+          key: list[i].apiKey.trim(),
+          model: list[i].model.trim(),
+          endpointPath: list[i].endpointPath.trim(),
+          isCloud: false,
+        ),
+    ];
   }
 
   @override
-  Future<String> activateTieCloud(String sixDigitCode) async {
-    final code = sixDigitCode.trim();
-    if (!RegExp(r'^\d{6}$').hasMatch(code)) {
-      throw Exception('请输入 6 位数字激活码');
+  Future<String> activateCloudServer({
+    required String serverUrl,
+    required String authCode,
+  }) async {
+    final base = normalizeServerUrl(serverUrl);
+    if (base.isEmpty ||
+        !(base.startsWith('http://') || base.startsWith('https://'))) {
+      throw Exception('请输入有效的服务器地址（以 http:// 或 https:// 开头）');
+    }
+    final code = authCode.trim();
+    if (code.isEmpty) {
+      throw Exception('请输入授权码');
     }
     final res = await _client
         .post(
-          Uri.parse('${AppConstants.aiDefaultBase}/v1/activate'),
+          Uri.parse('$base/v1/activate'),
           headers: const <String, String>{
             'Content-Type': 'application/json',
             'Cache-Control': 'no-store',
@@ -98,13 +168,13 @@ class TieCloudAiRepository implements AiServiceRepository {
         .timeout(const Duration(seconds: 12));
 
     if (res.statusCode == 401) {
-      throw Exception('激活码无效，请核对后重试');
+      throw Exception('授权码无效，请核对后重试');
     }
     if (res.statusCode == 429) {
       throw Exception('请求过于频繁，请稍后再试');
     }
     if (res.statusCode != 200) {
-      throw Exception('贴云激活失败（HTTP ${res.statusCode}）');
+      throw Exception('云端激活失败（HTTP ${res.statusCode}）');
     }
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     final token = (body['token'] ?? '').toString().trim();
@@ -115,13 +185,17 @@ class TieCloudAiRepository implements AiServiceRepository {
   }
 
   @override
-  Future<bool> verifyTieCloudActivation(String cloudToken) async {
-    if (cloudToken.trim().isEmpty) return false;
+  Future<bool> verifyCloudActivation({
+    required String serverUrl,
+    required String credential,
+  }) async {
+    final base = normalizeServerUrl(serverUrl);
+    if (base.isEmpty || credential.trim().isEmpty) return false;
     final res = await _client
         .get(
-          Uri.parse('${AppConstants.aiDefaultBase}/v1/activation'),
+          Uri.parse('$base/v1/activation'),
           headers: <String, String>{
-            'Authorization': 'Bearer ${cloudToken.trim()}',
+            'Authorization': 'Bearer ${credential.trim()}',
             'Cache-Control': 'no-store',
           },
         )
@@ -130,9 +204,17 @@ class TieCloudAiRepository implements AiServiceRepository {
   }
 
   @override
-  Future<TieCloudHealth> fetchTieCloudHealth() async {
+  Future<TieCloudHealth> fetchCloudHealth(String serverUrl) async {
+    final base = normalizeServerUrl(serverUrl);
+    if (base.isEmpty) {
+      return TieCloudHealth(
+        ok: false,
+        asrModel: _cloudAsrModel,
+        llmModel: _cloudLlmModel,
+      );
+    }
     final res = await _client
-        .get(Uri.parse('${AppConstants.aiDefaultBase}/health'))
+        .get(Uri.parse('$base/health'))
         .timeout(const Duration(seconds: 12));
     if (res.statusCode != 200) {
       return TieCloudHealth(
@@ -155,15 +237,30 @@ class TieCloudAiRepository implements AiServiceRepository {
   }
 
   @override
-  Future<String> testLlmConnection(AiConfig config) async {
-    final reply = await _chatCompletion(
-      config: config,
+  Future<String> testLlmConnection(
+    AiConfig config, {
+    AiProviderEntry? singleProvider,
+  }) async {
+    final effectiveConfig = singleProvider == null
+        ? config
+        : AiConfig(
+            mode: 'providers',
+            llmProviders: <AiProviderEntry>[
+              singleProvider.copyWith(enabled: true),
+            ],
+          );
+    final result = await _chatCompletionWithTrace(
+      config: effectiveConfig,
       systemPrompt: '你是连接测试助手，只回复“OK”。',
       userPrompt: 'ping',
       maxTokens: 32,
       jsonMode: false,
     );
-    return reply.trim().isEmpty ? 'OK' : reply.trim();
+    final reply = result.content.trim().isEmpty ? 'OK' : result.content.trim();
+    if (result.fallbackCount > 0) {
+      return '前 ${result.fallbackCount} 个接口不可用，已自动顺延至 ${result.routeLabel}：$reply';
+    }
+    return '${result.routeLabel}：$reply';
   }
 
   @override
@@ -173,20 +270,54 @@ class TieCloudAiRepository implements AiServiceRepository {
     String filename = 'recording.wav',
     Duration timeout = const Duration(seconds: 90),
   }) async {
-    final route = _resolveRoute(config, 'asr');
-    if (route.key.isEmpty) {
-      throw Exception('语音识别尚未配置授权或 API Key');
-    }
-    if (route.isCloud && wavBytes.length > AppConstants.tieCloudMaxAudioBytes) {
-      throw Exception('音频超过贴云单次 8 MiB 上限');
+    final routes = _resolveRoutes(config, 'asr');
+    if (routes.isEmpty) {
+      throw Exception(
+        config.isCloudMode
+            ? '请先在「设置 → 云同步与 AI」填写自部署服务器地址与授权码'
+            : '请先在「设置 → 云同步与 AI」添加至少一个可用的 ASR 语音识别接口',
+      );
     }
 
-    final req = http.MultipartRequest(
-      'POST',
-      Uri.parse('${route.base}/v1/speech_to_text'),
+    final errors = <String>[];
+    for (final route in routes) {
+      try {
+        return await _transcribeSingleRoute(
+          route,
+          wavBytes,
+          filename: filename,
+          timeout: timeout,
+        );
+      } catch (e) {
+        errors.add('${route.label}: ${_cleanErr(e)}');
+      }
+    }
+    if (errors.length == 1) {
+      throw Exception(errors.single);
+    }
+    throw Exception('所有 ASR 接口均不可用（已依次尝试 ${errors.length} 个）：${errors.join('；')}');
+  }
+
+  Future<String> _transcribeSingleRoute(
+    _AiRoute route,
+    Uint8List wavBytes, {
+    required String filename,
+    required Duration timeout,
+  }) async {
+    if (route.isCloud && wavBytes.length > AppConstants.tieCloudMaxAudioBytes) {
+      throw Exception('音频超过云端单次 8 MiB 上限');
+    }
+
+    final uri = resolveAsrUri(
+      route.base,
+      endpointPath: route.endpointPath,
+      isCloud: route.isCloud,
     );
+    final req = http.MultipartRequest('POST', uri);
     req.headers['Authorization'] = 'Bearer ${route.key}';
-    req.fields['model'] = route.model;
+    if (route.model.isNotEmpty) {
+      req.fields['model'] = route.model;
+    }
     req.files.add(
       http.MultipartFile.fromBytes('file', wavBytes, filename: filename),
     );
@@ -194,10 +325,14 @@ class TieCloudAiRepository implements AiServiceRepository {
     final streamed = await _client.send(req).timeout(timeout);
     final res = await http.Response.fromStream(streamed);
     if (res.statusCode != 200) {
-      throw Exception('语音转写失败（HTTP ${res.statusCode}）');
+      throw Exception('HTTP ${res.statusCode}');
     }
-    final body = jsonDecode(res.body) as Map<String, dynamic>;
-    final baseResp = body['base_resp'];
+    final decoded = jsonDecode(res.body);
+    if (decoded is String) return decoded.trim();
+    if (decoded is! Map<String, dynamic>) {
+      throw Exception('ASR 返回格式异常');
+    }
+    final baseResp = decoded['base_resp'];
     if (baseResp is Map &&
         baseResp['status_code'] != null &&
         baseResp['status_code'] != 0) {
@@ -205,10 +340,10 @@ class TieCloudAiRepository implements AiServiceRepository {
         'ASR 错误：${baseResp['status_msg'] ?? baseResp['status_code']}',
       );
     }
-    final data = body['data'];
+    final data = decoded['data'];
     final text = data is Map && data['text'] != null
         ? data['text'].toString()
-        : (body['text'] ?? '').toString();
+        : (decoded['text'] ?? '').toString();
     return text.trim();
   }
 
@@ -219,11 +354,62 @@ class TieCloudAiRepository implements AiServiceRepository {
     int maxTokens = 4096,
     bool jsonMode = true,
   }) async {
-    final route = _resolveRoute(config, 'llm');
-    if (route.key.isEmpty) {
-      throw Exception('大语言模型尚未配置授权或 API Key');
+    final res = await _chatCompletionWithTrace(
+      config: config,
+      systemPrompt: systemPrompt,
+      userPrompt: userPrompt,
+      maxTokens: maxTokens,
+      jsonMode: jsonMode,
+    );
+    return res.content;
+  }
+
+  Future<({String content, String routeLabel, int fallbackCount})>
+  _chatCompletionWithTrace({
+    required AiConfig config,
+    required String systemPrompt,
+    required String userPrompt,
+    int maxTokens = 4096,
+    bool jsonMode = true,
+  }) async {
+    final routes = _resolveRoutes(config, 'llm');
+    if (routes.isEmpty) {
+      throw Exception(
+        config.isCloudMode
+            ? '请先在「设置 → 云同步与 AI」填写自部署服务器地址与授权码'
+            : '请先在「设置 → 云同步与 AI」添加至少一个可用的 OpenAI 兼容模型接口',
+      );
     }
 
+    final errors = <String>[];
+    for (var i = 0; i < routes.length; i++) {
+      final route = routes[i];
+      try {
+        final content = await _chatCompletionSingleRoute(
+          route: route,
+          systemPrompt: systemPrompt,
+          userPrompt: userPrompt,
+          maxTokens: maxTokens,
+          jsonMode: jsonMode,
+        );
+        return (content: content, routeLabel: route.label, fallbackCount: i);
+      } catch (e) {
+        errors.add('${route.label}: ${_cleanErr(e)}');
+      }
+    }
+    if (errors.length == 1) {
+      throw Exception(errors.single);
+    }
+    throw Exception('所有模型接口均不可用（已依次尝试 ${errors.length} 个）：${errors.join('；')}');
+  }
+
+  Future<String> _chatCompletionSingleRoute({
+    required _AiRoute route,
+    required String systemPrompt,
+    required String userPrompt,
+    required int maxTokens,
+    required bool jsonMode,
+  }) async {
     final payload = <String, dynamic>{
       'model': route.model,
       'messages': <Map<String, String>>[
@@ -237,7 +423,7 @@ class TieCloudAiRepository implements AiServiceRepository {
 
     final res = await _client
         .post(
-          Uri.parse('${route.base}/v1/chat/completions'),
+          resolveChatCompletionUri(route.base),
           headers: <String, String>{
             'Authorization': 'Bearer ${route.key}',
             'Content-Type': 'application/json',
@@ -247,7 +433,7 @@ class TieCloudAiRepository implements AiServiceRepository {
         .timeout(const Duration(seconds: 60));
 
     if (res.statusCode != 200) {
-      throw Exception('模型请求失败（HTTP ${res.statusCode}）');
+      throw Exception('HTTP ${res.statusCode}');
     }
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     final choices = body['choices'];
@@ -261,8 +447,17 @@ class TieCloudAiRepository implements AiServiceRepository {
     final msg =
         first['message'] as Map<String, dynamic>? ?? const <String, dynamic>{};
     final content = (msg['content'] ?? msg['reasoning_content'] ?? '')
-        .toString();
-    return content.trim();
+        .toString()
+        .trim();
+    if (content.isEmpty) {
+      throw Exception('模型返回空内容');
+    }
+    return content;
+  }
+
+  static String _cleanErr(Object e) {
+    final s = e.toString();
+    return s.startsWith('Exception: ') ? s.substring(11) : s;
   }
 
   @override
