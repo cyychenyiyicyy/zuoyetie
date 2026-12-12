@@ -87,7 +87,7 @@ class HomeworkBoard extends StatelessWidget {
         final remainingSubjects = layout.isSparse && dayMap.length <= 2
             ? db.subjects
                   .where((s) => !dayMap.containsKey(s.id))
-                  .take(6)
+                  .take(5)
                   .toList()
             : const <SubjectConfig>[];
 

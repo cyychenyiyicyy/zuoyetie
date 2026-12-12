@@ -67,9 +67,21 @@
 </table>
 
 <details>
-<summary><b>展开查看更多界面截图（自由贴纸排版 / 置顶紧凑小窗）</b></summary>
+<summary><b>展开查看更多界面截图（自由贴纸 / 置顶小窗 / 少量作业优化 / 双方案 AI 配置）</b></summary>
 <br />
 <table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/33-sparse-board.png" alt="少量作业居中自适应看板" />
+      <br />
+      <sub><b>少量作业智能居中</b> · 限定最佳宽度 + 适度放大 + 快速补充科目</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/19-cloud.png" alt="双方案 AI 与云端配置" />
+      <br />
+      <sub><b>双方案云与 AI 配置</b> · 多 Provider 顺序降级 + JSON 导入 / 自部署云端</sub>
+    </td>
+  </tr>
   <tr>
     <td align="center" width="62%">
       <img src="docs/screenshots/22-stickers.png" alt="自由贴纸与本地图片" />
