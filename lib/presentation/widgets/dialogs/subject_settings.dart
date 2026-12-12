@@ -20,7 +20,7 @@ class SubjectSettings extends ConsumerWidget {
     void edit([SubjectConfig? sub]) {
       showZuoyetieDialog<void>(
         context: context,
-        builder: (_) => _SubjectForm(subject: sub),
+        builder: (_) => SubjectForm(subject: sub),
       );
     }
 
@@ -154,14 +154,16 @@ class SubjectSettings extends ConsumerWidget {
   }
 }
 
-class _SubjectForm extends ConsumerStatefulWidget {
-  const _SubjectForm({this.subject});
+class SubjectForm extends ConsumerStatefulWidget {
+  const SubjectForm({super.key, this.subject, this.onCreate, this.subjects});
+  final ValueChanged<SubjectProfile>? onCreate;
+  final List<SubjectConfig>? subjects;
   final SubjectConfig? subject;
   @override
-  ConsumerState<_SubjectForm> createState() => _SubjectFormState();
+  ConsumerState<SubjectForm> createState() => SubjectFormState();
 }
 
-class _SubjectFormState extends ConsumerState<_SubjectForm> {
+class SubjectFormState extends ConsumerState<SubjectForm> {
   late final original = widget.subject == null
       ? SubjectProfile('custom-${IdGenerator.next()}', '', '', 10, 5)
       : SubjectProfile.of(widget.subject!);
@@ -263,7 +265,7 @@ class _SubjectFormState extends ConsumerState<_SubjectForm> {
           onPressed: () async {
             final db = ref.read(homeworkControllerProvider).db;
             if (name.isEmpty ||
-                db.allSubjects.any(
+                (widget.subjects ?? db.allSubjects).any(
                   (s) => s.id != original.id && s.name == name,
                 )) {
               setState(
@@ -271,17 +273,20 @@ class _SubjectFormState extends ConsumerState<_SubjectForm> {
               );
               return;
             }
-            await ref
-                .read(homeworkControllerProvider.notifier)
-                .saveProfile(
-                  SubjectProfile(
-                    original.id,
-                    name,
-                    short.isEmpty ? name.characters.first : short,
-                    icon,
-                    color,
-                  ),
-                );
+            final value = SubjectProfile(
+              original.id,
+              name,
+              short.isEmpty ? name.characters.first : short,
+              icon,
+              color,
+            );
+            if (widget.onCreate != null) {
+              widget.onCreate!(value);
+            } else {
+              await ref
+                  .read(homeworkControllerProvider.notifier)
+                  .saveProfile(value);
+            }
             if (context.mounted) Navigator.pop(context);
           },
           child: const Text('保存科目'),
@@ -311,7 +316,7 @@ class BookSettings extends ConsumerWidget {
           : BookEntry(name: words[index], kind: BookKind.page);
       final result = await showZuoyetieDialog<BookEntry>(
         context: context,
-        builder: (_) => _MaterialForm(
+        builder: (_) => MaterialForm(
           book: isBook,
           old: old,
           names: [...words, ...books.map((b) => b.name)],
@@ -382,7 +387,7 @@ class BookSettings extends ConsumerWidget {
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('作业本'),
-                      subtitle: const Text('选择页码或课时，按下方顺序快捷录入'),
+                      subtitle: const Text('设置默认录入方式，添加作业时仍可切换'),
                       trailing: FilledButton.tonalIcon(
                         onPressed: () => edit(true),
                         icon: const Icon(Icons.add),
@@ -394,18 +399,22 @@ class BookSettings extends ConsumerWidget {
                         child: ListTile(
                           onTap: () => edit(true, i),
                           leading: Icon(
-                            books[i].kind == BookKind.page
+                            books[i].kind == BookKind.manual
+                                ? Icons.edit_note_rounded
+                                : books[i].kind == BookKind.page
                                 ? Icons.book_outlined
                                 : Icons.school_outlined,
                             color: t.primary,
                           ),
                           title: Text(books[i].name),
                           subtitle: Text(
-                            books[i].kind == BookKind.page
+                            books[i].kind == BookKind.manual
+                                ? '自己填写'
+                                : books[i].kind == BookKind.page
                                 ? '页码键盘'
                                 : subject.hasCatalogAsset
                                 ? '课时目录'
-                                : '填写课时',
+                                : '课时号键盘',
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -504,8 +513,9 @@ class BookSettings extends ConsumerWidget {
   }
 }
 
-class _MaterialForm extends StatefulWidget {
-  const _MaterialForm({
+class MaterialForm extends StatefulWidget {
+  const MaterialForm({
+    super.key,
     required this.old,
     required this.names,
     required this.book,
@@ -514,10 +524,10 @@ class _MaterialForm extends StatefulWidget {
   final List<String> names;
   final bool book;
   @override
-  State<_MaterialForm> createState() => _MaterialFormState();
+  State<MaterialForm> createState() => MaterialFormState();
 }
 
-class _MaterialFormState extends State<_MaterialForm> {
+class MaterialFormState extends State<MaterialForm> {
   late String name = widget.old?.name ?? '';
   late BookKind kind = widget.old?.kind ?? BookKind.page;
   String? error;
@@ -544,9 +554,11 @@ class _MaterialFormState extends State<_MaterialForm> {
             ),
             if (widget.book)
               SegmentedButton<BookKind>(
+                showSelectedIcon: false,
                 segments: const [
                   ButtonSegment(value: BookKind.page, label: Text('页码')),
                   ButtonSegment(value: BookKind.lesson, label: Text('课时')),
+                  ButtonSegment(value: BookKind.manual, label: Text('自己填写')),
                 ],
                 selected: {kind},
                 onSelectionChanged: (s) => setState(() => kind = s.first),

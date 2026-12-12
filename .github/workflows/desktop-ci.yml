@@ -144,6 +144,16 @@ jobs:
           fi
           dpkg-deb -Zxz --build "$PKG" "build/distribution/zuoyetie_${VER}_amd64.deb"
           (cd build/distribution && sha256sum "zuoyetie_${VER}_amd64.deb" > "zuoyetie_${VER}_amd64.deb.sha256")
+      - name: Verify Debian installer and desktop entry
+        shell: bash
+        run: |
+          set -euo pipefail
+          deb=(build/distribution/*.deb)
+          dpkg-deb --info "${deb[0]}"
+          dpkg-deb --extract "${deb[0]}" build/deb-test
+          test -x build/deb-test/opt/zuoyetie/zuoyetie
+          test -L build/deb-test/usr/bin/zuoyetie
+          test -s build/deb-test/usr/share/applications/zuoyetie.desktop
       - name: Upload Linux UOS 20 .deb to rolling GitHub Pre-Release
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio' || startsWith(github.ref, 'refs/tags/v')
         shell: bash
@@ -186,15 +196,15 @@ jobs:
           flutter pub get
           flutter build windows --release --no-pub
           $ver = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([^+]+)').Matches[0].Groups[1].Value.Trim()
-          New-Item -ItemType Directory -Force build\distribution | Out-Null
+          $buildName = $ver
           if ($env:GITHUB_REF -eq 'refs/heads/feature/card-studio') {
-            $ver = "$ver-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+            $buildName = "$ver-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
           }
-          $zip = "build\distribution\Zuoyetie-$ver-windows-x64.zip"
-          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath $zip -Force
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  Zuoyetie-$ver-windows-x64.zip" | Set-Content "$zip.sha256"
-      - name: Upload Windows x64 zip to rolling GitHub Pre-Release
+          ./installer/build.ps1 -Version $ver -BuildName $buildName
+      - name: Test Windows install, reinstall and uninstall
+        shell: pwsh
+        run: ./installer/test-install.ps1
+      - name: Upload Windows x64 installer to rolling GitHub Pre-Release
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio' || startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:

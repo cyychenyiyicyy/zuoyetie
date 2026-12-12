@@ -3,12 +3,14 @@ import 'package:material_ui/material_ui.dart';
 /// Book input mode kind matching data.json `books[].kind`.
 enum BookKind {
   page('page'),
-  lesson('lesson');
+  lesson('lesson'),
+  manual('manual');
 
   const BookKind(this.value);
   final String value;
 
   static BookKind fromString(String? raw) {
+    if (raw == 'manual') return BookKind.manual;
     return raw == 'lesson' ? BookKind.lesson : BookKind.page;
   }
 }

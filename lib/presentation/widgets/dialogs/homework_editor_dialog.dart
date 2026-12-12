@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../application/providers/homework_controller.dart';
+import '../../../application/providers/device_usage.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/subjects.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
@@ -100,6 +101,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
 
   @override
   void dispose() {
+    _manualText.dispose();
     _lessonSearchCtrl.dispose();
     _dueCtrl.dispose();
     _noteCtrl.dispose();
@@ -110,7 +112,9 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
   }
 
   _Step2Mode _detectMode(String bookName, BookKind? explicitKind) {
-    if (explicitKind == BookKind.page) return _Step2Mode.page;
+    if (explicitKind == BookKind.page || explicitKind == BookKind.manual) {
+      return _Step2Mode.page;
+    }
     if (explicitKind == BookKind.lesson || bookName.contains('导学案')) {
       return _Step2Mode.lesson;
     }
@@ -145,7 +149,17 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     setState(() {
       _pickedBook = name;
       _mode = mode;
-      _manualLesson = false;
+      _free = prefill?.manual ?? ((kind ?? matched?.kind) == BookKind.manual);
+      _catalogSelected =
+          !_free &&
+          (prefill == null
+              ? mode == _Step2Mode.lesson
+              : prefill.lessonTitle.isNotEmpty);
+      _savedDigits = '';
+      _savedLesson = '';
+      _savedTitle = '';
+      _manualText.text = _free ? prefill?.detail ?? '' : '';
+
       _quickStep = 2;
       _usePagePrefix = prefill != null && prefill.detail.isNotEmpty
           ? prefill.detail.startsWith('P')
@@ -244,6 +258,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
       return;
     }
 
+    final manual = _tabIndex == 1 || _free;
     if (_editing != null) {
       await ctrl.updateHomework(
         subjectId: widget.subjectId,
@@ -253,6 +268,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
           due: due,
           note: note,
           lessonTitle: lessonTitle,
+          manual: manual,
         ),
       );
     } else {
@@ -263,9 +279,23 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
         due: due,
         note: note,
         lessonTitle: lessonTitle,
+        manual: manual,
       );
     }
     if (!mounted) return;
+    if (_editing == null) {
+      ref
+          .read(deviceUsageProvider)
+          .record(
+            manual
+                ? UsageEvent.manual
+                : !_usesBooks
+                ? UsageEvent.quick
+                : _inCatalog
+                ? UsageEvent.lesson
+                : UsageEvent.keypad,
+          );
+    }
     if (again) {
       _cancelEdit();
     } else {
@@ -331,7 +361,114 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     _beginEdit(picked);
   }
 
-  bool _manualLesson = false;
+  final _manualText = TextEditingController();
+  bool _free = false;
+  bool _catalogSelected = false;
+  String _savedDigits = '';
+  String _savedLesson = '';
+  String _savedTitle = '';
+  bool get _usesBooks => _mode == _Step2Mode.lesson || _mode == _Step2Mode.page;
+  bool get _inCatalog =>
+      !_free && _catalogSelected && (_catalog?.lessons.isNotEmpty ?? false);
+  String get _inputKind => _free
+      ? 'manual'
+      : _inCatalog
+      ? 'lesson'
+      : _usePagePrefix
+      ? 'page'
+      : 'number';
+
+  void _switchEntry(String next) {
+    if (next == _inputKind) return;
+    setState(() {
+      if (_inCatalog) {
+        _savedLesson = _detailText;
+        _savedTitle = _lessonTitle;
+      } else if (!_free) {
+        _savedDigits = _detailText;
+      }
+      _free = next == 'manual';
+      _catalogSelected = next == 'lesson';
+      _lessonTitle = '';
+      if (_free) {
+        _detailText = _manualText.text;
+      } else if (_catalogSelected) {
+        _detailText = _savedLesson;
+        _lessonTitle = _savedTitle;
+      } else {
+        _usePagePrefix = next == 'page';
+        _detailText = _savedDigits;
+        if (_usePagePrefix && RegExp(r'^\d').hasMatch(_detailText)) {
+          _detailText = 'P$_detailText';
+        } else if (!_usePagePrefix && RegExp(r'^P\d').hasMatch(_detailText)) {
+          _detailText = _detailText.substring(1);
+        }
+      }
+    });
+  }
+
+  Widget _modeSwitch(Color accent) {
+    final hasLessons =
+        _mode == _Step2Mode.lesson && (_catalog?.lessons.isNotEmpty ?? false);
+    final next = switch (_inputKind) {
+      'page' || 'lesson' => 'number',
+      'number' => 'manual',
+      _ => hasLessons ? 'lesson' : 'page',
+    };
+    const labels = {
+      'page': '页码',
+      'number': '序号',
+      'lesson': '课时目录',
+      'manual': '自己填写',
+    };
+    return TextButton(
+      key: const ValueKey('entry-switch'),
+      style: TextButton.styleFrom(
+        foregroundColor: accent,
+        minimumSize: const Size(68, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+      ),
+      onPressed: () => _switchEntry(next),
+      child: Tooltip(
+        message: '切换到${labels[next]}',
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              labels[_inputKind]!,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(width: 7),
+            const Icon(Icons.swap_horiz_rounded, size: 18),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _modeHeader(Color accent, Widget content) {
+    final compact = MediaQuery.sizeOf(context).height < 700;
+    return Container(
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: .075),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      padding: EdgeInsets.symmetric(horizontal: 12, vertical: compact ? 6 : 12),
+      child: Row(
+        children: [
+          _modeSwitch(accent),
+          SizedBox(
+            height: 24,
+            child: VerticalDivider(
+              width: 24,
+              color: accent.withValues(alpha: .18),
+            ),
+          ),
+          Expanded(child: content),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -516,50 +653,57 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (_mode != _Step2Mode.page &&
-                                !_manualLesson &&
-                                _detailText.isNotEmpty)
+                            if (_inCatalog || _free) ...[
+                              _modeHeader(
+                                accent,
+                                Text(
+                                  _free
+                                      ? '填写作业内容'
+                                      : _detailText.isEmpty
+                                      ? '请选择课时'
+                                      : '$_detailText  $_lessonTitle',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    color: t.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 15),
+                            ],
+                            if (!_usesBooks && !_free && _detailText.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 10),
                                 child: Text(
-                                  '$_detailText  $_lessonTitle',
+                                  _detailText,
                                   style: TextStyle(
-                                    fontSize: 19,
+                                    fontSize: 18,
                                     color: accent,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
                               ),
-                            if (_mode == _Step2Mode.lesson &&
-                                (_catalog?.lessons.isNotEmpty ?? false))
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: TextButton.icon(
-                                  onPressed: () => setState(() {
-                                    _manualLesson = !_manualLesson;
-                                    _usePagePrefix = false;
-                                  }),
-                                  icon: Icon(
-                                    _manualLesson
-                                        ? Icons.menu_book_rounded
-                                        : Icons.dialpad_rounded,
-                                    size: 18,
-                                  ),
-                                  label: Text(_manualLesson ? '选择课时' : '点选课时号'),
-                                ),
-                              ),
-                            if (_mode == _Step2Mode.page ||
-                                _manualLesson ||
-                                (_mode == _Step2Mode.lesson &&
-                                    (_catalog?.lessons.isEmpty ?? true)))
-                              _buildModeAPageKeypad(
+                            if (_free)
+                              VoiceTextField(
+                                key: const ValueKey('manual-detail'),
+                                controller: _manualText,
+                                maxLines: 4,
+                                labelText: '作业内容',
+                                hintText: '例如：完成单元复习，订正错题',
+                                onChanged: (value) {
+                                  _detailText = value;
+                                },
+                              )
+                            else if (_inCatalog)
+                              _buildModeBLessonCatalog(
                                 db,
                                 hw.activeDate,
                                 t,
                                 accent,
                               )
-                            else if (_mode == _Step2Mode.lesson)
-                              _buildModeBLessonCatalog(
+                            else if (_usesBooks)
+                              _buildModeAPageKeypad(
                                 db,
                                 hw.activeDate,
                                 t,
@@ -680,7 +824,9 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
       contentPadding: const EdgeInsets.symmetric(horizontal: 16),
       minTileHeight: 62,
       leading: Icon(
-        b.entry.kind == BookKind.lesson
+        b.entry.kind == BookKind.manual
+            ? Icons.edit_note_rounded
+            : b.entry.kind == BookKind.lesson
             ? Icons.library_books_outlined
             : Icons.menu_book_rounded,
         size: 22,
@@ -1021,53 +1167,10 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          decoration: BoxDecoration(
-            color: accent.withValues(alpha: .075),
-            borderRadius: BorderRadius.circular(18),
-          ),
-          padding: EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: compact ? 6 : 12,
-          ),
-          child: Row(
+        _modeHeader(
+          accent,
+          Row(
             children: [
-              TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: accent,
-                  minimumSize: const Size(64, 50),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                ),
-                onPressed: () {
-                  setState(() {
-                    _usePagePrefix = !_usePagePrefix;
-                    if (_usePagePrefix &&
-                        RegExp(r'^\d').hasMatch(_detailText)) {
-                      _detailText = 'P$_detailText';
-                    } else if (!_usePagePrefix && _detailText.startsWith('P')) {
-                      _detailText = _detailText.substring(1);
-                    }
-                  });
-                },
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _usePagePrefix ? '页码' : '序号',
-                      style: const TextStyle(fontSize: 16),
-                    ),
-                    const SizedBox(width: 6),
-                    const Icon(Icons.swap_horiz_rounded, size: 18),
-                  ],
-                ),
-              ),
-              SizedBox(
-                height: 24,
-                child: VerticalDivider(
-                  width: 24,
-                  color: accent.withValues(alpha: .18),
-                ),
-              ),
               Expanded(
                 child: Text(
                   detail.isEmpty ? (_usePagePrefix ? '点选页码' : '点选序号') : detail,

@@ -20,6 +20,8 @@ import '../widgets/dialogs/weekly_overview_dialog.dart';
 import '../widgets/dock/bottom_dock.dart';
 import '../widgets/dock/dual_ring_menu.dart';
 import 'mini_window_view.dart';
+import '../../application/providers/device_usage.dart';
+import '../widgets/dialogs/setup_wizard.dart';
 
 /// Root screen switching seamlessly between Full Board Mode & Compact Mini Mode.
 class MainBoardScreen extends ConsumerStatefulWidget {
@@ -33,6 +35,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
   final GlobalKey _fabKey = GlobalKey();
   final FocusNode _shortcutFocus = FocusNode();
 
+  bool _setupChecked = false;
   bool _ringOpen = false;
   bool _zoomPopoverOpen = false;
   Offset _fabCenter = Offset.zero;
@@ -110,6 +113,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
   }
 
   void _openOverview() {
+    ref.read(deviceUsageProvider).record(UsageEvent.overview);
     final hw = ref.read(homeworkControllerProvider);
     setState(() => _zoomPopoverOpen = false);
     unawaited(
@@ -232,6 +236,14 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
       },
     );
 
+    if (hwState.loaded && !_setupChecked && !shellState.isMiniMode) {
+      _setupChecked = true;
+      if (!ref.read(deviceUsageProvider).finished) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(openSetup(context, first: true));
+        });
+      }
+    }
     if (shellState.isMiniMode) {
       return MiniWindowView(
         db: hwState.db,

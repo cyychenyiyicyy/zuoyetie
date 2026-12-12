@@ -11,8 +11,10 @@ class HomeworkItem {
     this.lessonTitle = '',
     required this.ts,
     this.source,
+    this.manual = false,
   });
 
+  final bool manual;
   final String id;
   final String book;
   final String detail;
@@ -36,9 +38,11 @@ class HomeworkItem {
     int? ts,
     String? source,
     bool clearSource = false,
+    bool? manual,
   }) {
     return HomeworkItem(
       id: id ?? this.id,
+      manual: manual ?? this.manual,
       book: book ?? this.book,
       detail: detail ?? this.detail,
       due: due ?? this.due,
@@ -58,6 +62,7 @@ class HomeworkItem {
       'note': note,
       'lessonTitle': lessonTitle,
       'ts': ts,
+      if (manual) 'manual': true,
     };
     if (source == 'ai-lab') {
       map['source'] = 'ai-lab';
@@ -74,11 +79,12 @@ class HomeworkItem {
     final ts = rawTs is num
         ? rawTs.toInt()
         : (int.tryParse(rawTs?.toString() ?? '') ??
-            DateTime.now().millisecondsSinceEpoch);
+              DateTime.now().millisecondsSinceEpoch);
     final src = raw['source']?.toString();
     return HomeworkItem(
       id: rawId.isEmpty ? IdGenerator.next() : rawId,
       book: book,
+      manual: raw['manual'] == true,
       detail: (raw['detail'] ?? '').toString().trim(),
       due: (raw['due'] ?? '').toString().trim(),
       note: (raw['note'] ?? '').toString().trim(),

@@ -1,4 +1,8 @@
 import 'dart:io';
+
+import 'package:zuoyetie/application/providers/device_usage.dart';
+import 'package:zuoyetie/core/constants/subjects.dart';
+
 import 'dart:convert';
 
 import 'package:file_selector/file_selector.dart';
@@ -632,5 +636,150 @@ void main() {
       await tap(find.text('取消'));
       expect(repo._db.styles['math']!.stickers, hasLength(2));
     },
+  );
+  testWidgets(
+    'first start applies setup drafts once and manual entry survives switching modes',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final font = enabled ? await tester.runAsync(_loadRealFonts) : null;
+      final repo = _InMemoryHomeworkRepo(HomeworkDb.blank());
+      final device = DeviceUsage.memory(finished: false);
+      final key = GlobalKey();
+      Future<void> show() async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              homeworkRepositoryProvider.overrideWithValue(repo),
+              deviceUsageProvider.overrideWithValue(device),
+            ],
+            child: RepaintBoundary(
+              key: key,
+              child: MaterialApp(
+                debugShowCheckedModeBanner: false,
+                locale: const Locale('zh', 'CN'),
+                supportedLocales: const [Locale('zh', 'CN')],
+                localizationsDelegates: GlobalMaterialLocalizations.delegates,
+                theme: _withFont(AppTheme.build('light'), font),
+                home: const MainBoardScreen(),
+              ),
+            ),
+          ),
+        );
+        if (!device.finished) {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.pump(const Duration(milliseconds: 500));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 300)),
+          );
+          await tester.pump();
+          expect(find.byKey(const ValueKey('brand-intro')), findsOneWidget);
+          await _captureToFile(tester, key, '31-opening.png');
+        }
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> shot(String name) async {
+        if (!enabled) return;
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 300)),
+        );
+        await tester.pumpAndSettle();
+        await _captureToFile(tester, key, '$name.png');
+      }
+
+      Future<void> click(Finder f) async {
+        await tester.ensureVisible(f);
+        await tester.pumpAndSettle();
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: f.toString());
+      }
+
+      Future<void> press(String s) => click(find.text(s).last);
+      await show();
+      expect(find.text('欢迎使用作业帖'), findsOneWidget);
+      await shot('25-welcome');
+      await press('开始设置');
+      await click(find.byKey(const ValueKey('subject-english')));
+      await shot('26-select-subjects');
+      await press('下一步');
+      await press('新增常用词');
+      await tester.enterText(find.byType(TextFormField).last, '晨读');
+      await press('保存');
+      await press('新增作业本');
+      await tester.enterText(find.byType(TextFormField).last, '周练本');
+      await press('自己填写');
+      await press('保存');
+      await shot('27-materials');
+      expect(repo._db.archived, isEmpty);
+      await press('下一步');
+      expect(device.enabled, isFalse);
+      await shot('28-preferences');
+      await click(find.byKey(const ValueKey('usage-opt-in')));
+      await press('进入作业帖');
+      expect(device.finished, isTrue);
+      expect(device.enabled, isTrue);
+      expect(repo._db.archived, contains('english'));
+      expect(repo._db.wordsOf('chinese'), contains('晨读'));
+      expect(repo._db.booksOf('chinese').last.kind, BookKind.manual);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await show();
+      expect(find.text('欢迎使用作业帖'), findsNothing);
+      await press('添加作业');
+      await press('语文');
+      await press('周练本');
+      final manual = find.descendant(
+        of: find.byKey(const ValueKey('manual-detail')),
+        matching: find.byType(TextField),
+      );
+      expect(manual, findsOneWidget);
+      await tester.enterText(manual, '阅读课文，抄写最后一段');
+      Future<void> cycle() => click(find.byKey(const ValueKey('entry-switch')));
+      await cycle();
+      await press('6');
+      await cycle();
+      expect(find.text('序号'), findsOneWidget);
+      await cycle();
+      expect(find.text('阅读课文，抄写最后一段'), findsOneWidget);
+      await cycle();
+      expect(find.text('P6'), findsOneWidget);
+      await cycle();
+      await cycle();
+      await press('截止时间');
+      await press('明天交');
+      await press('应用');
+      await shot('29-manual-entry');
+      await press('添加到今天');
+      final item = repo._db
+          .itemsFor(ZuoyetieDateUtils.todayKey(), 'chinese')
+          .single;
+      expect(item.manual, isTrue);
+      expect(item.detail, '阅读课文，抄写最后一段');
+      expect(item.lessonTitle, isEmpty);
+      expect(item.due, '明天交');
+      expect(device.count(UsageEvent.manual), 1);
+      await press('设置');
+      await press('引导与隐私');
+      await shot('30-local-usage');
+      await press('查看日志');
+      expect(find.text('本机使用日志'), findsOneWidget);
+      await shot('32-logs');
+      await click(find.byTooltip('关闭日志'));
+      await click(find.byKey(const ValueKey('usage-opt-in')));
+      expect(device.enabled, isFalse);
+      expect(device.total, 0);
+      await press('重新打开使用引导');
+      await press('开始设置');
+      await click(find.byKey(const ValueKey('subject-english')));
+      await press('取消');
+      expect(repo._db.archived, contains('english'));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    skip: !enabled,
   );
 }

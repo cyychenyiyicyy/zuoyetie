@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'device_usage.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
@@ -148,7 +150,13 @@ class HomeworkController extends Notifier<HomeworkState> {
   }
 
   Future<void> _init() async {
-    final db = await _repo.load();
+    final HomeworkDb db;
+    try {
+      db = await _repo.load();
+    } catch (_) {
+      ref.read(deviceUsageProvider).record(UsageEvent.loadFailed);
+      rethrow;
+    }
 
     _lastSyncedHash = _syncRepo.computeSyncHash(db);
     final syncState = _computeInitialSyncStatus(db);
@@ -199,7 +207,12 @@ class HomeworkController extends Notifier<HomeworkState> {
       pendingUndo: undo,
       clearUndo: undo == null,
     );
-    await _repo.save(nextDb);
+    try {
+      await _repo.save(nextDb);
+    } catch (_) {
+      ref.read(deviceUsageProvider).record(UsageEvent.writeFailed);
+      rethrow;
+    }
 
     if (hotSubjectId != null) {
       _hotFlashTimer?.cancel();
@@ -268,6 +281,7 @@ class HomeworkController extends Notifier<HomeworkState> {
     String lessonTitle = '',
     String? source,
     String? dateKey,
+    bool manual = false,
   }) async {
     final cleanBook = book.trim();
     if (cleanBook.isEmpty ||
@@ -280,6 +294,7 @@ class HomeworkController extends Notifier<HomeworkState> {
     final item = HomeworkItem(
       id: IdGenerator.next(),
       book: cleanBook,
+      manual: manual,
       detail: detail.trim(),
       due: due.trim(),
       note: note.trim(),
@@ -333,6 +348,7 @@ class HomeworkController extends Notifier<HomeworkState> {
       state.db.copyWith(days: nextDays, recentPages: nextRecent),
       hotSubjectId: subjectId,
     );
+    ref.read(deviceUsageProvider).record(UsageEvent.edit);
   }
 
   Future<void> deleteHomework({
@@ -355,6 +371,7 @@ class HomeworkController extends Notifier<HomeworkState> {
       prev.copyWith(days: nextDays),
       undo: UndoSnapshot(label: '已删除 1 条作业', previousDb: prev),
     );
+    ref.read(deviceUsageProvider).record(UsageEvent.remove);
   }
 
   Future<void> clearSubject(String subjectId, {String? dateKey}) async {
@@ -448,6 +465,22 @@ class HomeworkController extends Notifier<HomeworkState> {
     await _commit(state.db.copyWith(books: nextBooks));
   }
 
+  Future<void> applySetup(HomeworkDb draft) async {
+    if (draft.subjects.isEmpty) throw ArgumentError('请至少保留一个科目');
+    final next = state.db.copyWith(
+      archived: draft.archived,
+      profiles: draft.profiles,
+      books: draft.books,
+      words: draft.words,
+      prefs: draft.prefs,
+      aiOrder: const {},
+    );
+    await _repo.save(next);
+    state = state.copyWith(db: next, clearUndo: true);
+    _scheduleAutoSync();
+    _scheduleAiOrderRefresh();
+  }
+
   Future<void> saveProfile(SubjectProfile p) async {
     final db = state.db;
     if (db.allSubjects.any((s) => s.id != p.id && s.name == p.name)) {
@@ -477,6 +510,7 @@ class HomeworkController extends Notifier<HomeworkState> {
     if (style != null) styles[id] = style;
     if (theme != null) bg[id] = CardBgConfig(on: 1, theme: theme);
     await _commit(db.copyWith(styles: styles, cardBg: bg));
+    if (style != null) ref.read(deviceUsageProvider).record(UsageEvent.style);
   }
 
   Future<void> resetMaterials(String id) async {

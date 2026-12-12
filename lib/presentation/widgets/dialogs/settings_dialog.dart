@@ -9,6 +9,7 @@ import '../../../application/providers/desktop_shell_controller.dart';
 import '../../../application/providers/homework_controller.dart';
 import '../../../core/constants/app_constants.dart';
 import 'subject_settings.dart';
+import 'setup_wizard.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../domain/entities/homework_db.dart';
 import '../../../domain/entities/update_manifest.dart';
@@ -44,7 +45,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   @override
   void initState() {
     super.initState();
-    _tab = widget.initialTab.clamp(0, 4);
+    _tab = widget.initialTab.clamp(0, 5);
     final db = ref.read(homeworkControllerProvider).db;
     _apiKeyCtrl.text = db.ai.key;
     _customBaseCtrl.text = db.ai.base;
@@ -142,6 +143,12 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     selected: _tab == 3,
                     onTap: () => setState(() => _tab = 3),
                   ),
+                  _RailTab(
+                    icon: Icons.privacy_tip_outlined,
+                    label: '引导与隐私',
+                    selected: _tab == 5,
+                    onTap: () => setState(() => _tab = 5),
+                  ),
                   const Spacer(),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -170,6 +177,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                             '云同步与 AI',
                             '数据管理',
                             '卡片样式',
+                            '引导与隐私',
                           ][_tab],
                           style: TextStyle(
                             fontSize: 22,
@@ -192,6 +200,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                           0 => _buildDisplayTab(hwState.db, t),
                           1 => const SubjectSettings(),
                           4 => const SubjectSettings(studio: true),
+                          5 => const UsageSettings(),
                           2 => _buildSyncAiTab(hwState.db, t),
                           _ => _buildDataTab(hwState, t),
                         },
