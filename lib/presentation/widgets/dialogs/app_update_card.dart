@@ -1,0 +1,628 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import '../../../application/providers/homework_controller.dart';
+import '../../../core/constants/app_constants.dart';
+import '../../../core/theme/zuoyetie_tokens.dart';
+import '../../../data/repositories/signed_update_repository.dart';
+import '../../../domain/entities/homework_db.dart';
+import '../../../domain/entities/update_manifest.dart';
+import '../../common/zuoyetie_snackbar.dart';
+
+/// Built-in GitHub Releases updater panel supporting:
+/// - Preview (Pre-release) opt-in toggle
+/// - Domestic acceleration mirror toggle + custom mirror prefix with auto fallback
+/// - In-app streaming download with live progress, speed, cancel, SHA-256 check,
+///   and one-click installer launch / reveal in file manager.
+class AppUpdateCard extends ConsumerStatefulWidget {
+  const AppUpdateCard({super.key});
+
+  @override
+  ConsumerState<AppUpdateCard> createState() => _AppUpdateCardState();
+}
+
+class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
+  final TextEditingController _mirrorCtrl = TextEditingController();
+  bool _checking = false;
+  bool _downloading = false;
+  bool _cancelRequested = false;
+  UpdateCheckResult? _result;
+  UpdateReleaseAsset? _selectedAsset;
+  UpdateDownloadProgress? _progress;
+  UpdateDownloadResult? _downloaded;
+  String _downloadError = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _mirrorCtrl.text = ref.read(homeworkControllerProvider).db.update.customMirror;
+  }
+
+  @override
+  void dispose() {
+    _mirrorCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveMirror(UpdatePrefs current) async {
+    final val = _mirrorCtrl.text.trim();
+    if (val.isNotEmpty &&
+        !(val.startsWith('http://') || val.startsWith('https://'))) {
+      showZuoyetieSnackBar(
+        context,
+        '自定义加速前缀请以 http:// 或 https:// 开头',
+        isError: true,
+      );
+      return;
+    }
+    await ref
+        .read(homeworkControllerProvider.notifier)
+        .updateUpdatePrefs(current.copyWith(customMirror: val));
+    if (mounted) {
+      showZuoyetieSnackBar(
+        context,
+        val.isEmpty ? '已恢复使用内置加速节点' : '已保存自定义加速节点',
+        icon: Icons.check_circle_outline_rounded,
+      );
+    }
+  }
+
+  Future<void> _checkUpdates(UpdatePrefs prefs) async {
+    if (_checking || _downloading) return;
+    setState(() {
+      _checking = true;
+      _downloadError = '';
+      _downloaded = null;
+      _progress = null;
+    });
+    final res = await ref
+        .read(updateRepositoryProvider)
+        .checkForUpdates(
+          includePreRelease: prefs.checkPreview,
+          useMirror: prefs.useMirror,
+          customMirror: prefs.customMirror,
+        );
+    if (!mounted) return;
+    setState(() {
+      _checking = false;
+      _result = res;
+      _selectedAsset = res.recommendedAsset;
+    });
+  }
+
+  Future<String> _resolveDownloadDir() async {
+    try {
+      final downloads = await getDownloadsDirectory();
+      if (downloads != null) {
+        return p.join(downloads.path, 'Zuoyetie-Updates');
+      }
+    } catch (_) {
+      // Fallback to data directory
+    }
+    final dataDir = await ref
+        .read(homeworkRepositoryProvider)
+        .getDataDirectoryPath();
+    return p.join(dataDir, 'updates');
+  }
+
+  Future<void> _startDownload(UpdatePrefs prefs) async {
+    final asset = _selectedAsset ?? _result?.recommendedAsset;
+    if (asset == null || _downloading) return;
+
+    setState(() {
+      _downloading = true;
+      _cancelRequested = false;
+      _downloadError = '';
+      _downloaded = null;
+      _progress = UpdateDownloadProgress(
+        receivedBytes: 0,
+        totalBytes: asset.size,
+        bytesPerSecond: 0,
+        sourceLabel: prefs.useMirror ? '正在连接加速节点...' : '正在连接 GitHub...',
+      );
+    });
+
+    try {
+      final destDir = await _resolveDownloadDir();
+      final result = await ref
+          .read(updateRepositoryProvider)
+          .downloadReleaseAsset(
+            asset: asset,
+            destinationDir: destDir,
+            useMirror: prefs.useMirror,
+            customMirror: prefs.customMirror,
+            isCancelled: () => _cancelRequested,
+            onProgress: (p) {
+              if (mounted) {
+                setState(() => _progress = p);
+              }
+            },
+          );
+      if (!mounted) return;
+      setState(() {
+        _downloading = false;
+        _downloaded = result;
+      });
+      showZuoyetieSnackBar(
+        context,
+        result.sha256Verified
+            ? '安装包下载完成并通过 SHA-256 校验'
+            : '安装包已下载：${p.basename(result.filePath)}',
+        icon: Icons.download_done_rounded,
+      );
+    } on UpdateCancelledException {
+      if (!mounted) return;
+      setState(() {
+        _downloading = false;
+        _progress = null;
+        _downloadError = '已取消下载';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      setState(() {
+        _downloading = false;
+        _downloadError = msg;
+      });
+      showZuoyetieSnackBar(context, '下载失败：$msg', isError: true);
+    }
+  }
+
+  Future<void> _launchInstaller(String filePath) async {
+    try {
+      if (Platform.isWindows) {
+        await Process.start(filePath, const <String>[], mode: ProcessStartMode.detached);
+        if (mounted) {
+          showZuoyetieSnackBar(
+            context,
+            '已启动安装程序，请先从托盘退出当前窗口以完成覆盖更新',
+            icon: Icons.rocket_launch_rounded,
+          );
+        }
+      } else if (Platform.isLinux) {
+        await Process.start(
+          'xdg-open',
+          <String>[filePath],
+          mode: ProcessStartMode.detached,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showZuoyetieSnackBar(context, '无法启动安装程序：$e', isError: true);
+      }
+    }
+  }
+
+  Future<void> _openContainingFolder(String filePath) async {
+    try {
+      if (Platform.isWindows) {
+        await Process.start(
+          'explorer.exe',
+          <String>['/select,', filePath],
+          mode: ProcessStartMode.detached,
+        );
+      } else if (Platform.isLinux) {
+        await Process.start(
+          'xdg-open',
+          <String>[p.dirname(filePath)],
+          mode: ProcessStartMode.detached,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showZuoyetieSnackBar(context, '无法打开目录：$e', isError: true);
+      }
+    }
+  }
+
+  String _formatBytes(int bytes) {
+    if (bytes <= 0) return '0 B';
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+  }
+
+  String _formatSpeed(double bps) {
+    if (bps <= 0) return '';
+    if (bps < 1024 * 1024) return '${(bps / 1024).toStringAsFixed(0)} KB/s';
+    return '${(bps / (1024 * 1024)).toStringAsFixed(2)} MB/s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = ref.watch(homeworkControllerProvider).db.update;
+    final ctrl = ref.read(homeworkControllerProvider.notifier);
+    final t = ZuoyetieTokens.of(context);
+    final res = _result;
+    final activeAsset = _selectedAsset ?? res?.recommendedAsset;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: t.surfaceContainer,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              const Expanded(
+                child: Text(
+                  '应用更新（应用内下载与加速）',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  color: t.primaryContainer,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  'v${AppConstants.appVersion}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: t.onPrimaryContainer,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.tonalIcon(
+                key: const ValueKey('check-update-btn'),
+                onPressed: _checking || _downloading
+                    ? null
+                    : () => _checkUpdates(prefs),
+                icon: _checking
+                    ? const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.system_update_alt_rounded, size: 17),
+                label: Text(_checking ? '检查中...' : '检查更新'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Material(
+            type: MaterialType.transparency,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                SwitchListTile(
+                  key: const ValueKey('update-preview-switch'),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('检查预览版本（Pre-release）'),
+                  subtitle: const Text('开启后同步检测 GitHub 预览构建，关闭则仅接收正式版'),
+                  value: prefs.checkPreview,
+                  onChanged: _downloading
+                      ? null
+                      : (v) => ctrl.updateUpdatePrefs(
+                          prefs.copyWith(checkPreview: v),
+                        ),
+                ),
+                SwitchListTile(
+                  key: const ValueKey('update-mirror-switch'),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('开启加速下载'),
+                  subtitle: const Text('优先通过内置加速节点拉取版本与安装包，异常时自动回退 GitHub 直连'),
+                  value: prefs.useMirror,
+                  onChanged: _downloading
+                      ? null
+                      : (v) => ctrl.updateUpdatePrefs(
+                          prefs.copyWith(useMirror: v),
+                        ),
+                ),
+                if (prefs.useMirror) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('update-custom-mirror'),
+                          controller: _mirrorCtrl,
+                          enabled: !_downloading,
+                          decoration: const InputDecoration(
+                            labelText: '自定义加速节点前缀（可选，留空自动轮询内置节点）',
+                            hintText: '例如：https://gh-proxy.com/',
+                            isDense: true,
+                          ),
+                          onSubmitted: (_) => _saveMirror(prefs),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: _downloading
+                            ? null
+                            : () => _saveMirror(prefs),
+                        child: const Text('保存节点'),
+                      ),
+                    ],
+                  ),
+                ],
+                if (res != null) ...<Widget>[
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: t.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: res.hasUpdate
+                            ? t.primary.withValues(alpha: 0.45)
+                            : t.outlineVariant,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            Icon(
+                              res.hasUpdate
+                                  ? Icons.new_releases_rounded
+                                  : Icons.verified_rounded,
+                              size: 19,
+                              color: res.hasUpdate
+                                  ? t.primary
+                                  : const Color(0xFF2E9E5B),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                res.message,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                            ),
+                            if (res.tagName.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: res.isPreRelease
+                                      ? t.tertiaryContainer
+                                      : t.primaryContainer,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  res.isPreRelease ? '预览版' : '正式版',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: res.isPreRelease
+                                        ? t.onTertiaryContainer
+                                        : t.onPrimaryContainer,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        if (res.releaseNotes.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 8),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 110),
+                            child: SingleChildScrollView(
+                              child: Text(
+                                res.releaseNotes,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: t.onSurfaceVariant,
+                                  height: 1.45,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (res.platformAssets.length > 1) ...<Widget>[
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: <Widget>[
+                              for (final asset in res.platformAssets)
+                                ChoiceChip(
+                                  label: Text(
+                                    '${asset.name} (${_formatBytes(asset.size)})',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                  selected: activeAsset?.name == asset.name,
+                                  onSelected: _downloading
+                                      ? null
+                                      : (_) => setState(
+                                          () => _selectedAsset = asset,
+                                        ),
+                                ),
+                            ],
+                          ),
+                        ],
+                        if (_downloading && _progress != null) ...<Widget>[
+                          const SizedBox(height: 12),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(999),
+                            child: LinearProgressIndicator(
+                              value: _progress!.fraction,
+                              minHeight: 7,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  '${_formatBytes(_progress!.receivedBytes)}'
+                                  '${_progress!.totalBytes > 0 ? ' / ${_formatBytes(_progress!.totalBytes)}' : ''}'
+                                  '${_progress!.bytesPerSecond > 0 ? '  ·  ${_formatSpeed(_progress!.bytesPerSecond)}' : ''}'
+                                  '  ·  ${_progress!.sourceLabel}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: t.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () =>
+                                    setState(() => _cancelRequested = true),
+                                child: const Text('取消下载'),
+                              ),
+                            ],
+                          ),
+                        ],
+                        if (_downloadError.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 8),
+                          Text(
+                            _downloadError,
+                            style: TextStyle(fontSize: 12, color: t.error),
+                          ),
+                        ],
+                        if (_downloaded != null) ...<Widget>[
+                          const SizedBox(height: 10),
+                          Row(
+                            children: <Widget>[
+                              Icon(
+                                _downloaded!.sha256Verified
+                                    ? Icons.verified_user_rounded
+                                    : Icons.download_done_rounded,
+                                size: 17,
+                                color: const Color(0xFF2E9E5B),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  '${_downloaded!.sha256Verified ? 'SHA-256 校验通过' : '下载完成'}（${_downloaded!.sourceLabel}）：${p.basename(_downloaded!.filePath)}',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF2E9E5B),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: <Widget>[
+                              FilledButton.icon(
+                                onPressed: () =>
+                                    _launchInstaller(_downloaded!.filePath),
+                                icon: const Icon(
+                                  Icons.install_desktop_rounded,
+                                  size: 17,
+                                ),
+                                label: Text(
+                                  Platform.isWindows ? '立即安装' : '打开安装包',
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () => _openContainingFolder(
+                                  _downloaded!.filePath,
+                                ),
+                                icon: const Icon(
+                                  Icons.folder_open_rounded,
+                                  size: 17,
+                                ),
+                                label: const Text('打开所在目录'),
+                              ),
+                              if (Platform.isLinux &&
+                                  _downloaded!.filePath.endsWith('.deb'))
+                                TextButton.icon(
+                                  onPressed: () async {
+                                    await Clipboard.setData(
+                                      ClipboardData(
+                                        text:
+                                            'sudo apt install "${_downloaded!.filePath}"',
+                                      ),
+                                    );
+                                    if (context.mounted) {
+                                      showZuoyetieSnackBar(
+                                        context,
+                                        '已复制终端安装命令',
+                                        icon: Icons.copy_rounded,
+                                      );
+                                    }
+                                  },
+                                  icon: const Icon(Icons.copy_rounded, size: 16),
+                                  label: const Text('复制 apt 安装命令'),
+                                ),
+                            ],
+                          ),
+                        ] else if (!_downloading && activeAsset != null) ...<Widget>[
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: <Widget>[
+                              if (res.hasUpdate)
+                                FilledButton.icon(
+                                  key: const ValueKey('download-update-btn'),
+                                  onPressed: () => _startDownload(prefs),
+                                  icon: const Icon(
+                                    Icons.download_rounded,
+                                    size: 17,
+                                  ),
+                                  label: Text(
+                                    '应用内下载 (${_formatBytes(activeAsset.size)})',
+                                  ),
+                                )
+                              else
+                                OutlinedButton.icon(
+                                  key: const ValueKey('download-update-btn'),
+                                  onPressed: () => _startDownload(prefs),
+                                  icon: const Icon(
+                                    Icons.download_rounded,
+                                    size: 17,
+                                  ),
+                                  label: Text(
+                                    '重新下载安装包 (${_formatBytes(activeAsset.size)})',
+                                  ),
+                                ),
+                              if (res.releaseUrl.isNotEmpty)
+                                TextButton.icon(
+                                  onPressed: () async {
+                                    await Clipboard.setData(
+                                      ClipboardData(text: res.releaseUrl),
+                                    );
+                                    if (context.mounted) {
+                                      showZuoyetieSnackBar(
+                                        context,
+                                        '已复制发布页链接',
+                                        icon: Icons.link_rounded,
+                                      );
+                                    }
+                                  },
+                                  icon: const Icon(Icons.link_rounded, size: 16),
+                                  label: const Text('复制发布页链接'),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

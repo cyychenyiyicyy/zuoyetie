@@ -1,4 +1,11 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:path/path.dart' as p;
 import 'package:zuoyetie/data/repositories/signed_update_repository.dart';
 import 'package:zuoyetie/domain/entities/update_manifest.dart';
 
@@ -46,10 +53,138 @@ void main() {
       expect(await repo.verifyManifestSignature(badSig), isFalse);
     });
 
-    test('compares semantic versions properly', () {
+    test('compares semantic and pre-release versions properly', () {
       expect(SignedUpdateRepository.compareVersions('1.1.0', '1.0.9'), greaterThan(0));
       expect(SignedUpdateRepository.compareVersions('1.0.0', '1.0.0'), 0);
       expect(SignedUpdateRepository.compareVersions('0.9.9', '1.0.0'), lessThan(0));
+      expect(SignedUpdateRepository.compareVersions('1.5.0', '1.5.0-beta.2'), greaterThan(0));
+      expect(SignedUpdateRepository.compareVersions('1.5.0-beta.2', '1.5.0-beta.1'), greaterThan(0));
+    });
+
+    test('filters pre-releases unless includePreRelease is enabled and selects OS assets', () async {
+      final releasesPayload = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'tag_name': 'v2.0.0-beta.1',
+          'prerelease': true,
+          'draft': false,
+          'html_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/tag/v2.0.0-beta.1',
+          'body': 'Beta preview build',
+          'published_at': '2026-12-13T00:00:00Z',
+          'assets': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'name': 'zuoyetie_2.0.0-beta.1_amd64.deb',
+              'size': 8000000,
+              'browser_download_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/download/v2.0.0-beta.1/zuoyetie_2.0.0-beta.1_amd64.deb',
+            },
+            <String, dynamic>{
+              'name': 'Zuoyetie-2.0.0-beta.1-linux-x64.tar.gz',
+              'size': 9000000,
+              'browser_download_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/download/v2.0.0-beta.1/Zuoyetie-2.0.0-beta.1-linux-x64.tar.gz',
+            },
+          ],
+        },
+        <String, dynamic>{
+          'tag_name': 'v1.9.0',
+          'prerelease': false,
+          'draft': false,
+          'html_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/tag/v1.9.0',
+          'body': 'Stable release',
+          'published_at': '2026-12-12T00:00:00Z',
+          'assets': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'name': 'Zuoyetie-1.9.0-Setup-x64.exe',
+              'size': 12000000,
+              'browser_download_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/download/v1.9.0/Zuoyetie-1.9.0-Setup-x64.exe',
+            },
+            <String, dynamic>{
+              'name': 'Zuoyetie-1.9.0-Setup-x64.exe.sha256',
+              'size': 96,
+              'browser_download_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/download/v1.9.0/Zuoyetie-1.9.0-Setup-x64.exe.sha256',
+            },
+          ],
+        },
+      ];
+
+      final client = MockClient((req) async {
+        return http.Response(jsonEncode(releasesPayload), 200);
+      });
+      final repo = SignedUpdateRepository(client: client);
+
+      final stable = await repo.checkForUpdates(
+        includePreRelease: false,
+        targetOs: 'windows',
+      );
+      expect(stable.hasUpdate, isTrue);
+      expect(stable.isPreRelease, isFalse);
+      expect(stable.latestVersion, '1.9.0');
+      expect(stable.recommendedAsset?.name, 'Zuoyetie-1.9.0-Setup-x64.exe');
+      expect(stable.recommendedAsset?.sha256Url, endsWith('.sha256'));
+
+      final preview = await repo.checkForUpdates(
+        includePreRelease: true,
+        targetOs: 'linux',
+      );
+      expect(preview.hasUpdate, isTrue);
+      expect(preview.isPreRelease, isTrue);
+      expect(preview.latestVersion, '2.0.0-beta.1');
+      expect(preview.platformAssets, hasLength(2));
+      expect(preview.recommendedAsset?.name, endsWith('.deb'));
+    });
+
+    test('downloadReleaseAsset falls back across acceleration mirrors and verifies SHA-256', () async {
+      final payloadBytes = utf8.encode('fake-installer-binary-content-v1.5.0');
+      final digest = await Sha256().hash(payloadBytes);
+      final hex = digest.bytes
+          .map((b) => b.toRadixString(16).padLeft(2, '0'))
+          .join();
+
+      final requestedUrls = <String>[];
+      final client = MockClient.streaming((req, _) async {
+        requestedUrls.add(req.url.toString());
+        if (req.url.toString().startsWith('https://bad-mirror.example/')) {
+          return http.StreamedResponse(const Stream<List<int>>.empty(), 502);
+        }
+        if (req.url.toString().endsWith('.sha256')) {
+          final body = utf8.encode('$hex  Zuoyetie-1.5.0-Setup-x64.exe\n');
+          return http.StreamedResponse(
+            Stream<List<int>>.value(body),
+            200,
+            contentLength: body.length,
+          );
+        }
+        return http.StreamedResponse(
+          Stream<List<int>>.value(payloadBytes),
+          200,
+          contentLength: payloadBytes.length,
+          headers: const <String, String>{
+            'content-type': 'application/octet-stream',
+          },
+        );
+      });
+
+      final repo = SignedUpdateRepository(client: client);
+      final tmpDir = await Directory.systemTemp.createTemp('zuoyetie_upd_test_');
+      addTearDown(() async {
+        if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+      });
+
+      final result = await repo.downloadReleaseAsset(
+        asset: const UpdateReleaseAsset(
+          name: 'Zuoyetie-1.5.0-Setup-x64.exe',
+          downloadUrl: 'https://github.com/cyychenyiyicyy/zuoyetie/releases/download/v1.5.0/Zuoyetie-1.5.0-Setup-x64.exe',
+          size: 36,
+          sha256Url: 'https://github.com/cyychenyiyicyy/zuoyetie/releases/download/v1.5.0/Zuoyetie-1.5.0-Setup-x64.exe.sha256',
+        ),
+        destinationDir: tmpDir.path,
+        useMirror: true,
+        customMirror: 'https://bad-mirror.example/',
+      );
+
+      expect(requestedUrls.first, startsWith('https://bad-mirror.example/'));
+      expect(result.sha256Verified, isTrue);
+      expect(result.sha256Hex, hex);
+      expect(File(result.filePath).existsSync(), isTrue);
+      expect(p.basename(result.filePath), 'Zuoyetie-1.5.0-Setup-x64.exe');
     });
   });
 }

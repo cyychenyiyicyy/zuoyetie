@@ -7,7 +7,7 @@
 **专为教室大屏打造的跨平台原生每日作业看板**
 
 采用 **Flutter 3.50+ · Skia · Clean Architecture · Riverpod** 原生构建  
-离线优先 · 触屏极速录入 · 自由卡片贴纸 · 多 Provider AI 语音辅助 · 支持 Windows 与 Linux / 统信 UOS 20
+离线优先 · 触屏极速录入 · 自由卡片贴纸 · 多 Provider AI 语音辅助 · 支持 Windows 与全部主流 Linux 发行版
 
 <p>
   <a href="https://github.com/cyychenyiyicyy/zuoyetie/releases/latest">
@@ -19,7 +19,7 @@
   <a href="https://github.com/cyychenyiyicyy/zuoyetie/actions/workflows/desktop-ci.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/cyychenyiyicyy/zuoyetie/desktop-ci.yml?branch=main&style=flat-square&label=Desktop%20CI" alt="Desktop CI" />
   </a>
-  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20UOS%2020-3B82F6?style=flat-square" alt="Platforms" />
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-3B82F6?style=flat-square" alt="Platforms" />
   <img src="https://img.shields.io/badge/Flutter-3.50%2B-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter 3.50+" />
 </p>
 
@@ -67,14 +67,14 @@
 </table>
 
 <details>
-<summary><b>展开查看更多界面截图（自由贴纸 / 置顶小窗 / 少量作业优化 / 双方案 AI 配置）</b></summary>
+<summary><b>展开查看更多界面截图（少量作业优化 / 双方案 AI 配置 / 自由贴纸 / 置顶小窗）</b></summary>
 <br />
 <table>
   <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/33-sparse-board.png" alt="少量作业居中自适应看板" />
       <br />
-      <sub><b>少量作业智能居中</b> · 限定最佳宽度 + 适度放大 + 快速补充科目</sub>
+      <sub><b>少量作业无框居中排版</b> · 英雄舞台宽幅 + 适度放大 + 极简快速补充</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshots/19-cloud.png" alt="双方案 AI 与云端配置" />
@@ -103,14 +103,15 @@
 
 | 模块 | 能力说明 |
 |---|---|
-| **自适应智能看板** | **多科密集**时采用 LPT 贪心三列平衡 + 解析式 `autoFit` 防溢出；**少量作业（1–3 科）**时自动约束卡片最大宽度、启用光学居中与温和字号增益，并提供快速补充科目条，绝不空荡也不拉伸 |
-| **触屏极速录入** | 底部固定像素三段式希沃风工具栏 + 双环选科轮盘；内置 **9 科 250 课时教材目录**、数字页码键盘与智能续页、120 题号备注构建器；主页直达 **「自定义填写作业」**，点按单按钮即可在页码 / 序号 / 自己填写间轮换并保留草稿 |
+| **自适应智能看板** | **多科密集**时采用 LPT 贪心三列平衡 + 解析式 `autoFit` 防溢出；**少量作业（1–3 科）**时采用无框编辑部级抬头、最佳宽幅限制、光学居中与温和字号放大，后排清晰易读 |
+| **触屏极速录入** | 底部固定像素三段式希沃风工具栏 + 双环选科轮盘；内置 **9 科 250 课时教材目录**、数字页码键盘与智能续页、120 题号备注构建器；主页直达 **「自定义填写作业」**，单按钮即可在页码 / 序号 / 自己填写间轮换并保留草稿 |
 | **自由卡片与贴纸工坊** | 内置 20 套外置 WebP 水光气泡主题与插画；每科支持独立设计底色、圆角、阴影、字段布局与最多 **16 张本地透明贴纸**（拖动、缩放、旋转、图层排序与右侧文字避让） |
 | **双方案灵活 AI 接入** | **方案一（自配多 Provider）**：填写多个 OpenAI 兼容 LLM 与 ASR 接口密钥，支持顺序调整，**当首选模型不可用时自动顺延切换至下一个 Provider**，支持 JSON 一键导入导出；**方案二（自部署云端）**：填写自部署服务器地址与授权码，无私有硬编码依赖 |
+| **应用内更新与加速下载** | 内置 GitHub Releases 检查更新，可自由开关 **「检查预览版本」** 与 **「加速下载」**（多加速节点自动轮询并支持自定义加速前缀，异常自动回退直连），支持应用内流式进度下载、自动 SHA-256 校验与一键启动安装 |
 | **24/7 AI 课堂实验室** | 纯 Dart 实时音频流水线（80Hz 高通滤波 + 16kHz VAD 语音活动检测），配合严格**防幻觉原话与数字落地校验**，过滤收发卷等非作业口令，自动整理上墙 |
 | **桌面壳与单窗小窗** | 单窗无缝变形为无边框置顶小窗（记忆位置尺寸、9–18px 二分自适应免滚动条）；系统托盘常驻、单实例保护、全屏切换、Windows/Linux 开机静默后台自启（`--background`） |
-| **低配教室机友好** | Linux 默认关闭 Impeller 强制 **Skia 渲染**（避免老旧教室核显/无 GPU 软渲染劣化，支持 `ZUOYETIE_IMPELLER=1` 覆写）；每张卡片独立 `RepaintBoundary`；字号滑杆拖动零落盘 |
-| **隐私优先与数据互通** | 完全离线可用；本机使用日志**默认关闭**且仅存本地、绝不上传；支持原子写盘、脱敏 JSON 备份、Markdown / 2x 高清 PNG 分享图导出、Gitee 云同步与 Ed25519 签名更新校验 |
+| **全 Linux 与老旧硬件友好** | Linux 默认关闭 Impeller 强制 **Skia 渲染**（兼容老旧核显/软渲染，支持 `ZUOYETIE_IMPELLER=1` 覆写）；基于 `GLIBC ≤ 2.28` 兼容基线构建，同时提供通用 `.deb` 与跨发行版 `.tar.gz` 便携包 |
+| **隐私优先与数据互通** | 完全离线可用；本机使用日志**默认关闭**且仅存本地、绝不上传；支持原子写盘、脱敏 JSON 备份、Markdown / 2x 高清 PNG 分享图导出与 Gitee 云同步 |
 
 ---
 
@@ -120,8 +121,9 @@
 
 | 平台 | 推荐安装包 | 安装与升级说明 |
 |---|---|---|
-| **Windows 10 / 11 (x64)** | `Zuoyetie-x.y.z-Setup-x64.exe` | 双击运行一键安装至当前用户 `LocalAppData\Programs\Zuoyetie`，无需管理员权限；覆盖升级前请先从托盘退出，卸载时自动保留历史作业与设置 |
-| **Linux x64 / 统信 UOS 20** | `zuoyetie_x.y.z_amd64.deb` | 基于 Debian 10（`GLIBC ≤ 2.28`）工具链构建，双击用系统安装器安装，或执行 `sudo apt install ./zuoyetie_*.deb` |
+| **Windows 10 / 11 (x64)** | `Zuoyetie-x.y.z-Setup-x64.exe` | 双击一键安装至当前用户 `LocalAppData\Programs\Zuoyetie`，无需管理员权限；覆盖升级前请先从托盘退出，卸载时自动保留历史作业与设置 |
+| **Linux x64（Debian / Ubuntu / Mint / Deepin 等）** | `zuoyetie_x.y.z_amd64.deb` | 基于 `GLIBC ≤ 2.28` 兼容基线与通用桌面运行库依赖打包，双击安装或执行 `sudo apt install ./zuoyetie_*.deb` |
+| **Linux x64（Fedora / Arch / openSUSE 及任意发行版）** | `Zuoyetie-x.y.z-linux-x64.tar.gz` | 通用免安装便携包，解压后直接运行 `./zuoyetie`，或运行 `./install.sh` 注册桌面图标到 `~/.local` |
 
 > [!TIP]
 > **首次使用引导**：初次启动会展示可跳过的开屏 Logo 动画，随后通过四步引导自由选择常用科目、配置作业本与常用词、预览浅/深色主题与字号。已有旧版 `Class Tool` / `作业贴` 数据的电脑将自动只读迁移历史作业。
@@ -237,7 +239,7 @@ flutter build linux --release
 项目通过 [Desktop CI](.github/workflows/desktop-ci.yml) 在每次提交与正式发版时自动执行三道验证：
 
 1. **`analyze-and-test`**：运行严格模式 `flutter analyze`、`flutter test` 与真实 Noto CJK 字体 UI 回归截图渲染。
-2. **`build-linux-uos20`**：在 `debian:buster` 容器内编译 Linux Release，对主程序与所有 `.so` 执行 `objdump -T` **`GLIBC ≤ 2.28` 硬闸门检查**，并打包 `xz` 压缩的 UOS 20 兼容 `.deb` 及解包自检。
+2. **`build-linux`**：在低版本 glibc 兼容容器内编译 Linux Release，对主程序与所有 `.so` 执行 `objdump -T` **`GLIBC ≤ 2.28` 硬闸门检查**，并打包通用 `.deb`（`xz` 压缩）与跨发行版 `.tar.gz` 便携包及解包自检。
 3. **`build-windows`**：在 `windows-latest` 构建 Windows x64 Release 与 Inno Setup 6 品牌安装器，并在干净环境中自动完成**静默安装 → 同版覆盖安装 → 卸载**端到端回归测试。
 
 ---

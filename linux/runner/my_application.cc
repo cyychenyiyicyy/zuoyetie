@@ -52,7 +52,7 @@ static void my_application_activate(GApplication* application) {
       project, self->dart_entrypoint_arguments);
 
   // Default to Skia on Linux so software-rendered classroom displays (e.g.
-  // UOS 20 / Mesa llvmpipe / SwiftShader) avoid Impeller CPU slowdowns
+  // Mesa llvmpipe / SwiftShader / legacy iGPUs) avoid Impeller CPU slowdowns
   // (Flutter issue #196193). Set ZUOYETIE_IMPELLER=1 to opt into Impeller.
   const char* impeller_env = g_getenv("ZUOYETIE_IMPELLER");
   gboolean enable_impeller =

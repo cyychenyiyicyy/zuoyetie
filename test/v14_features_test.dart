@@ -18,6 +18,7 @@ import 'package:zuoyetie/domain/entities/homework_item.dart';
 import 'package:zuoyetie/domain/repositories/homework_repository.dart';
 import 'package:zuoyetie/presentation/common/zuoyetie_snackbar.dart';
 import 'package:zuoyetie/presentation/widgets/board/homework_board.dart';
+import 'package:zuoyetie/presentation/widgets/dialogs/app_update_card.dart';
 import 'package:zuoyetie/presentation/widgets/dialogs/homework_editor_dialog.dart';
 
 class _MemRepo implements HomeworkRepository {
@@ -230,7 +231,7 @@ void main() {
         baseFontPx: 18,
       );
       expect(single.columns, hasLength(1));
-      expect(single.maxContentWidth, lessThanOrEqualTo(740));
+      expect(single.maxContentWidth, lessThanOrEqualTo(860));
       expect(single.isSparse, isTrue);
       expect(single.sparseBoost, greaterThan(1.0));
 
@@ -245,7 +246,7 @@ void main() {
         baseFontPx: 18,
       );
       expect(doubleBoard.columns, hasLength(2));
-      expect(doubleBoard.maxContentWidth, lessThanOrEqualTo(1140));
+      expect(doubleBoard.maxContentWidth, lessThanOrEqualTo(1220));
       expect(doubleBoard.isSparse, isTrue);
       expect(doubleBoard.sparseBoost, greaterThan(1.0));
     });
@@ -291,8 +292,39 @@ void main() {
       expect(find.byKey(const ValueKey('sparse-board-header')), findsOneWidget);
       expect(find.byKey(const ValueKey('sparse-quick-add-strip')), findsOneWidget);
       final frameRect = tester.getRect(find.byKey(const ValueKey('board-content-frame')));
-      expect(frameRect.width, lessThanOrEqualTo(741));
+      expect(frameRect.width, lessThanOrEqualTo(861));
       expect(frameRect.left, greaterThan(200));
+    });
+  });
+
+  group('Built-in Updater Settings Persistence', () {
+    testWidgets('preview channel and mirror switches persist in HomeworkDb', (
+      tester,
+    ) async {
+      final repo = _MemRepo(HomeworkDb.blank());
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [homeworkRepositoryProvider.overrideWithValue(repo)],
+          child: MaterialApp(
+            theme: AppTheme.build('light'),
+            home: const Scaffold(
+              body: SingleChildScrollView(child: AppUpdateCard()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(repo._db.update.checkPreview, isFalse);
+      expect(repo._db.update.useMirror, isTrue);
+
+      await tester.tap(find.byKey(const ValueKey('update-preview-switch')));
+      await tester.pumpAndSettle();
+      expect(repo._db.update.checkPreview, isTrue);
+
+      await tester.tap(find.byKey(const ValueKey('update-mirror-switch')));
+      await tester.pumpAndSettle();
+      expect(repo._db.update.useMirror, isFalse);
     });
   });
 

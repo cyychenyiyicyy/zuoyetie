@@ -148,16 +148,16 @@ class BoardLptBalancer {
     final innerAvail = math.max(320.0, viewportWidth - 40.0);
     final double maxContentWidth;
     if (colCount == 1) {
-      maxContentWidth = math.min(innerAvail, 740.0);
+      maxContentWidth = math.min(innerAvail, 860.0);
     } else if (colCount == 2) {
-      maxContentWidth = math.min(innerAvail, 1140.0);
+      maxContentWidth = math.min(innerAvail, 1220.0);
     } else if (totalCards <= 3) {
-      maxContentWidth = math.min(innerAvail, 1460.0);
+      maxContentWidth = math.min(innerAvail, 1480.0);
     } else {
       maxContentWidth = math.min(innerAvail, 1840.0);
     }
 
-    // Gentle sparse boost & sparse framing when <= 3 cards and generous headroom
+    // Gentle sparse boost & editorial framing when <= 3 cards and generous headroom
     var sparseBoost = 1.0;
     var isSparse = false;
     if (fit >= 0.999 &&
@@ -166,19 +166,19 @@ class BoardLptBalancer {
         estimatedPxAtOne > 0) {
       final double targetBoost;
       if (totalCards == 1) {
-        targetBoost = totalItems <= 2 ? 1.22 : (totalItems <= 4 ? 1.14 : 1.06);
+        targetBoost = totalItems <= 2 ? 1.30 : (totalItems <= 4 ? 1.20 : 1.10);
       } else if (totalCards == 2) {
-        targetBoost = totalItems <= 4 ? 1.14 : (totalItems <= 6 ? 1.08 : 1.03);
+        targetBoost = totalItems <= 4 ? 1.18 : (totalItems <= 6 ? 1.10 : 1.04);
       } else {
-        targetBoost = totalItems <= 5 ? 1.08 : 1.0;
+        targetBoost = totalItems <= 5 ? 1.10 : 1.0;
       }
 
-      const chromeReserve = 165.0;
+      const chromeReserve = 175.0;
       if (availableHeight > chromeReserve + 80) {
         final headroomBoost =
             (availableHeight - chromeReserve) / estimatedPxAtOne;
         if (headroomBoost > 1.0) {
-          sparseBoost = math.min(targetBoost, headroomBoost).clamp(1.0, 1.24);
+          sparseBoost = math.min(targetBoost, headroomBoost).clamp(1.0, 1.32);
           isSparse =
               (estimatedPxAtOne * sparseBoost) < (availableHeight - 135.0);
         }

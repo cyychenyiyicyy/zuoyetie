@@ -5,8 +5,8 @@ import 'package:record/record.dart';
 
 import 'vad_dsp_processor.dart';
 
-/// Cross-platform microphone capture wrapper over `record` (PulseAudio/parecord on
-/// Linux UOS 20, WASAPI on Windows), supporting both single-shot voice input and
+/// Cross-platform microphone capture wrapper over `record` (PulseAudio/PipeWire on
+/// Linux, WASAPI on Windows), supporting both single-shot voice input and
 /// continuous 16 kHz VAD streaming for AI Lab.
 class AudioCaptureService {
   AudioRecorder? _recorder;

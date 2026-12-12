@@ -51,7 +51,7 @@ final desktopShellControllerProvider =
 
 /// Desktop shell controller managing:
 /// - Single-window seamless morphing between Full Board Mode & Always-on-Top Mini Mode
-///   (zero multi-window crash risk on Linux UOS 20 / GTK3!)
+///   (zero multi-window crash risk on Linux / GTK3!)
 /// - System Tray with right-click menu & hide-to-tray close behavior
 /// - Fullscreen toggle & OS autostart (Linux XDG `.desktop` / Windows HKCU Run)
 class DesktopShellController extends Notifier<DesktopShellState>

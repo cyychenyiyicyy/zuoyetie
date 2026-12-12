@@ -1,6 +1,22 @@
 import '../entities/update_manifest.dart';
 
 abstract class UpdateRepository {
-  Future<UpdateCheckResult> checkForUpdates({bool syncHotAssets = true});
+  Future<UpdateCheckResult> checkForUpdates({
+    bool syncHotAssets = true,
+    bool includePreRelease = false,
+    bool useMirror = false,
+    String customMirror = '',
+    String? targetOs,
+  });
+
+  Future<UpdateDownloadResult> downloadReleaseAsset({
+    required UpdateReleaseAsset asset,
+    required String destinationDir,
+    bool useMirror = false,
+    String customMirror = '',
+    void Function(UpdateDownloadProgress progress)? onProgress,
+    bool Function()? isCancelled,
+  });
+
   Future<bool> verifyManifestSignature(SignedUpdateManifest manifest);
 }

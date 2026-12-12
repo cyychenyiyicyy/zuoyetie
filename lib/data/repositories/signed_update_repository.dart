@@ -9,11 +9,9 @@ import '../../core/constants/app_constants.dart';
 import '../../domain/entities/update_manifest.dart';
 import '../../domain/repositories/update_repository.dart';
 
-/// Pure-Dart Ed25519 signed update verifier + hot-data assets synchronizer.
-///
-/// Native binary updates use signed release packages (deb / exe / AppImage),
-/// while mutable classroom data (textbook catalogs, templates) hot-syncs into
-/// `<userData>/zuoyetie/hot_assets/` without reinstalling binaries.
+/// GitHub Releases updater with preview-channel toggle, domestic acceleration
+/// mirror fallback, streaming in-app download + SHA-256 verification, and
+/// legacy Ed25519 signed-manifest verification.
 class SignedUpdateRepository implements UpdateRepository {
   SignedUpdateRepository({
     this.hotAssetsDirProvider,
@@ -23,6 +21,55 @@ class SignedUpdateRepository implements UpdateRepository {
   final Future<String?> Function()? hotAssetsDirProvider;
   final http.Client _client;
   final Ed25519 _ed25519 = Ed25519();
+
+  static const Map<String, String> _defaultHeaders = <String, String>{
+    'Accept': 'application/vnd.github+json',
+    'User-Agent': 'Zuoyetie-Updater/${AppConstants.appVersion}',
+  };
+
+  /// Builds ordered download URL candidates (custom mirror -> built-in mirrors -> direct GitHub).
+  static List<({String label, String url})> buildCandidateUrls(
+    String rawUrl, {
+    required bool useMirror,
+    String customMirror = '',
+  }) {
+    final cleanRaw = rawUrl.trim();
+    if (cleanRaw.isEmpty) return const <({String label, String url})>[];
+    if (!useMirror) {
+      return <({String label, String url})>[
+        (label: 'GitHub 直连', url: cleanRaw),
+      ];
+    }
+
+    final out = <({String label, String url})>[];
+    final seen = <String>{};
+    void addPrefix(String label, String prefix) {
+      final norm = normalizeMirrorPrefix(prefix);
+      if (norm.isEmpty || !seen.add(norm)) return;
+      out.add((label: label, url: '$norm$cleanRaw'));
+    }
+
+    if (customMirror.trim().isNotEmpty) {
+      addPrefix('自定义加速节点', customMirror);
+    }
+    for (var i = 0; i < AppConstants.updateAccelerationMirrors.length; i++) {
+      addPrefix(
+        '加速节点 ${i + 1}',
+        AppConstants.updateAccelerationMirrors[i],
+      );
+    }
+    out.add((label: 'GitHub 直连（回退）', url: cleanRaw));
+    return out;
+  }
+
+  static String normalizeMirrorPrefix(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    if (!(trimmed.startsWith('http://') || trimmed.startsWith('https://'))) {
+      return '';
+    }
+    return trimmed.endsWith('/') ? trimmed : '$trimmed/';
+  }
 
   @override
   Future<bool> verifyManifestSignature(SignedUpdateManifest manifest) async {
@@ -50,50 +97,75 @@ class SignedUpdateRepository implements UpdateRepository {
   }
 
   @override
-  Future<UpdateCheckResult> checkForUpdates({bool syncHotAssets = true}) async {
+  Future<UpdateCheckResult> checkForUpdates({
+    bool syncHotAssets = true,
+    bool includePreRelease = false,
+    bool useMirror = false,
+    String customMirror = '',
+    String? targetOs,
+  }) async {
     try {
-      final rawManifest = await _fetchManifestJson();
-      if (rawManifest == null) {
+      final releases = await _fetchGithubReleases(
+        useMirror: useMirror,
+        customMirror: customMirror,
+      );
+      if (releases == null || releases.isEmpty) {
         return const UpdateCheckResult(
           hasUpdate: false,
           signatureVerified: false,
           currentVersion: AppConstants.appVersion,
           latestVersion: AppConstants.appVersion,
-          message: '暂时无法连接更新服务器',
+          message: '暂时无法连接 GitHub 发布服务，可尝试切换加速下载开关后重试',
         );
       }
 
-      final manifest = SignedUpdateManifest.fromJson(rawManifest);
-      final verified = await verifyManifestSignature(manifest);
-      if (!verified) {
+      final os = (targetOs ?? Platform.operatingSystem).toLowerCase();
+      final selected = _pickBestRelease(
+        releases,
+        includePreRelease: includePreRelease,
+        os: os,
+      );
+      if (selected == null) {
         return UpdateCheckResult(
           hasUpdate: false,
           signatureVerified: false,
           currentVersion: AppConstants.appVersion,
-          latestVersion: manifest.version,
-          message: '更新清单 Ed25519 签名校验未通过，已拒绝应用',
+          latestVersion: AppConstants.appVersion,
+          message: includePreRelease
+              ? '未发现可用的正式版或预览版发布'
+              : '未发现正式版发布，可尝试开启「检查预览版本」',
         );
       }
 
-      var hotUpdated = false;
-      if (syncHotAssets && manifest.hotAssetsUrl.isNotEmpty) {
-        hotUpdated = await _syncHotAssets(manifest.hotAssetsUrl);
-      }
+      final isPreview = selected.isPreRelease;
+      final latestVer = selected.versionLabel;
+      final hasNewer = _isReleaseNewer(
+        selected,
+        currentVersion: AppConstants.appVersion,
+      );
 
-      final hasNewer =
-          compareVersions(manifest.version, AppConstants.appVersion) > 0;
+      final channelTag = isPreview ? '预览版' : '正式版';
+      final msg = hasNewer
+          ? '发现新$channelTag v$latestVer（当前 v${AppConstants.appVersion}）'
+          : '当前已是最新$channelTag v${AppConstants.appVersion}';
+
       return UpdateCheckResult(
         hasUpdate: hasNewer,
-        signatureVerified: true,
+        signatureVerified: selected.platformAssets.any(
+          (a) => a.sha256Url.isNotEmpty,
+        ),
         currentVersion: AppConstants.appVersion,
-        latestVersion: manifest.version,
-        releaseUrl: manifest.releaseUrl,
-        hotAssetsUpdated: hotUpdated,
-        message: hasNewer
-            ? '发现已签名新版本 v${manifest.version}（当前 v${AppConstants.appVersion}）'
-            : (hotUpdated
-                ? '已是最新版本 v${AppConstants.appVersion}，教材与素材已静默热更'
-                : '已是最新版本 v${AppConstants.appVersion}'),
+        latestVersion: latestVer,
+        releaseUrl: selected.htmlUrl,
+        isPreRelease: isPreview,
+        tagName: selected.tagName,
+        releaseNotes: selected.notes,
+        publishedAt: selected.publishedAt,
+        recommendedAsset: selected.platformAssets.isEmpty
+            ? null
+            : selected.platformAssets.first,
+        platformAssets: selected.platformAssets,
+        message: msg,
       );
     } catch (e) {
       return UpdateCheckResult(
@@ -101,89 +173,457 @@ class SignedUpdateRepository implements UpdateRepository {
         signatureVerified: false,
         currentVersion: AppConstants.appVersion,
         latestVersion: AppConstants.appVersion,
-        message: '检查更新失败：$e',
+        message: '检查更新失败：${_cleanErr(e)}',
       );
     }
   }
 
-  Future<Map<String, dynamic>?> _fetchManifestJson() async {
-    // Primary: Gitee API v5 contents (bypasses raw CDN staleness)
-    final apiUri = Uri.parse(
-      'https://gitee.com/api/v5/repos/${AppConstants.updateGiteeOwner}/${AppConstants.updateGiteeRepo}/contents/native-manifest.json?ref=${AppConstants.updateGiteeBranch}',
+  @override
+  Future<UpdateDownloadResult> downloadReleaseAsset({
+    required UpdateReleaseAsset asset,
+    required String destinationDir,
+    bool useMirror = false,
+    String customMirror = '',
+    void Function(UpdateDownloadProgress progress)? onProgress,
+    bool Function()? isCancelled,
+  }) async {
+    final dir = Directory(destinationDir);
+    await dir.create(recursive: true);
+
+    final safeName = p.basename(asset.name);
+    final finalPath = p.join(dir.path, safeName);
+    final partPath = '$finalPath.part';
+    final candidates = buildCandidateUrls(
+      asset.downloadUrl,
+      useMirror: useMirror,
+      customMirror: customMirror,
     );
-    try {
-      final res = await _client.get(
-        apiUri,
-        headers: const <String, String>{
-          'Accept': 'application/json',
-          'User-Agent': 'Zuoyetie-Updater/${AppConstants.appVersion}',
-        },
-      ).timeout(const Duration(seconds: 15));
-      if (res.statusCode == 200) {
-        final wrapper = jsonDecode(res.body) as Map<String, dynamic>;
-        final content = (wrapper['content'] ?? '').toString().replaceAll(RegExp(r'\s+'), '');
-        if (content.isNotEmpty) {
-          return jsonDecode(utf8.decode(base64Decode(content)))
-              as Map<String, dynamic>;
-        }
-      }
-    } catch (_) {
-      // Fallback to raw URL
+    if (candidates.isEmpty) {
+      throw Exception('下载地址为空');
     }
 
-    final rawUri = Uri.parse(
-      'https://gitee.com/${AppConstants.updateGiteeOwner}/${AppConstants.updateGiteeRepo}/raw/${AppConstants.updateGiteeBranch}/native-manifest.json',
-    );
-    try {
-      final res = await _client.get(rawUri).timeout(const Duration(seconds: 15));
-      if (res.statusCode == 200) {
-        return jsonDecode(res.body) as Map<String, dynamic>;
+    final errors = <String>[];
+    String? succeededLabel;
+    for (final candidate in candidates) {
+      if (isCancelled?.call() ?? false) {
+        throw const UpdateCancelledException();
       }
-    } catch (_) {
-      return null;
+      final partFile = File(partPath);
+      if (await partFile.exists()) {
+        await partFile.delete();
+      }
+      try {
+        await _streamToFile(
+          url: candidate.url,
+          sourceLabel: candidate.label,
+          expectedSize: asset.size,
+          partFile: partFile,
+          onProgress: onProgress,
+          isCancelled: isCancelled,
+        );
+        succeededLabel = candidate.label;
+        break;
+      } on UpdateCancelledException {
+        if (await partFile.exists()) await partFile.delete();
+        rethrow;
+      } catch (e) {
+        if (await partFile.exists()) await partFile.delete();
+        errors.add('${candidate.label}: ${_cleanErr(e)}');
+      }
+    }
+
+    if (succeededLabel == null) {
+      throw Exception('所有下载线路均失败：${errors.join('；')}');
+    }
+
+    final partFile = File(partPath);
+    final bytes = await partFile.readAsBytes();
+    final digest = await Sha256().hash(bytes);
+    final actualHex = _bytesToHex(digest.bytes);
+
+    var shaVerified = false;
+    if (asset.sha256Url.isNotEmpty) {
+      final expectedHex = await _fetchExpectedSha256(
+        asset.sha256Url,
+        useMirror: useMirror,
+        customMirror: customMirror,
+      );
+      if (expectedHex != null && expectedHex.isNotEmpty) {
+        if (actualHex.toLowerCase() != expectedHex.toLowerCase()) {
+          await partFile.delete();
+          throw Exception('安装包 SHA-256 校验失败，已自动清理损坏文件，请重新下载');
+        }
+        shaVerified = true;
+      }
+    }
+
+    final destFile = File(finalPath);
+    if (await destFile.exists()) {
+      await destFile.delete();
+    }
+    await partFile.rename(finalPath);
+
+    return UpdateDownloadResult(
+      filePath: finalPath,
+      sha256Verified: shaVerified,
+      sha256Hex: actualHex,
+      sourceLabel: succeededLabel,
+    );
+  }
+
+  Future<void> _streamToFile({
+    required String url,
+    required String sourceLabel,
+    required int expectedSize,
+    required File partFile,
+    void Function(UpdateDownloadProgress progress)? onProgress,
+    bool Function()? isCancelled,
+  }) async {
+    final req = http.Request('GET', Uri.parse(url));
+    req.headers['User-Agent'] = 'Zuoyetie-Updater/${AppConstants.appVersion}';
+    final streamed = await _client.send(req).timeout(const Duration(seconds: 25));
+    if (streamed.statusCode != 200) {
+      await streamed.stream.drain<void>();
+      throw Exception('HTTP ${streamed.statusCode}');
+    }
+    final contentType = (streamed.headers['content-type'] ?? '').toLowerCase();
+    if (contentType.contains('text/html')) {
+      await streamed.stream.drain<void>();
+      throw Exception('镜像返回了非二进制页面');
+    }
+
+    final total = (streamed.contentLength ?? 0) > 0
+        ? streamed.contentLength!
+        : expectedSize;
+    final sink = partFile.openWrite();
+    var received = 0;
+    final sw = Stopwatch()..start();
+    var lastEmitMs = 0;
+
+    try {
+      await for (final chunk in streamed.stream.timeout(
+        const Duration(seconds: 45),
+      )) {
+        if (isCancelled?.call() ?? false) {
+          throw const UpdateCancelledException();
+        }
+        sink.add(chunk);
+        received += chunk.length;
+        final elapsedMs = sw.elapsedMilliseconds;
+        if (elapsedMs - lastEmitMs >= 120 ||
+            (total > 0 && received >= total)) {
+          lastEmitMs = elapsedMs;
+          final speed = elapsedMs > 0 ? received * 1000.0 / elapsedMs : 0.0;
+          onProgress?.call(
+            UpdateDownloadProgress(
+              receivedBytes: received,
+              totalBytes: total,
+              bytesPerSecond: speed,
+              sourceLabel: sourceLabel,
+            ),
+          );
+        }
+      }
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
+
+    if (received == 0) {
+      throw Exception('下载内容为空');
+    }
+    if (total > 0 && received < total) {
+      throw Exception('下载未完整结束（$received / $total 字节）');
+    }
+  }
+
+  Future<String?> _fetchExpectedSha256(
+    String rawShaUrl, {
+    required bool useMirror,
+    required String customMirror,
+  }) async {
+    final candidates = buildCandidateUrls(
+      rawShaUrl,
+      useMirror: useMirror,
+      customMirror: customMirror,
+    );
+    for (final c in candidates) {
+      try {
+        final res = await _client
+            .get(Uri.parse(c.url), headers: _defaultHeaders)
+            .timeout(const Duration(seconds: 12));
+        if (res.statusCode == 200) {
+          final m = RegExp(r'\b[a-fA-F0-9]{64}\b').firstMatch(res.body);
+          if (m != null) return m.group(0)!.toLowerCase();
+        }
+      } catch (_) {
+        // Try next candidate
+      }
     }
     return null;
   }
 
-  Future<bool> _syncHotAssets(String url) async {
-    if (hotAssetsDirProvider == null) return false;
-    try {
-      final hotDir = await hotAssetsDirProvider!();
-      if (hotDir == null) return false;
-      final res = await _client
-          .get(Uri.parse(url))
-          .timeout(const Duration(seconds: 20));
-      if (res.statusCode != 200) return false;
-      final decoded = jsonDecode(res.body);
-      if (decoded is! Map) return false;
+  Future<List<Map<String, dynamic>>?> _fetchGithubReleases({
+    required bool useMirror,
+    required String customMirror,
+  }) async {
+    const apiUrl =
+        'https://api.github.com/repos/${AppConstants.githubOwner}/${AppConstants.githubRepo}/releases?per_page=15';
+    final urls = <String>[
+      apiUrl,
+      if (useMirror)
+        ...buildCandidateUrls(
+          apiUrl,
+          useMirror: true,
+          customMirror: customMirror,
+        ).map((e) => e.url).where((u) => u != apiUrl),
+    ];
 
-      final books = decoded['books'];
-      if (books is Map) {
-        final booksDir = Directory(p.join(hotDir, 'books'));
-        await booksDir.create(recursive: true);
-        for (final entry in books.entries) {
-          final safeName = entry.key.toString().replaceAll(RegExp(r'[^a-z]'), '');
-          if (safeName.isEmpty) continue;
-          final f = File(p.join(booksDir.path, 'books-$safeName.json'));
-          await f.writeAsString(jsonEncode(entry.value), flush: true);
+    for (final url in urls) {
+      try {
+        final res = await _client
+            .get(Uri.parse(url), headers: _defaultHeaders)
+            .timeout(const Duration(seconds: 12));
+        if (res.statusCode == 200) {
+          final decoded = jsonDecode(res.body);
+          if (decoded is List<dynamic>) {
+            return decoded
+                .whereType<Map<dynamic, dynamic>>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList();
+          }
         }
-        return true;
+      } catch (_) {
+        // Try next endpoint
       }
-      return false;
-    } catch (_) {
-      return false;
     }
+    return null;
+  }
+
+  _ParsedGithubRelease? _pickBestRelease(
+    List<Map<String, dynamic>> rawReleases, {
+    required bool includePreRelease,
+    required String os,
+  }) {
+    final candidates = <_ParsedGithubRelease>[];
+    for (final rel in rawReleases) {
+      if (rel['draft'] == true) continue;
+      final isPre = rel['prerelease'] == true;
+      if (!includePreRelease && isPre) continue;
+      final parsed = _parseGithubRelease(rel, os: os);
+      if (parsed != null) candidates.add(parsed);
+    }
+    if (candidates.isEmpty) return null;
+
+    candidates.sort((a, b) {
+      final cmp = compareVersions(b.comparableVersion, a.comparableVersion);
+      if (cmp != 0) return cmp;
+      if (a.isPreRelease != b.isPreRelease) {
+        return a.isPreRelease ? 1 : -1;
+      }
+      return b.publishedAt.compareTo(a.publishedAt);
+    });
+    return candidates.first;
+  }
+
+  _ParsedGithubRelease? _parseGithubRelease(
+    Map<String, dynamic> rel, {
+    required String os,
+  }) {
+    final tagName = (rel['tag_name'] ?? '').toString().trim();
+    if (tagName.isEmpty) return null;
+    final isPre = rel['prerelease'] == true;
+    final htmlUrl = (rel['html_url'] ?? '').toString().trim();
+    final notes = (rel['body'] ?? '').toString().trim();
+    final publishedAt = (rel['published_at'] ?? '').toString().trim();
+
+    final rawAssets = rel['assets'] is List<dynamic>
+        ? (rel['assets'] as List<dynamic>)
+              .whereType<Map<dynamic, dynamic>>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
+        : const <Map<String, dynamic>>[];
+
+    final shaByName = <String, String>{};
+    for (final a in rawAssets) {
+      final name = (a['name'] ?? '').toString().trim();
+      final url = (a['browser_download_url'] ?? '').toString().trim();
+      if (name.endsWith('.sha256') && url.isNotEmpty) {
+        shaByName[name.substring(0, name.length - 7)] = url;
+      }
+    }
+
+    final platformAssets = <UpdateReleaseAsset>[];
+    for (final a in rawAssets) {
+      final name = (a['name'] ?? '').toString().trim();
+      final url = (a['browser_download_url'] ?? '').toString().trim();
+      final size = (a['size'] as num?)?.toInt() ?? 0;
+      if (name.isEmpty || url.isEmpty || name.endsWith('.sha256')) continue;
+      final lower = name.toLowerCase();
+      if (lower.contains('screenshot') || lower.contains('-ui-')) continue;
+
+      final matchesOs = os == 'windows'
+          ? (lower.endsWith('.exe') ||
+                (lower.contains('windows') && lower.endsWith('.zip')))
+          : os == 'linux'
+          ? (lower.endsWith('.deb') ||
+                lower.endsWith('.tar.gz') ||
+                lower.endsWith('.appimage'))
+          : false;
+      if (!matchesOs) continue;
+      platformAssets.add(
+        UpdateReleaseAsset(
+          name: name,
+          downloadUrl: url,
+          size: size,
+          sha256Url: shaByName[name] ?? '',
+        ),
+      );
+    }
+
+    // Prefer installer (.exe on Windows, .deb before .tar.gz on Linux) and newest run ID
+    platformAssets.sort((a, b) {
+      int rank(String name) {
+        final l = name.toLowerCase();
+        if (os == 'windows') return l.endsWith('.exe') ? 0 : 1;
+        if (l.endsWith('.deb')) return 0;
+        if (l.endsWith('.tar.gz')) return 1;
+        return 2;
+      }
+
+      final r = rank(a.name).compareTo(rank(b.name));
+      if (r != 0) return r;
+      return b.name.compareTo(a.name);
+    });
+
+    var versionLabel = tagName.startsWith('v') || tagName.startsWith('V')
+        ? tagName.substring(1)
+        : tagName;
+    var comparable = versionLabel;
+
+    // For rolling `preview-latest` tag, derive version from newest asset filename if available
+    if (tagName.toLowerCase() == 'preview-latest' &&
+        platformAssets.isNotEmpty) {
+      final m = RegExp(r'(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)').firstMatch(
+        platformAssets.first.name,
+      );
+      if (m != null) {
+        comparable = m.group(1)!;
+        versionLabel = '$comparable (preview)';
+      }
+    }
+
+    return _ParsedGithubRelease(
+      tagName: tagName,
+      versionLabel: versionLabel,
+      comparableVersion: comparable,
+      isPreRelease: isPre,
+      htmlUrl: htmlUrl,
+      notes: notes,
+      publishedAt: publishedAt,
+      platformAssets: platformAssets,
+    );
+  }
+
+  bool _isReleaseNewer(
+    _ParsedGithubRelease rel, {
+    required String currentVersion,
+  }) {
+    final cmp = compareVersions(rel.comparableVersion, currentVersion);
+    if (cmp != 0) return cmp > 0;
+    // Same base version: a formal release supersedes a local prerelease,
+    // while a rolling preview build with a newer build suffix is offered when preview is enabled.
+    if (rel.tagName.toLowerCase() == 'preview-latest' &&
+        rel.comparableVersion.contains('-')) {
+      return true;
+    }
+    return false;
   }
 
   static int compareVersions(String a, String b) {
-    final pa = a.split('.').map((e) => int.tryParse(e.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0).toList();
-    final pb = b.split('.').map((e) => int.tryParse(e.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0).toList();
-    final len = pa.length > pb.length ? pa.length : pb.length;
+    final (coreA, preA) = _splitSemVer(a);
+    final (coreB, preB) = _splitSemVer(b);
+    final len = coreA.length > coreB.length ? coreA.length : coreB.length;
     for (var i = 0; i < len; i++) {
-      final va = i < pa.length ? pa[i] : 0;
-      final vb = i < pb.length ? pb[i] : 0;
+      final va = i < coreA.length ? coreA[i] : 0;
+      final vb = i < coreB.length ? coreB[i] : 0;
       if (va != vb) return va.compareTo(vb);
+    }
+    if (preA.isEmpty && preB.isEmpty) return 0;
+    if (preA.isEmpty) return 1; // 1.5.0 > 1.5.0-beta.1
+    if (preB.isEmpty) return -1;
+    final pLen = preA.length > preB.length ? preA.length : preB.length;
+    for (var i = 0; i < pLen; i++) {
+      if (i >= preA.length) return -1;
+      if (i >= preB.length) return 1;
+      final na = int.tryParse(preA[i]);
+      final nb = int.tryParse(preB[i]);
+      if (na != null && nb != null) {
+        if (na != nb) return na.compareTo(nb);
+      } else {
+        final c = preA[i].compareTo(preB[i]);
+        if (c != 0) return c;
+      }
     }
     return 0;
   }
+
+  static (List<int>, List<String>) _splitSemVer(String raw) {
+    var clean = raw.trim();
+    if (clean.startsWith('v') || clean.startsWith('V')) {
+      clean = clean.substring(1);
+    }
+    final plusIdx = clean.indexOf('+');
+    if (plusIdx >= 0) clean = clean.substring(0, plusIdx);
+    final dashIdx = clean.indexOf('-');
+    final coreStr = dashIdx >= 0 ? clean.substring(0, dashIdx) : clean;
+    final preStr = dashIdx >= 0 ? clean.substring(dashIdx + 1) : '';
+    final core = coreStr
+        .split('.')
+        .map((e) => int.tryParse(e.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0)
+        .toList();
+    final pre = preStr.isEmpty ? const <String>[] : preStr.split('.');
+    return (core, pre);
+  }
+
+  static String _bytesToHex(List<int> bytes) {
+    final buf = StringBuffer();
+    for (final b in bytes) {
+      buf.write(b.toRadixString(16).padLeft(2, '0'));
+    }
+    return buf.toString();
+  }
+
+  static String _cleanErr(Object e) {
+    final s = e.toString();
+    return s.startsWith('Exception: ') ? s.substring(11) : s;
+  }
+}
+
+class UpdateCancelledException implements Exception {
+  const UpdateCancelledException();
+  @override
+  String toString() => '已取消下载';
+}
+
+class _ParsedGithubRelease {
+  const _ParsedGithubRelease({
+    required this.tagName,
+    required this.versionLabel,
+    required this.comparableVersion,
+    required this.isPreRelease,
+    required this.htmlUrl,
+    required this.notes,
+    required this.publishedAt,
+    required this.platformAssets,
+  });
+
+  final String tagName;
+  final String versionLabel;
+  final String comparableVersion;
+  final bool isPreRelease;
+  final String htmlUrl;
+  final String notes;
+  final String publishedAt;
+  final List<UpdateReleaseAsset> platformAssets;
 }

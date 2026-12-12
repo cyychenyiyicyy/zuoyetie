@@ -91,6 +91,10 @@ class HomeworkBoard extends StatelessWidget {
                   .toList()
             : const <SubjectConfig>[];
 
+        final colGap = layout.isSparse && layout.columns.length == 2
+            ? 22.0
+            : (layout.isSparse ? 18.0 : 16.0);
+
         final boardColumns = Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -121,7 +125,7 @@ class HomeworkBoard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (c < layout.columns.length - 1) const SizedBox(width: 16),
+              if (c < layout.columns.length - 1) SizedBox(width: colGap),
             ],
           ],
         );
@@ -140,11 +144,11 @@ class HomeworkBoard extends StatelessWidget {
                   itemCount: totalItems,
                   onAddMore: onOpenRingPicker,
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
               ],
               boardColumns,
               if (remainingSubjects.isNotEmpty) ...<Widget>[
-                const SizedBox(height: 6),
+                const SizedBox(height: 12),
                 _SparseQuickAddStrip(
                   subjects: remainingSubjects,
                   onOpenSubject: onOpenSubject,
@@ -171,7 +175,7 @@ class HomeworkBoard extends StatelessWidget {
             constraints: BoxConstraints(minHeight: minCanvasHeight),
             child: Align(
               alignment: layout.isSparse
-                  ? const Alignment(0.0, -0.22)
+                  ? const Alignment(0.0, -0.15)
                   : Alignment.topCenter,
               child: innerContent,
             ),
@@ -213,71 +217,91 @@ class _SparseBoardHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
     final isToday = activeDate == ZuoyetieDateUtils.todayKey();
-    return Container(
+    final rel = ZuoyetieDateUtils.relativeBadge(activeDate);
+    return Padding(
       key: const ValueKey('sparse-board-header'),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-      decoration: BoxDecoration(
-        color: t.surfaceContainerLow.withValues(alpha: t.isDark ? 0.82 : 0.92),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: t.outlineVariant.withValues(alpha: t.isDark ? 0.55 : 0.72),
-        ),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: <Widget>[
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: t.primaryContainer,
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: Icon(
-              Icons.event_note_rounded,
-              size: 19,
-              color: t.onPrimaryContainer,
-            ),
-          ),
-          const SizedBox(width: 12),
           Expanded(
-            child: Wrap(
-              spacing: 10,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text(
-                  '${isToday ? '今日作业' : '作业看板'} · ${ZuoyetieDateUtils.formatDisplay(activeDate)}',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: t.onSurface,
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: t.primary.withValues(alpha: t.isDark ? 0.18 : 0.10),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    '$subjectCount 科 · 共 $itemCount 项',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: t.primary,
+                Row(
+                  children: <Widget>[
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: t.primary,
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${isToday ? '今天' : rel}  ·  ${ZuoyetieDateUtils.formatDisplay(activeDate)}',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: t.onSurfaceVariant,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    Text(
+                      isToday ? '今日作业' : '当日作业',
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                        color: t.onSurface,
+                        height: 1.15,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: t.primary.withValues(
+                          alpha: t.isDark ? 0.20 : 0.10,
+                        ),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '$subjectCount 科 · 共 $itemCount 项',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: t.primary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-          TextButton.icon(
+          FilledButton.tonalIcon(
             onPressed: onAddMore,
+            style: FilledButton.styleFrom(
+              shape: const StadiumBorder(),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+            ),
             icon: const Icon(Icons.add_rounded, size: 18),
-            label: const Text('继续添加'),
+            label: const Text(
+              '添加科目',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
           ),
         ],
       ),
@@ -299,42 +323,71 @@ class _SparseQuickAddStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
-    return Container(
+    return Padding(
       key: const ValueKey('sparse-quick-add-strip'),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: t.surfaceContainerLow.withValues(alpha: t.isDark ? 0.56 : 0.72),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: t.outlineVariant.withValues(alpha: t.isDark ? 0.45 : 0.55),
-        ),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
       child: Wrap(
         spacing: 8,
         runSpacing: 8,
+        alignment: WrapAlignment.center,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: <Widget>[
           Text(
-            '快速补充其他科目',
+            '快速补充',
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
-              color: t.onSurfaceVariant,
+              color: t.onSurfaceVariant.withValues(alpha: 0.85),
             ),
           ),
           for (final s in subjects)
-            ActionChip(
-              avatar: Icon(
-                s.icon,
-                size: 16,
-                color: s.accentForTheme(t.themeId),
+            Material(
+              color: t.surfaceContainerLow.withValues(
+                alpha: t.isDark ? 0.72 : 0.88,
               ),
-              label: Text(s.name),
-              onPressed: () => onOpenSubject(s.id),
+              shape: const StadiumBorder(),
+              child: InkWell(
+                onTap: () => onOpenSubject(s.id),
+                customBorder: const StadiumBorder(),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 7,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(
+                        s.icon,
+                        size: 15,
+                        color: s.accentForTheme(t.themeId),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        s.name,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: t.onSurface.withValues(alpha: 0.88),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           TextButton(
             onPressed: onOpenRingPicker,
-            child: const Text('全部科目 ›'),
+            style: TextButton.styleFrom(
+              foregroundColor: t.onSurfaceVariant,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              minimumSize: const Size(0, 32),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text(
+              '更多科目 ›',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
           ),
         ],
       ),

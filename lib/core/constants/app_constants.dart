@@ -6,7 +6,7 @@ class AppConstants {
 
   static const String appName = '作业帖';
   static const String appEnName = 'Zuoyetie';
-  static const String appVersion = '1.4.0';
+  static const String appVersion = '1.5.0';
   static const int dbVersion = 1;
 
   // User data directory names (new independent app + legacy ClassTool/作业贴 paths for migration)
@@ -64,6 +64,15 @@ class AppConstants {
   // Gitee Cloud Sync defaults
   static const String defaultSyncBranch = 'master';
   static const String defaultSyncPath = 'sync/data.b64';
+
+  // GitHub Releases & built-in acceleration mirrors for in-app updates
+  static const String githubOwner = 'cyychenyiyicyy';
+  static const String githubRepo = 'zuoyetie';
+  static const List<String> updateAccelerationMirrors = <String>[
+    'https://gh-proxy.com/',
+    'https://ghfast.top/',
+    'https://ghproxy.net/',
+  ];
 
   // Signed update channel (Ed25519 trust root preserved from yitie)
   static const String updateGiteeOwner = 'x3678';

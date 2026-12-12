@@ -100,6 +100,51 @@ class SignedUpdateManifest {
   }
 }
 
+class UpdateReleaseAsset {
+  const UpdateReleaseAsset({
+    required this.name,
+    required this.downloadUrl,
+    this.size = 0,
+    this.sha256Url = '',
+  });
+
+  final String name;
+  final String downloadUrl;
+  final int size;
+  final String sha256Url;
+}
+
+class UpdateDownloadProgress {
+  const UpdateDownloadProgress({
+    required this.receivedBytes,
+    required this.totalBytes,
+    required this.bytesPerSecond,
+    required this.sourceLabel,
+  });
+
+  final int receivedBytes;
+  final int totalBytes;
+  final double bytesPerSecond;
+  final String sourceLabel;
+
+  double? get fraction =>
+      totalBytes > 0 ? (receivedBytes / totalBytes).clamp(0.0, 1.0) : null;
+}
+
+class UpdateDownloadResult {
+  const UpdateDownloadResult({
+    required this.filePath,
+    required this.sha256Verified,
+    required this.sha256Hex,
+    required this.sourceLabel,
+  });
+
+  final String filePath;
+  final bool sha256Verified;
+  final String sha256Hex;
+  final String sourceLabel;
+}
+
 class UpdateCheckResult {
   const UpdateCheckResult({
     required this.hasUpdate,
@@ -109,6 +154,12 @@ class UpdateCheckResult {
     required this.message,
     this.releaseUrl = '',
     this.hotAssetsUpdated = false,
+    this.isPreRelease = false,
+    this.tagName = '',
+    this.releaseNotes = '',
+    this.publishedAt = '',
+    this.recommendedAsset,
+    this.platformAssets = const <UpdateReleaseAsset>[],
   });
 
   final bool hasUpdate;
@@ -118,4 +169,10 @@ class UpdateCheckResult {
   final String message;
   final String releaseUrl;
   final bool hotAssetsUpdated;
+  final bool isPreRelease;
+  final String tagName;
+  final String releaseNotes;
+  final String publishedAt;
+  final UpdateReleaseAsset? recommendedAsset;
+  final List<UpdateReleaseAsset> platformAssets;
 }

@@ -1,8 +1,8 @@
 name: zuoyetie
 description: >-
-  作业帖 — 独立跨平台教室大屏每日作业看板（Flutter 原生架构重构版，首批支持 Linux UOS 20 与 Windows）。
+  作业帖 — 独立跨平台教室大屏每日作业看板（Flutter 原生架构重构版，支持 Windows 与 Linux 全主流发行版）。
 publish_to: none
-version: 1.4.0+5
+version: 1.5.0+6
 
 environment:
   sdk: ^3.13.0

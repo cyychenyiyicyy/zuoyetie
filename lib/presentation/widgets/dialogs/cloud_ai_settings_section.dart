@@ -12,9 +12,9 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/id_generator.dart';
 import '../../../domain/entities/homework_db.dart';
-import '../../../domain/entities/update_manifest.dart';
 import '../../common/modal_dialog_helper.dart';
 import '../../common/zuoyetie_snackbar.dart';
+import 'app_update_card.dart';
 
 const String _kAiConfigExampleJson = '''{
   "ai": {
@@ -68,7 +68,6 @@ class _CloudAiSettingsSectionState
   bool _busy = false;
   String _aiMsg = '';
   bool _obscureAuthCode = true;
-  UpdateCheckResult? _updateResult;
 
   final TextEditingController _cloudUrlCtrl = TextEditingController();
   final TextEditingController _cloudAuthCtrl = TextEditingController();
@@ -586,7 +585,6 @@ class _CloudAiSettingsSectionState
     final db = hwState.db;
     final ai = db.ai;
     final ctrl = ref.read(homeworkControllerProvider.notifier);
-    final updateRepo = ref.read(updateRepositoryProvider);
     final t = ZuoyetieTokens.of(context);
 
     return Column(
@@ -790,44 +788,8 @@ class _CloudAiSettingsSectionState
         ),
         const SizedBox(height: 14),
 
-        // Signed Update + Hot Data Sync
-        _SectionBox(
-          title: '应用更新与云端数据热更（Ed25519 验签）',
-          child: Row(
-            children: <Widget>[
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    const Text(
-                      '当前版本：v${AppConstants.appVersion}（独立原生版）',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    Text(
-                      _updateResult?.message ?? '支持整包签名版本检测，及教材目录/模板云端热更',
-                      style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-              FilledButton.tonal(
-                onPressed: _busy
-                    ? null
-                    : () async {
-                        setState(() => _busy = true);
-                        final res = await updateRepo.checkForUpdates();
-                        if (mounted) {
-                          setState(() {
-                            _updateResult = res;
-                            _busy = false;
-                          });
-                        }
-                      },
-                child: const Text('检查更新'),
-              ),
-            ],
-          ),
-        ),
+        // Built-in GitHub Releases Updater (Preview toggle + Mirror Acceleration + In-app Download)
+        const AppUpdateCard(),
       ],
     );
   }

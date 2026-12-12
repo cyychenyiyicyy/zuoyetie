@@ -629,6 +629,47 @@ class AiHiddenMarker {
   }
 }
 
+class UpdatePrefs {
+  const UpdatePrefs({
+    this.checkPreview = false,
+    this.useMirror = true,
+    this.customMirror = '',
+  });
+
+  final bool checkPreview;
+  final bool useMirror;
+  final String customMirror;
+
+  UpdatePrefs copyWith({
+    bool? checkPreview,
+    bool? useMirror,
+    String? customMirror,
+  }) {
+    return UpdatePrefs(
+      checkPreview: checkPreview ?? this.checkPreview,
+      useMirror: useMirror ?? this.useMirror,
+      customMirror: customMirror ?? this.customMirror,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'checkPreview': checkPreview,
+    'useMirror': useMirror,
+    'customMirror': customMirror.trim(),
+  };
+
+  factory UpdatePrefs.fromJson(dynamic raw) {
+    if (raw is! Map) return const UpdatePrefs();
+    return UpdatePrefs(
+      checkPreview: raw['checkPreview'] == true || raw['checkPreview'] == 1,
+      useMirror: raw['useMirror'] == null
+          ? true
+          : (raw['useMirror'] == true || raw['useMirror'] == 1),
+      customMirror: (raw['customMirror'] ?? '').toString().trim(),
+    );
+  }
+}
+
 /// Complete database model 100% compatible with yitie's `data.json` v1.
 class HomeworkDb {
   const HomeworkDb({
@@ -647,6 +688,7 @@ class HomeworkDb {
     this.cardBg = const <String, CardBgConfig>{},
     this.sync = const SyncConfig(),
     this.ai = const AiConfig(),
+    this.update = const UpdatePrefs(),
   });
 
   final int version;
@@ -686,6 +728,7 @@ class HomeworkDb {
   final Map<String, CardBgConfig> cardBg;
   final SyncConfig sync;
   final AiConfig ai;
+  final UpdatePrefs update;
 
   factory HomeworkDb.blank() => const HomeworkDb();
 
@@ -745,6 +788,7 @@ class HomeworkDb {
     Map<String, CardBgConfig>? cardBg,
     SyncConfig? sync,
     AiConfig? ai,
+    UpdatePrefs? update,
   }) {
     return HomeworkDb(
       version: version ?? this.version,
@@ -762,6 +806,7 @@ class HomeworkDb {
       cardBg: cardBg ?? this.cardBg,
       sync: sync ?? this.sync,
       ai: ai ?? this.ai,
+      update: update ?? this.update,
     );
   }
 
@@ -848,6 +893,7 @@ class HomeworkDb {
       'cardBg': cardBgJson,
       'sync': sync.toJson(),
       'ai': ai.toJson(),
+      'update': update.toJson(),
     };
   }
 
@@ -1043,6 +1089,7 @@ class HomeworkDb {
       cardBg: cardBg,
       sync: SyncConfig.fromJson(raw['sync']),
       ai: AiConfig.fromJson(raw['ai']),
+      update: UpdatePrefs.fromJson(raw['update']),
     );
   }
 }

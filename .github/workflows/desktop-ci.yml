@@ -1,4 +1,4 @@
-name: Zuoyetie Desktop CI (Linux UOS 20 & Windows)
+name: Zuoyetie Desktop CI (Linux & Windows)
 
 on:
   push:
@@ -79,10 +79,10 @@ jobs:
             fi
           fi
 
-  build-linux-uos20:
+  build-linux:
     needs: analyze-and-test
     runs-on: ubuntu-24.04
-    # Debian 10 (Buster / glibc 2.28) compatible toolchain container so binaries run natively on UOS 20
+    # Build on Debian 10 (glibc 2.28) baseline so Linux binaries run across all mainstream distributions
     container:
       image: debian:buster
     timeout-minutes: 40
@@ -121,7 +121,7 @@ jobs:
             fi
           done
           exit "$FAIL"
-      - name: Package UOS 20 compatible .deb (xz compression)
+      - name: Package universal Linux .deb (xz) and portable .tar.gz
         shell: bash
         run: |
           set -euo pipefail
@@ -137,10 +137,12 @@ jobs:
           Type=Application
           Name=作业帖
           GenericName=教室大屏每日作业看板
+          Comment=教室大屏每日作业看板
           Exec=/opt/zuoyetie/zuoyetie %U
           Icon=zuoyetie
           Terminal=false
-          Categories=Education;Utility;
+          Categories=Education;Office;Utility;
+          StartupWMClass=zuoyetie
           EOF
           cat > "$PKG/DEBIAN/control" <<EOF
           Package: zuoyetie
@@ -148,17 +150,45 @@ jobs:
           Section: education
           Priority: optional
           Architecture: amd64
-          Depends: libgtk-3-0, pulseaudio-utils, fonts-noto-cjk
+          Depends: libgtk-3-0, libglib2.0-0, libcairo2, libpango-1.0-0, libatk1.0-0, libx11-6, libxext6, libxi6, libxrandr2, libxfixes3, libxrender1, libxkbcommon0, libdbus-1-3, libexpat1, libuuid1, libasound2, xdg-utils
+          Recommends: pulseaudio-utils | pipewire-pulse, fonts-noto-cjk | fonts-wqy-zenhei
           Maintainer: Zuoyetie Maintainers <zuoyetie@e1e.site>
           Description: 作业帖 — 跨平台原生教室大屏每日作业看板（Flutter + Skia）
           EOF
           mkdir -p build/distribution
+          OUT_VER="$VER"
           if [ "$GITHUB_REF" = refs/heads/feature/card-studio ]; then
-            VER="$VER-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            OUT_VER="$VER-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           fi
-          dpkg-deb -Zxz --build "$PKG" "build/distribution/zuoyetie_${VER}_amd64.deb"
-          (cd build/distribution && sha256sum "zuoyetie_${VER}_amd64.deb" > "zuoyetie_${VER}_amd64.deb.sha256")
-      - name: Verify Debian installer and desktop entry
+          dpkg-deb -Zxz --build "$PKG" "build/distribution/zuoyetie_${OUT_VER}_amd64.deb"
+
+          # Also build portable Linux x64 tar.gz for Fedora / Arch / openSUSE / any distro
+          TAR_ROOT="build/tar-stage/zuoyetie-${OUT_VER}-linux-x64"
+          mkdir -p "$TAR_ROOT"
+          cp -r build/linux/x64/release/bundle/* "$TAR_ROOT/"
+          cp assets/icons/icon256.png "$TAR_ROOT/zuoyetie.png"
+          cp "$PKG/usr/share/applications/zuoyetie.desktop" "$TAR_ROOT/zuoyetie.desktop"
+          cat > "$TAR_ROOT/install.sh" <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          DIR="$(cd "$(dirname "$0")" && pwd)"
+          DEST="$HOME/.local/share/zuoyetie"
+          mkdir -p "$DEST" "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/256x256/apps"
+          cp -r "$DIR"/* "$DEST/"
+          ln -sf "$DEST/zuoyetie" "$HOME/.local/bin/zuoyetie"
+          cp "$DEST/zuoyetie.png" "$HOME/.local/share/icons/hicolor/256x256/apps/zuoyetie.png"
+          sed "s|/opt/zuoyetie/zuoyetie|$DEST/zuoyetie|g" "$DEST/zuoyetie.desktop" > "$HOME/.local/share/applications/zuoyetie.desktop"
+          echo "Installed Zuoyetie to $DEST"
+          EOF
+          chmod +x "$TAR_ROOT/install.sh"
+          tar -C build/tar-stage -czf "build/distribution/Zuoyetie-${OUT_VER}-linux-x64.tar.gz" "zuoyetie-${OUT_VER}-linux-x64"
+
+          (
+            cd build/distribution
+            sha256sum "zuoyetie_${OUT_VER}_amd64.deb" > "zuoyetie_${OUT_VER}_amd64.deb.sha256"
+            sha256sum "Zuoyetie-${OUT_VER}-linux-x64.tar.gz" > "Zuoyetie-${OUT_VER}-linux-x64.tar.gz.sha256"
+          )
+      - name: Verify Linux .deb and portable .tar.gz packages
         shell: bash
         run: |
           set -euo pipefail
@@ -168,7 +198,9 @@ jobs:
           test -x build/deb-test/opt/zuoyetie/zuoyetie
           test -L build/deb-test/usr/bin/zuoyetie
           test -s build/deb-test/usr/share/applications/zuoyetie.desktop
-      - name: Upload Linux UOS 20 .deb to GitHub Release
+          tgz=(build/distribution/*.tar.gz)
+          tar -tzf "${tgz[0]}" | grep -q '/zuoyetie$'
+      - name: Upload Linux packages to GitHub Release
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio' || startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:

@@ -442,6 +442,46 @@ void main() {
       );
       await _captureToFile(tester, kSparse, '33-sparse-board.png');
 
+      // 6c. Sparse 2-card Board (editorial two-column centered layout)
+      final sparseTwoDb = HomeworkDb(
+        prefs: const UserPrefs(theme: 'light', scale: 1.0),
+        cardBg: const <String, CardBgConfig>{
+          'math': CardBgConfig(on: 1, theme: 'sky'),
+          'chinese': CardBgConfig(on: 1, theme: 'sakura'),
+        },
+        days: <String, Map<String, List<HomeworkItem>>>{
+          todayKey: const <String, List<HomeworkItem>>{
+            'math': <HomeworkItem>[
+              HomeworkItem(
+                id: 'sm1',
+                book: '同步学与练',
+                detail: 'P42-44',
+                due: '明天交',
+                note: '第5题选做',
+                ts: 1,
+              ),
+            ],
+            'chinese': <HomeworkItem>[
+              HomeworkItem(
+                id: 'sc1',
+                book: '背诵',
+                detail: '《赤壁赋》 全篇',
+                due: '明天默写',
+                note: '重点句子理解性默写',
+                ts: 2,
+              ),
+            ],
+          },
+        },
+      );
+      final kSparseTwo = await mountApp(
+        sceneId: '35-sparse-two-cards',
+        size: const Size(1440, 900),
+        db: sparseTwoDb,
+        home: const MainBoardScreen(),
+      );
+      await _captureToFile(tester, kSparseTwo, '35-sparse-two-cards.png');
+
       // 7. Compact Always-on-Top Mini Window (360x620)
       final k7 = await mountApp(
         sceneId: '07-mini-window',

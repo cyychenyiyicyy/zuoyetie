@@ -1,6 +1,6 @@
 # 作业帖（Zuoyetie）底层架构设计
 
-本项目是原 ClassTool 作业帖（`projects/yitie`）完全独立出来的跨平台 Flutter 原生重构版本，彻底摆脱 Electron + 单文件 ES5 HTML 历史包袱，首批支持 **Linux（统信 UOS 20 / Debian 10+）** 与 **Windows**，并保持向 macOS / Android / iOS 扩展的清晰分层。
+本项目是原 ClassTool 作业帖（`projects/yitie`）完全独立出来的跨平台 Flutter 原生重构版本，彻底摆脱 Electron + 单文件 ES5 HTML 历史包袱，全面支持 **Linux（x64 主流发行版）** 与 **Windows**，并保持向 macOS / Android / iOS 扩展的清晰分层。
 
 ---
 
@@ -43,5 +43,5 @@ lib/
 - **整包签名更新 + 素材/目录数据热更**：
   - 原生二进制走跨平台 Release 整包更新，保留原版 Ed25519 公钥（`KEYRING k1`）与规范签名校验；
   - 教材课时目录、卡片主题、话术配置支持下载至 `<userData>/zuoyetie/hot_assets/` 覆盖内置资源，实现轻量内容热更。
-- **UOS 20（glibc 2.28）CI 硬闸门**：
-  - `.github/workflows/desktop-ci.yml` 的 Linux 构建任务在 Debian 10 兼容环境构建，并对最终二进制及所有 `.so` 执行 `objdump -T` 检查，任何超过 `GLIBC_2.28` 的符号立即阻断发布。
+- **Linux 全发行版兼容（glibc 2.28）CI 硬闸门**：
+  - `.github/workflows/desktop-ci.yml` 的 Linux 构建任务在 Debian 10 兼容环境构建，并对最终二进制及所有 `.so` 执行 `objdump -T` 检查，任何超过 `GLIBC_2.28` 的符号立即阻断发布；同时产出通用 `.deb` 安装包与跨发行版 `.tar.gz` 便携包。

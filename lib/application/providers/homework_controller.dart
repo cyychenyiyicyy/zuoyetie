@@ -557,6 +557,10 @@ class HomeworkController extends Notifier<HomeworkState> {
     _scheduleAiOrderRefresh();
   }
 
+  Future<void> updateUpdatePrefs(UpdatePrefs prefs) async {
+    await _commit(state.db.copyWith(update: prefs), triggerSync: false);
+  }
+
   Future<void> hideAiOrderToday() async {
     await _commit(
       state.db.copyWith(
