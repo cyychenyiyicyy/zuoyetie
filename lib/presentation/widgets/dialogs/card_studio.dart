@@ -90,7 +90,9 @@ class _StudioState extends ConsumerState<CardStudio> {
       ...draft.stickers,
       value.move(
         x: .97 - (count ~/ 3) * .19,
-        y: const [.92, .08, .5][count % 3],
+        y: draft.stickers.any((layer) => layer.themeArt)
+            ? const [.06, .96, .50][count % 3]
+            : const [.94, .06, .50][count % 3],
       ),
     ]);
     error = '';

@@ -203,6 +203,7 @@ class DualRingSubjectMenu extends StatefulWidget {
     required this.activeCounts,
     required this.onSelectSubject,
     required this.onDismiss,
+    this.onHideVoiceTip,
   });
 
   final bool visible;
@@ -211,6 +212,7 @@ class DualRingSubjectMenu extends StatefulWidget {
   final Map<String, int> activeCounts;
   final ValueChanged<String> onSelectSubject;
   final VoidCallback onDismiss;
+  final VoidCallback? onHideVoiceTip;
 
   @override
   State<DualRingSubjectMenu> createState() => _DualRingSubjectMenuState();
@@ -324,6 +326,35 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
                         onPressed: () =>
                             setState(() => page = (page + 1) % pages),
                         icon: const Icon(Icons.chevron_right_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (widget.visible && widget.onHideVoiceTip != null)
+              Positioned(
+                right: 22,
+                top: math.max(
+                  42.0,
+                  center.dy - layout.outerRadius - btnDiam / 2 - 66,
+                ),
+                child: Material(
+                  elevation: 1,
+                  color: t.surfaceContainerLow,
+                  shape: StadiumBorder(
+                    side: BorderSide(color: t.outlineVariant),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(width: 16),
+                      const Icon(Icons.mic_none_rounded, size: 20),
+                      const SizedBox(width: 6),
+                      const Text('试试 AI 语音识别：长按添加作业按钮'),
+                      IconButton(
+                        tooltip: '不再提示',
+                        onPressed: widget.onHideVoiceTip,
+                        icon: const Icon(Icons.close_rounded, size: 18),
                       ),
                     ],
                   ),

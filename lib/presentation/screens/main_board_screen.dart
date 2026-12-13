@@ -311,6 +311,9 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
             Positioned.fill(
               child: DualRingSubjectMenu(
                 visible: _ringOpen,
+                onHideVoiceTip: hwState.db.prefs.hideVoiceTip
+                    ? null
+                    : hwCtrl.hideVoiceTip,
                 subjects: hwState.db.subjects,
                 fabCenter: _fabCenter,
                 activeCounts: activeCounts,
@@ -319,30 +322,6 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
               ),
             ),
 
-            if (_ringOpen && !hwState.db.prefs.hideVoiceTip)
-              Positioned(
-                right: 22,
-                top: 60,
-                child: Material(
-                  elevation: 4,
-                  color: Theme.of(context).colorScheme.primaryContainer,
-                  shape: const StadiumBorder(),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const SizedBox(width: 16),
-                      const Icon(Icons.mic_none_rounded, size: 20),
-                      const SizedBox(width: 6),
-                      const Text('试试 AI 语音识别：长按添加作业按钮'),
-                      IconButton(
-                        tooltip: '不再提示',
-                        onPressed: hwCtrl.hideVoiceTip,
-                        icon: const Icon(Icons.close_rounded, size: 18),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
             // Floating Zoom Slider Popover
             if (_zoomPopoverOpen && !_ringOpen)
               Positioned(

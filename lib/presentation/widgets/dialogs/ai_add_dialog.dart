@@ -12,14 +12,16 @@ import '../../common/zuoyetie_snackbar.dart';
 
 /// AI Add dialog: press-to-record -> ASR -> LLM parse -> editable rows -> batch add.
 class AiAddDialog extends ConsumerStatefulWidget {
-  const AiAddDialog({super.key});
+  const AiAddDialog({super.key, this.capture});
+  final AudioCaptureService? capture;
 
   @override
   ConsumerState<AiAddDialog> createState() => _AiAddDialogState();
 }
 
 class _AiAddDialogState extends ConsumerState<AiAddDialog> {
-  final AudioCaptureService _capture = AudioCaptureService();
+  late final AudioCaptureService _capture =
+      widget.capture ?? AudioCaptureService();
   final TextEditingController _transcriptCtrl = TextEditingController();
   Timer? _timeout;
   bool _recording = false;

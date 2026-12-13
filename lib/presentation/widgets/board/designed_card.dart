@@ -433,12 +433,16 @@ class DesignedCard extends StatelessWidget {
                           );
                         }
                       }
+                      final visibleStickers = style.stickers
+                          .where((v) => v.visible)
+                          .length;
                       final naturalHeight = math.max(
                         height,
-                        reserved && style.stickers.length > 1
+                        reserved && visibleStickers > 1
                             ? math.max(
                                 font * 2,
-                                outer * .38 - 2 * style.padding * font,
+                                outer * (visibleStickers > 2 ? .54 : .38) -
+                                    2 * style.padding * font,
                               )
                             : 2 * font,
                       );
