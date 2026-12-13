@@ -83,8 +83,9 @@ void main() {
             home: Scaffold(
               body: Consumer(
                 builder: (context, ref, child) {
-                  if (!ref.watch(homeworkControllerProvider).loaded)
+                  if (!ref.watch(homeworkControllerProvider).loaded) {
                     return const SizedBox.shrink();
+                  }
                   return TextButton(
                     onPressed: () => showDialog<void>(
                       context: context,
