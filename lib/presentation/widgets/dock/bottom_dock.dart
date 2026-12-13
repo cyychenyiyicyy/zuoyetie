@@ -1,3 +1,5 @@
+import 'voice_add_button.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../application/providers/homework_controller.dart';
@@ -37,7 +39,7 @@ class BottomDock extends StatelessWidget {
     required this.onToggleFullScreen,
     required this.onOpenOverview,
     required this.onToggleMiniMode,
-    required this.onOpenAiAdd,
+    required this.onOpenAiSettings,
     required this.onToggleRing,
   });
 
@@ -69,7 +71,7 @@ class BottomDock extends StatelessWidget {
   final VoidCallback onToggleFullScreen;
   final VoidCallback onOpenOverview;
   final VoidCallback onToggleMiniMode;
-  final VoidCallback onOpenAiAdd;
+  final VoidCallback onOpenAiSettings;
   final VoidCallback onToggleRing;
 
   @override
@@ -324,45 +326,10 @@ class BottomDock extends StatelessWidget {
                 key: fabKey,
                 width: 152,
                 height: AppConstants.dockHeight,
-                child: Material(
-                  color: ringOpen ? t.surfaceContainerHighest : t.primary,
-                  elevation: ringOpen ? 2 : 1,
-                  shadowColor: Colors.black.withValues(
-                    alpha: t.isDark ? 0.55 : 0.22,
-                  ),
-                  shape: StadiumBorder(
-                    side: ringOpen
-                        ? BorderSide(color: t.outlineVariant, width: 1.2)
-                        : BorderSide.none,
-                  ),
-                  child: InkWell(
-                    onTap: onToggleRing,
-                    onLongPress: ringOpen ? null : onOpenAiAdd,
-                    borderRadius: BorderRadius.circular(999),
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 160),
-                      child: Row(
-                        key: ValueKey<bool>(ringOpen),
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: <Widget>[
-                          Icon(
-                            ringOpen ? Icons.close_rounded : Icons.add_rounded,
-                            size: 23,
-                            color: ringOpen ? t.onSurface : t.onPrimary,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            ringOpen ? '取消' : '添加作业',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              color: ringOpen ? t.onSurface : t.onPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                child: VoiceAddButton(
+                  ringOpen: ringOpen,
+                  onTap: onToggleRing,
+                  openSettings: onOpenAiSettings,
                 ),
               ),
             ],

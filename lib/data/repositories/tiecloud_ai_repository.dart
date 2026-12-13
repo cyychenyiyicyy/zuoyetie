@@ -274,8 +274,8 @@ class TieCloudAiRepository implements AiServiceRepository {
     if (routes.isEmpty) {
       throw Exception(
         config.isCloudMode
-            ? '请先在「设置 → 云同步与 AI」填写自部署服务器地址与授权码'
-            : '请先在「设置 → 云同步与 AI」添加至少一个可用的 ASR 语音识别接口',
+            ? '请先在「设置 → AI 接入」填写自部署服务器地址与授权码'
+            : '请先在「设置 → AI 接入」添加至少一个可用的 ASR 语音识别接口',
       );
     }
 
@@ -376,8 +376,8 @@ class TieCloudAiRepository implements AiServiceRepository {
     if (routes.isEmpty) {
       throw Exception(
         config.isCloudMode
-            ? '请先在「设置 → 云同步与 AI」填写自部署服务器地址与授权码'
-            : '请先在「设置 → 云同步与 AI」添加至少一个可用的 OpenAI 兼容模型接口',
+            ? '请先在「设置 → AI 接入」填写自部署服务器地址与授权码'
+            : '请先在「设置 → AI 接入」添加至少一个可用的 OpenAI 兼容模型接口',
       );
     }
 

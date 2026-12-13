@@ -54,7 +54,8 @@ const String _kAiConfigExampleJson = '''{
 /// - Scheme 1: OpenAI-compatible LLM & ASR multi-provider with ordered fallback + JSON import/export
 /// - Scheme 2: Self-hosted Cloud Server (Server URL + Auth Code)
 class CloudAiSettingsSection extends ConsumerStatefulWidget {
-  const CloudAiSettingsSection({super.key});
+  const CloudAiSettingsSection({super.key, this.aiOnly = false});
+  final bool aiOnly;
 
   @override
   ConsumerState<CloudAiSettingsSection> createState() =>
@@ -561,119 +562,100 @@ class _CloudAiSettingsSectionState
     final ctrl = ref.read(homeworkControllerProvider.notifier);
     final t = ZuoyetieTokens.of(context);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        _SectionBox(
-          title: '作业同步',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('与手机使用相同的地址和授权码。连接会合并并上传本机全部日期的作业和科目，请先确认班级。'),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _syncUrl,
-                decoration: const InputDecoration(
-                  labelText: '服务端地址',
-                  hintText: 'https://homework.example.org',
+    if (!widget.aiOnly) {
+      return _SectionBox(
+        title: '连接班级',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('请使用与手机相同的地址和授权码。连接后会合并并上传本机所有日期的作业和科目。'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _syncUrl,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.dns_outlined),
+                labelText: '服务端地址',
+                hintText: 'https://homework.example.org',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _syncCode,
+              obscureText: true,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.key_rounded),
+                labelText: '授权码',
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilledButton.icon(
+                  icon: const Icon(Icons.sync),
+                  label: const Text('连接并同步'),
+                  onPressed: hwState.syncStatus == SyncIndicatorStatus.syncing
+                      ? null
+                      : () async {
+                          final url = _syncUrl.text.trim().replaceAll(
+                            RegExp(r'/+$'),
+                            '',
+                          );
+                          final code = _syncCode.text.trim();
+                          final config = SyncConfig(
+                            serverUrl: url,
+                            authCode: code,
+                            on: 1,
+                            baseline:
+                                db.sync.serverUrl == url &&
+                                    db.sync.authCode == code
+                                ? db.sync.baseline
+                                : const {},
+                          );
+                          if (!config.isConfigured) {
+                            showZuoyetieSnackBar(
+                              context,
+                              '请填写完整 HTTPS 地址和授权码',
+                              isError: true,
+                            );
+                            return;
+                          }
+                          await ctrl.updateSyncConfig(config);
+                        },
                 ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _syncCode,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: '授权码'),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 10,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  FilledButton.icon(
-                    icon: const Icon(Icons.sync),
-                    label: const Text('连接并同步'),
-                    onPressed: hwState.syncStatus == SyncIndicatorStatus.syncing
-                        ? null
-                        : () async {
-                            final url = _syncUrl.text.trim().replaceAll(
-                              RegExp(r'/+$'),
-                              '',
-                            );
-                            final code = _syncCode.text.trim();
-                            final config = SyncConfig(
-                              serverUrl: url,
-                              authCode: code,
-                              on: 1,
-                              baseline:
-                                  db.sync.serverUrl == url &&
-                                      db.sync.authCode == code
-                                  ? db.sync.baseline
-                                  : const {},
-                            );
-                            if (!config.isConfigured) {
-                              showZuoyetieSnackBar(
-                                context,
-                                '请填写完整 HTTPS 地址和授权码',
-                                isError: true,
-                              );
-                              return;
-                            }
-                            await ctrl.updateSyncConfig(config);
-                          },
+                if (db.sync.enabled)
+                  TextButton(
+                    onPressed: () =>
+                        ctrl.updateSyncConfig(db.sync.copyWith(on: 0)),
+                    child: const Text('暂停同步'),
                   ),
-                  if (db.sync.enabled)
-                    TextButton(
-                      onPressed: () =>
-                          ctrl.updateSyncConfig(db.sync.copyWith(on: 0)),
-                      child: const Text('暂停同步'),
-                    ),
-                  Text(
-                    hwState.syncStatus == SyncIndicatorStatus.error
-                        ? db.sync.lastMsg
-                        : hwState.syncStatusText,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              const SelectableText(
-                '部署说明  github.com/cyychenyiyicyy/zuoyetie-server',
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-        // AI
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: <Widget>[
-            Text(
-              'AI 接入方案',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: t.onSurface,
-              ),
+                Text(
+                  hwState.syncStatus == SyncIndicatorStatus.error
+                      ? db.sync.lastMsg
+                      : hwState.syncStatusText,
+                ),
+              ],
             ),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              key: const ValueKey('ai-import-json'),
-              onPressed: _importConfigFile,
-              icon: const Icon(Icons.upload_file_rounded, size: 17),
-              label: const Text('导入 JSON 配置'),
-            ),
-            TextButton.icon(
-              key: const ValueKey('ai-json-schema'),
-              onPressed: () => _showJsonSchemaDialog(db),
-              icon: const Icon(Icons.data_object_rounded, size: 17),
-              label: const Text('JSON 格式示例 / 导出'),
+            const SizedBox(height: 12),
+            const ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text('还没有服务端？'),
+              children: [
+                SelectableText(
+                  '部署指南  https://github.com/cyychenyiyicyy/zuoyetie-server',
+                ),
+                SizedBox(height: 12),
+              ],
             ),
           ],
         ),
-        const SizedBox(height: 12),
-
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
         // Two-Scheme Selector Cards
         Row(
           children: <Widget>[
@@ -681,8 +663,8 @@ class _CloudAiSettingsSectionState
               child: _SchemeOptionCard(
                 key: const ValueKey('ai-scheme-providers'),
                 icon: Icons.hub_rounded,
-                title: '方案一 · 自配接口（多 Provider）',
-                subtitle: '填写 OpenAI 兼容 LLM 与 ASR 密钥，按顺序自动切换',
+                title: '自配接口',
+                subtitle: '分别配置语音和模型',
                 selected: !ai.isCloudMode,
                 onTap: () => _switchMode(ai, 'providers'),
               ),
@@ -692,8 +674,8 @@ class _CloudAiSettingsSectionState
               child: _SchemeOptionCard(
                 key: const ValueKey('ai-scheme-cloud'),
                 icon: Icons.cloud_done_rounded,
-                title: '方案二 · 自部署云端服务',
-                subtitle: '填写自部署服务器地址与授权码，统一接入模型与语音',
+                title: '使用服务端',
+                subtitle: '使用地址和授权码',
                 selected: ai.isCloudMode,
                 onTap: () => _switchMode(ai, 'cloud'),
               ),
@@ -710,43 +692,42 @@ class _CloudAiSettingsSectionState
 
         const SizedBox(height: 12),
 
-        // Shared voice input toggle + status line
-        _SectionBox(
-          title: '语音输入开关与连通状态',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              if (_aiMsg.isNotEmpty) ...<Widget>[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 9,
-                  ),
-                  decoration: BoxDecoration(
-                    color: t.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: t.outlineVariant),
-                  ),
-                  child: Text(
-                    _aiMsg,
-                    style: TextStyle(fontSize: 12.5, color: t.onSurface),
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('全局输入框语音输入按钮'),
-                subtitle: const Text('开启后在录入弹窗的输入框右侧显示麦克风按钮（需配置可用 ASR）'),
-                value: ai.speechEnabled,
-                onChanged: (v) =>
-                    ctrl.updateAiConfig(ai.copyWith(speech: v ? 1 : 0)),
-              ),
-            ],
+        if (_aiMsg.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(_aiMsg, style: TextStyle(color: t.onSurfaceVariant)),
           ),
+        ExpansionTile(
+          title: const Text('更多选项'),
+          subtitle: const Text('输入框语音按钮、配置导入与导出'),
+          children: [
+            SwitchListTile(
+              title: const Text('在输入框显示麦克风'),
+              value: ai.speechEnabled,
+              onChanged: (v) =>
+                  ctrl.updateAiConfig(ai.copyWith(speech: v ? 1 : 0)),
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  key: const ValueKey('ai-import-json'),
+                  onPressed: _importConfigFile,
+                  icon: const Icon(Icons.upload_file_rounded, size: 17),
+                  label: const Text('导入 JSON 配置'),
+                ),
+                TextButton.icon(
+                  key: const ValueKey('ai-json-schema'),
+                  onPressed: () => _showJsonSchemaDialog(db),
+                  icon: const Icon(Icons.data_object_rounded, size: 17),
+                  label: const Text('JSON 格式示例 / 导出'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
         ),
-        const SizedBox(height: 14),
       ],
     );
   }
@@ -755,39 +736,27 @@ class _CloudAiSettingsSectionState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        // Priority / Fallback hint banner
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-          decoration: BoxDecoration(
-            color: t.primaryContainer.withValues(alpha: t.isDark ? 0.35 : 0.6),
-            borderRadius: BorderRadius.circular(14),
+        // ASR Multi-Provider List
+        _SectionBox(
+          title: '语音识别',
+          trailing: FilledButton.tonalIcon(
+            key: const ValueKey('add-asr-provider'),
+            onPressed: () => _editProvider(ai: ai, isAsr: true),
+            icon: const Icon(Icons.add_rounded, size: 17),
+            label: const Text('添加语音接口'),
           ),
-          child: Row(
-            children: <Widget>[
-              Icon(
-                Icons.swap_vert_rounded,
-                size: 18,
-                color: t.onPrimaryContainer,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '按列表从上到下顺序调用：当首选接口或模型不可用时，将自动顺延尝试下一个已启用的 Provider。',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: t.onPrimaryContainer,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
+          child: _buildProviderList(
+            ai: ai,
+            providers: ai.asrProviders,
+            isAsr: true,
+            emptyHint: '长按「添加作业」说话，松开后转成文字。',
+            t: t,
           ),
         ),
         const SizedBox(height: 12),
-
         // LLM Multi-Provider List
         _SectionBox(
-          title: '大语言模型接口（OpenAI 兼容 · ${ai.llmProviders.length}）',
+          title: '作业整理',
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
@@ -796,7 +765,7 @@ class _CloudAiSettingsSectionState
                     ? null
                     : () => _testLlm(ai),
                 icon: const Icon(Icons.bolt_rounded, size: 16),
-                label: const Text('测试链路'),
+                label: const Text('测试'),
               ),
               const SizedBox(width: 8),
               FilledButton.tonalIcon(
@@ -811,31 +780,11 @@ class _CloudAiSettingsSectionState
             ai: ai,
             providers: ai.llmProviders,
             isAsr: false,
-            emptyHint:
-                '尚未添加 OpenAI 兼容模型接口。点击右上角「添加模型接口」或通过 JSON 导入多个 Provider。',
+            emptyHint: '自动拆分科目、作业内容和截止时间。',
             t: t,
           ),
         ),
         const SizedBox(height: 12),
-
-        // ASR Multi-Provider List
-        _SectionBox(
-          title: '语音识别接口（ASR · ${ai.asrProviders.length}）',
-          trailing: FilledButton.tonalIcon(
-            key: const ValueKey('add-asr-provider'),
-            onPressed: () => _editProvider(ai: ai, isAsr: true),
-            icon: const Icon(Icons.add_rounded, size: 17),
-            label: const Text('添加语音接口'),
-          ),
-          child: _buildProviderList(
-            ai: ai,
-            providers: ai.asrProviders,
-            isAsr: true,
-            emptyHint:
-                '尚未添加 ASR 语音识别接口（支持 OpenAI Whisper / 硅基流动 / MiniMax 等兼容接口）。',
-            t: t,
-          ),
-        ),
       ],
     );
   }
@@ -848,18 +797,9 @@ class _CloudAiSettingsSectionState
     required ZuoyetieTokens t,
   }) {
     if (providers.isEmpty) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-        decoration: BoxDecoration(
-          color: t.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: t.outlineVariant.withValues(alpha: 0.7)),
-        ),
-        child: Text(
-          emptyHint,
-          style: TextStyle(fontSize: 13, color: t.onSurfaceVariant),
-        ),
+      return Text(
+        emptyHint,
+        style: TextStyle(fontSize: 13, color: t.onSurfaceVariant),
       );
     }
 
@@ -892,10 +832,11 @@ class _CloudAiSettingsSectionState
   }
 
   Widget _buildCloudPanel(AiConfig ai, ZuoyetieTokens t) {
+    final sync = ref.watch(homeworkControllerProvider).db.sync;
     final ready = ai.isReady('llm');
     final hasToken = ai.cloudToken.trim().isNotEmpty;
     return _SectionBox(
-      title: '自部署云端服务器（统一代理 LLM 与 ASR）',
+      title: 'AI 服务连接',
       trailing: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
@@ -917,16 +858,25 @@ class _CloudAiSettingsSectionState
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Text(
-            '填写您自部署的作业帖云端服务地址与授权码。若服务端采用授权码换令牌机制，可点击「授权码激活」；若服务端直接校验授权码，保存即可使用。',
-            style: TextStyle(fontSize: 12.5, color: t.onSurfaceVariant),
+            '录音和识别内容会发送到此服务端。请确认已启用 AI 服务。',
+            style: TextStyle(fontSize: 13, color: t.onSurfaceVariant),
           ),
-          const SizedBox(height: 12),
+          if (sync.isConfigured)
+            TextButton.icon(
+              onPressed: () {
+                _cloudUrlCtrl.text = sync.serverUrl;
+                _cloudAuthCtrl.text = sync.authCode;
+              },
+              icon: const Icon(Icons.content_copy_rounded, size: 16),
+              label: const Text('填入作业同步的地址和授权码'),
+            ),
+          const SizedBox(height: 16),
           TextField(
             key: const ValueKey('cloud-server-url'),
             controller: _cloudUrlCtrl,
             decoration: const InputDecoration(
-              labelText: '自部署服务器地址',
-              hintText: '例如：https://your-server.example.com/yitieapi',
+              labelText: '服务端地址',
+              hintText: 'https://homework.example.org',
               prefixIcon: Icon(Icons.dns_rounded, size: 19),
               isDense: true,
             ),
@@ -937,7 +887,7 @@ class _CloudAiSettingsSectionState
             controller: _cloudAuthCtrl,
             obscureText: _obscureAuthCode,
             decoration: InputDecoration(
-              labelText: '授权码 / 访问凭证',
+              labelText: '授权码',
               hintText: '填写服务器分配的授权码或激活码',
               prefixIcon: const Icon(Icons.vpn_key_rounded, size: 19),
               suffixIcon: IconButton(
@@ -971,7 +921,7 @@ class _CloudAiSettingsSectionState
               ),
               OutlinedButton(
                 onPressed: _busy ? null : () => _checkCloudHealth(ai),
-                child: const Text('检测服务连通性'),
+                child: const Text('测试连接'),
               ),
               if (ai.cloudServerUrl.isNotEmpty ||
                   ai.cloudAuthCode.isNotEmpty ||

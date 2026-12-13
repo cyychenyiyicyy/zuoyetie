@@ -34,7 +34,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   @override
   void initState() {
     super.initState();
-    _tab = widget.initialTab.clamp(0, 6);
+    _tab = widget.initialTab.clamp(0, 7);
   }
 
   @override
@@ -83,49 +83,63 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  _RailTab(
-                    icon: Icons.palette_rounded,
-                    label: '显示与外观',
-                    selected: _tab == 0,
-                    onTap: () => setState(() => _tab = 0),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        children: [
+                          _RailTab(
+                            icon: Icons.palette_rounded,
+                            label: '显示与外观',
+                            selected: _tab == 0,
+                            onTap: () => setState(() => _tab = 0),
+                          ),
+                          _RailTab(
+                            icon: Icons.dashboard_customize_outlined,
+                            label: '卡片样式',
+                            selected: _tab == 4,
+                            onTap: () => setState(() => _tab = 4),
+                          ),
+                          _RailTab(
+                            icon: Icons.menu_book_rounded,
+                            label: '科目与作业本',
+                            selected: _tab == 1,
+                            onTap: () => setState(() => _tab = 1),
+                          ),
+                          _RailTab(
+                            icon: Icons.cloud_sync_rounded,
+                            label: '作业同步',
+                            selected: _tab == 2,
+                            onTap: () => setState(() => _tab = 2),
+                          ),
+                          _RailTab(
+                            icon: Icons.auto_awesome_rounded,
+                            label: 'AI 接入',
+                            selected: _tab == 7,
+                            onTap: () => setState(() => _tab = 7),
+                          ),
+                          _RailTab(
+                            icon: Icons.storage_rounded,
+                            label: '数据管理',
+                            selected: _tab == 3,
+                            onTap: () => setState(() => _tab = 3),
+                          ),
+                          _RailTab(
+                            icon: Icons.privacy_tip_outlined,
+                            label: '引导与隐私',
+                            selected: _tab == 5,
+                            onTap: () => setState(() => _tab = 5),
+                          ),
+                          _RailTab(
+                            icon: Icons.info_outline_rounded,
+                            label: '关于',
+                            selected: _tab == 6,
+                            onTap: () => setState(() => _tab = 6),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  _RailTab(
-                    icon: Icons.dashboard_customize_outlined,
-                    label: '卡片样式',
-                    selected: _tab == 4,
-                    onTap: () => setState(() => _tab = 4),
-                  ),
-                  _RailTab(
-                    icon: Icons.menu_book_rounded,
-                    label: '科目与作业本',
-                    selected: _tab == 1,
-                    onTap: () => setState(() => _tab = 1),
-                  ),
-                  _RailTab(
-                    icon: Icons.cloud_sync_rounded,
-                    label: '云同步与 AI',
-                    selected: _tab == 2,
-                    onTap: () => setState(() => _tab = 2),
-                  ),
-                  _RailTab(
-                    icon: Icons.storage_rounded,
-                    label: '数据管理',
-                    selected: _tab == 3,
-                    onTap: () => setState(() => _tab = 3),
-                  ),
-                  _RailTab(
-                    icon: Icons.privacy_tip_outlined,
-                    label: '引导与隐私',
-                    selected: _tab == 5,
-                    onTap: () => setState(() => _tab = 5),
-                  ),
-                  _RailTab(
-                    icon: Icons.info_outline_rounded,
-                    label: '关于',
-                    selected: _tab == 6,
-                    onTap: () => setState(() => _tab = 6),
-                  ),
-                  const Spacer(),
+                  const SizedBox(height: 8),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     child: Text(
@@ -150,11 +164,12 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                           const <String>[
                             '显示与外观',
                             '科目与作业本',
-                            '云同步与 AI',
+                            '作业同步',
                             '数据管理',
                             '卡片样式',
                             '引导与隐私',
                             '关于',
+                            'AI 接入',
                           ][_tab],
                           style: TextStyle(
                             fontSize: 22,
@@ -180,6 +195,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                           5 => const UsageSettings(),
                           6 => const AboutSection(),
                           2 => const CloudAiSettingsSection(),
+                          7 => const CloudAiSettingsSection(aiOnly: true),
                           _ => _buildDataTab(hwState, t),
                         },
                       ),

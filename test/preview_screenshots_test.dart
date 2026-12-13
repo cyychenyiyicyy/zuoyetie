@@ -1,5 +1,9 @@
 import 'dart:io';
 
+import 'package:zuoyetie/domain/entities/ai_lab_models.dart';
+import 'package:zuoyetie/presentation/widgets/dialogs/ai_add_dialog.dart';
+import 'package:zuoyetie/presentation/common/modal_dialog_helper.dart';
+
 import 'package:zuoyetie/application/providers/device_usage.dart';
 import 'package:zuoyetie/core/constants/subjects.dart';
 
@@ -313,6 +317,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 550));
       await _captureToFile(tester, k4, '04-dual-ring.png');
       expect(find.byTooltip('不再提示'), findsOneWidget);
+      final tip = tester.getRect(find.byTooltip('不再提示'));
+      final cancel = tester.getCenter(find.text('取消').last);
+      expect(tip.bottom, lessThan(cancel.dy));
+      expect(cancel.dy - tip.bottom, lessThan(80));
+      expect((tip.center.dx - cancel.dx).abs(), lessThan(90));
       await tester.tap(find.byTooltip('不再提示'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('不再提示'), findsNothing);
@@ -390,16 +399,40 @@ void main() {
       await click(find.text('关闭').last);
       await tester.longPress(find.text('添加作业').last);
       await tester.pumpAndSettle();
-      expect(find.text('AI 口述添加作业'), findsOneWidget);
+      expect(find.text('请先配置语音识别接口'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      final review = showZuoyetieDialog<void>(
+        context: tester.element(find.byType(MainBoardScreen).first),
+        builder: (_) => AiAddDialog(
+          transcript: '数学练习册第十到十二页，明天交。语文背诵《登高》。',
+          date: ZuoyetieDateUtils.todayKey(),
+          initialItems: const [
+            AiParsedItem(
+              subjectId: 'math',
+              book: '练习册',
+              detail: '第 10–12 页',
+              due: '明天交',
+            ),
+            AiParsedItem(subjectId: 'chinese', book: '背诵', detail: '《登高》'),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('核对识别结果'), findsOneWidget);
       await _captureToFile(tester, settingsKey, '17-ai-entry.png');
       await click(find.byIcon(Icons.close_rounded).last);
+      await review;
       await click(find.text('AI 识别').last);
       expect(find.text('AI 识别 · 全天课堂自动识别'), findsOneWidget);
       await _captureToFile(tester, settingsKey, '18-ai-lab.png');
       await click(find.byIcon(Icons.close_rounded).last);
       await click(find.text('设置').first);
-      await click(find.text('云同步与 AI').first);
+      await click(find.text('作业同步').first);
       await _captureToFile(tester, settingsKey, '19-cloud.png');
+      expect(find.byKey(const ValueKey('ai-scheme-cloud')), findsNothing);
+      await click(find.text('AI 接入').first);
+      await _captureToFile(tester, settingsKey, '37-ai-settings.png');
       await click(find.byKey(const ValueKey('ai-scheme-cloud')));
       await _captureToFile(tester, settingsKey, '34-cloud-selfhosted.png');
       await click(find.byKey(const ValueKey('ai-scheme-providers')));

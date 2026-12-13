@@ -306,7 +306,8 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
             if (pages > 1)
               Positioned(
                 right: 20,
-                bottom: 103,
+                top: widget.onHideVoiceTip != null ? 48 : null,
+                bottom: widget.onHideVoiceTip == null ? 103 : null,
                 child: Material(
                   elevation: 3,
                   color: t.surfaceContainerLow,
@@ -333,29 +334,44 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
               ),
             if (widget.visible && widget.onHideVoiceTip != null)
               Positioned(
-                right: 22,
-                top: math.max(
-                  42.0,
-                  center.dy - layout.outerRadius - btnDiam / 2 - 66,
-                ),
+                right: 20,
+                bottom: 92,
+                width: 152,
+                height: 52,
                 child: Material(
-                  elevation: 1,
+                  elevation: 2,
                   color: t.surfaceContainerLow,
                   shape: StadiumBorder(
                     side: BorderSide(color: t.outlineVariant),
                   ),
                   child: Row(
-                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      const SizedBox(width: 16),
-                      const Icon(Icons.mic_none_rounded, size: 20),
-                      const SizedBox(width: 6),
-                      const Text('试试 AI 语音识别：长按添加作业按钮'),
-                      IconButton(
-                        tooltip: '不再提示',
-                        onPressed: widget.onHideVoiceTip,
-                        icon: const Icon(Icons.close_rounded, size: 18),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '试试 AI 语音识别\n长按添加作业按钮',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.35,
+                              color: t.onSurface,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
                       ),
+                      SizedBox(
+                        width: 36,
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          tooltip: '不再提示',
+                          onPressed: widget.onHideVoiceTip,
+                          icon: const Icon(Icons.close_rounded, size: 17),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
                     ],
                   ),
                 ),

@@ -12,7 +12,7 @@ import '../../core/theme/zuoyetie_tokens.dart';
 import '../common/modal_dialog_helper.dart';
 import '../common/zuoyetie_snackbar.dart';
 import '../widgets/board/homework_board.dart';
-import '../widgets/dialogs/ai_add_dialog.dart';
+
 import '../widgets/dialogs/ai_lab_dialog.dart';
 import '../widgets/dialogs/calendar_dialog.dart';
 import '../widgets/dialogs/homework_editor_dialog.dart';
@@ -127,16 +127,6 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
           onJumpDate: (dk) =>
               ref.read(homeworkControllerProvider.notifier).setDate(dk),
         ),
-      ),
-    );
-  }
-
-  void _openAiAdd() {
-    setState(() => _zoomPopoverOpen = false);
-    unawaited(
-      showZuoyetieDialog<void>(
-        context: context,
-        builder: (_) => const AiAddDialog(),
       ),
     );
   }
@@ -398,7 +388,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                 onToggleFullScreen: shellCtrl.toggleFullScreen,
                 onOpenOverview: _openOverview,
                 onToggleMiniMode: shellCtrl.toggleMiniMode,
-                onOpenAiAdd: _openAiAdd,
+                onOpenAiSettings: () => _openSettings(initialTab: 7),
                 onToggleRing: _toggleRing,
               ),
             ),

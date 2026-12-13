@@ -11,7 +11,7 @@ import 'package:zuoyetie/data/repositories/tiecloud_ai_repository.dart';
 import 'package:zuoyetie/domain/entities/ai_lab_models.dart';
 import 'package:zuoyetie/domain/entities/homework_db.dart';
 import 'package:zuoyetie/domain/repositories/ai_service_repository.dart';
-import 'package:zuoyetie/presentation/widgets/dialogs/ai_add_dialog.dart';
+import 'package:zuoyetie/presentation/widgets/dock/voice_add_button.dart';
 
 class _Memory extends LocalHomeworkRepository {
   HomeworkDb db = const HomeworkDb(
@@ -30,15 +30,18 @@ class _Memory extends LocalHomeworkRepository {
 }
 
 class _Audio extends AudioCaptureService {
-  VoidCallback? finish;
+  int started = 0, stopped = 0;
   @override
-  Future<bool> startSingleShot({VoidCallback? onSpeechEnd}) async {
-    finish = onSpeechEnd;
+  Future<bool> startSingleShot() async {
+    started++;
     return true;
   }
 
   @override
-  Future<Uint8List?> stopSingleShotWav() async => Uint8List(1024);
+  Future<Uint8List?> stopSingleShotWav() async {
+    stopped++;
+    return Uint8List(1024);
+  }
 }
 
 class _Ai extends TieCloudAiRepository {
@@ -65,7 +68,7 @@ class _Ai extends TieCloudAiRepository {
 
 void main() {
   testWidgets(
-    'speech end allows editing and needs confirmation before saving',
+    'hold records in place, release allows editing and needs confirmation before saving',
     (tester) async {
       tester.view.physicalSize = const Size(1366, 840);
       tester.view.devicePixelRatio = 1;
@@ -88,12 +91,15 @@ void main() {
                   if (!ref.watch(homeworkControllerProvider).loaded) {
                     return const SizedBox.shrink();
                   }
-                  return TextButton(
-                    onPressed: () => showDialog<void>(
-                      context: context,
-                      builder: (_) => AiAddDialog(capture: audio),
+                  return SizedBox(
+                    width: 152,
+                    height: 68,
+                    child: VoiceAddButton(
+                      ringOpen: false,
+                      onTap: () {},
+                      openSettings: () {},
+                      capture: audio,
                     ),
-                    child: const Text('口述'),
                   );
                 },
               ),
@@ -102,10 +108,20 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('口述'));
+      final hold = await tester.startGesture(
+        tester.getCenter(find.text('添加作业')),
+      );
+      await tester.pump(const Duration(milliseconds: 650));
       await tester.pumpAndSettle();
-      expect(find.text('停止录音'), findsOneWidget);
-      audio.finish!();
+      expect(audio.started, 1);
+      expect(audio.stopped, 0);
+      expect(find.text('松开识别'), findsOneWidget);
+      expect(find.byType(Dialog), findsNothing);
+      expect(ai.parsed, isNull);
+      await hold.up();
+      await tester.pumpAndSettle();
+      expect(audio.stopped, 1);
+      expect(find.text('核对识别结果'), findsOneWidget);
       await tester.pumpAndSettle();
       expect(repo.db.days, isEmpty);
       final labels = tester
