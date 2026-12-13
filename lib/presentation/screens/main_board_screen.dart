@@ -20,6 +20,7 @@ import '../widgets/dialogs/settings_dialog.dart';
 import '../widgets/dialogs/weekly_overview_dialog.dart';
 import '../widgets/dock/bottom_dock.dart';
 import '../widgets/dock/dual_ring_menu.dart';
+import '../widgets/dock/window_title_bar.dart';
 import 'mini_window_view.dart';
 import '../../application/providers/device_usage.dart';
 import '../widgets/dialogs/setup_wizard.dart';
@@ -267,8 +268,9 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
         body: Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            // Main LPT 3-column Board (or Empty Hero)
+            // Main Full-Height LPT 3-Column Board (or Empty Hero)
             Positioned.fill(
+              top: AppConstants.titleBarHeight,
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTap: () {
@@ -287,6 +289,21 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                   onOpenOverview: _openOverview,
                   onHideAiOrder: hwCtrl.hideAiOrderToday,
                 ),
+              ),
+            ),
+
+            // Custom Frameless Top Window Bar (drag region + top-right minimize/maximize/close)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: WindowTitleBar(
+                isMaximized: shellState.isMaximized,
+                isFullScreen: shellState.isFullScreen,
+                onStartDrag: shellCtrl.startWindowDrag,
+                onMinimize: shellCtrl.minimizeWindow,
+                onToggleMaximize: shellCtrl.toggleMaximize,
+                onClose: shellCtrl.closeWindow,
               ),
             ),
 

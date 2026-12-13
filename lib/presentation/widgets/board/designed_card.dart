@@ -358,19 +358,29 @@ class DesignedCard extends StatelessWidget {
                           );
                         }
                       }
-                      return SizedBox(
+                      final naturalHeight = math.max(
+                        height,
+                        reserved && style.stickers.length > 1
+                            ? math.max(
+                                font * 2,
+                                outer * .38 - 2 * style.padding * font,
+                              )
+                            : 2 * font,
+                      );
+                      final bounded = bounds.hasBoundedHeight &&
+                          bounds.maxHeight.isFinite;
+                      final targetHeight = bounded
+                          ? math.max(naturalHeight, bounds.maxHeight)
+                          : naturalHeight;
+                      final canvas = SizedBox(
                         width: bounds.maxWidth,
-                        height: math.max(
-                          height,
-                          reserved && style.stickers.length > 1
-                              ? math.max(
-                                  font * 2,
-                                  outer * .38 - 2 * style.padding * font,
-                                )
-                              : 2 * font,
-                        ),
+                        height: targetHeight,
                         child: Stack(children: layers),
                       );
+                      if (bounded && naturalHeight > bounds.maxHeight + 0.5) {
+                        return SingleChildScrollView(child: canvas);
+                      }
+                      return canvas;
                     },
                   ),
                 ),

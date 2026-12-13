@@ -18,8 +18,10 @@ import 'package:zuoyetie/domain/entities/homework_item.dart';
 import 'package:zuoyetie/domain/repositories/homework_repository.dart';
 import 'package:zuoyetie/presentation/common/zuoyetie_snackbar.dart';
 import 'package:zuoyetie/presentation/widgets/board/homework_board.dart';
+import 'package:zuoyetie/presentation/widgets/board/subject_card.dart';
 import 'package:zuoyetie/presentation/widgets/dialogs/app_update_card.dart';
 import 'package:zuoyetie/presentation/widgets/dialogs/homework_editor_dialog.dart';
+import 'package:zuoyetie/presentation/widgets/dock/window_title_bar.dart';
 
 class _MemRepo implements HomeworkRepository {
   _MemRepo(this._db);
@@ -231,7 +233,7 @@ void main() {
         baseFontPx: 18,
       );
       expect(single.columns, hasLength(1));
-      expect(single.maxContentWidth, lessThanOrEqualTo(860));
+      expect(single.maxContentWidth, lessThanOrEqualTo(960));
       expect(single.isSparse, isTrue);
       expect(single.sparseBoost, greaterThan(1.0));
 
@@ -246,12 +248,12 @@ void main() {
         baseFontPx: 18,
       );
       expect(doubleBoard.columns, hasLength(2));
-      expect(doubleBoard.maxContentWidth, lessThanOrEqualTo(1220));
+      expect(doubleBoard.maxContentWidth, lessThanOrEqualTo(1480));
       expect(doubleBoard.isSparse, isTrue);
       expect(doubleBoard.sparseBoost, greaterThan(1.0));
     });
 
-    testWidgets('single-subject board renders centered bounded frame with header & quick strip', (
+    testWidgets('cards stretch to fill full board height cleanly even with a single subject', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(1440, 900);
@@ -289,11 +291,61 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('sparse-board-header')), findsOneWidget);
-      expect(find.byKey(const ValueKey('sparse-quick-add-strip')), findsOneWidget);
       final frameRect = tester.getRect(find.byKey(const ValueKey('board-content-frame')));
-      expect(frameRect.width, lessThanOrEqualTo(861));
-      expect(frameRect.left, greaterThan(200));
+      expect(frameRect.width, lessThanOrEqualTo(961));
+      expect(frameRect.height, greaterThan(700));
+      final cardRect = tester.getRect(find.byType(SubjectCard));
+      expect(cardRect.height, greaterThan(700));
+    });
+  });
+
+  group('Custom Frameless Window Title Bar', () {
+    testWidgets('renders top-right minimize, maximize, and close buttons and dispatches callbacks', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      var minimized = false;
+      var maximized = false;
+      var closed = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.build('light'),
+          home: Scaffold(
+            body: WindowTitleBar(
+              isMaximized: false,
+              isFullScreen: false,
+              onStartDrag: () {},
+              onMinimize: () => minimized = true,
+              onToggleMaximize: () => maximized = true,
+              onClose: () => closed = true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final minBtn = find.byKey(const ValueKey('window-minimize-btn'));
+      final maxBtn = find.byKey(const ValueKey('window-maximize-btn'));
+      final closeBtn = find.byKey(const ValueKey('window-close-btn'));
+      expect(minBtn, findsOneWidget);
+      expect(maxBtn, findsOneWidget);
+      expect(closeBtn, findsOneWidget);
+
+      // Verify positioned in the top-right corner
+      expect(tester.getRect(closeBtn).right, greaterThan(1200));
+      expect(tester.getRect(minBtn).right, lessThan(tester.getRect(closeBtn).left));
+
+      await tester.tap(minBtn);
+      await tester.tap(maxBtn);
+      await tester.tap(closeBtn);
+      expect(minimized, isTrue);
+      expect(maximized, isTrue);
+      expect(closed, isTrue);
     });
   });
 

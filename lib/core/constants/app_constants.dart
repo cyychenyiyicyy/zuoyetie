@@ -6,7 +6,7 @@ class AppConstants {
 
   static const String appName = '作业帖';
   static const String appEnName = 'Zuoyetie';
-  static const String appVersion = '1.5.0';
+  static const String appVersion = '1.6.0';
   static const int dbVersion = 1;
 
   // User data directory names (new independent app + legacy ClassTool/作业贴 paths for migration)
@@ -35,7 +35,8 @@ class AppConstants {
   static const double miniFontMin = 9.0;
   static const double miniFontMax = 18.0;
 
-  // Fixed-px dock metrics (never rem-scaled)
+  // Fixed-px custom titlebar & dock metrics (never rem-scaled)
+  static const double titleBarHeight = 38.0;
   static const double dockHeight = 68.0;
   static const double dockToolHeight = 58.0;
   static const double dockIconSize = 24.0;

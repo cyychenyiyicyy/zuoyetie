@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../../application/layout/board_lpt_balancer.dart';
@@ -79,105 +77,79 @@ class HomeworkBoard extends StatelessWidget {
             );
         final compactAiOrder = layout.autoFitScale < 0.82;
         final canRenderAiOrder = showAiOrder && layout.autoFitScale >= 0.72;
-        final totalItems = db.totalCountForDate(activeDate);
 
-        // Place AI order card in the last (lightest) column
+        // Place AI order card in the lightest column
         final lightestColIdx = _findLightestColumn(layout.columns);
+        const gutter = 16.0;
 
-        final remainingSubjects = layout.isSparse && dayMap.length <= 2
-            ? db.subjects
-                  .where((s) => !dayMap.containsKey(s.id))
-                  .take(5)
-                  .toList()
-            : const <SubjectConfig>[];
-
-        final colGap = layout.isSparse && layout.columns.length == 2
-            ? 22.0
-            : (layout.isSparse ? 18.0 : 16.0);
-
-        final boardColumns = Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            for (var c = 0; c < layout.columns.length; c++) ...<Widget>[
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    for (final metric in layout.columns[c]) ...<Widget>[
-                      SubjectCard(
-                        subject: db.subject(metric.subjectId)!,
-                        items: metric.items,
-                        fontPx: effectiveFontPx,
-                        style: db.styles[metric.subjectId],
-                        bgConfig: db.cardBg[metric.subjectId],
-                        isHot: hotSubjectId == metric.subjectId,
-                        onTap: () => onOpenSubject(metric.subjectId),
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                    if (canRenderAiOrder && c == lightestColIdx)
-                      _AiOrderSuggestionCard(
-                        order: aiOrder,
-                        fontPx: effectiveFontPx,
-                        compact: compactAiOrder,
-                        onDismissToday: onHideAiOrder,
-                      ),
-                  ],
-                ),
-              ),
-              if (c < layout.columns.length - 1) SizedBox(width: colGap),
-            ],
-          ],
-        );
-
-        final innerContent = ConstrainedBox(
-          key: const ValueKey('board-content-frame'),
-          constraints: BoxConstraints(maxWidth: layout.maxContentWidth),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              if (layout.isSparse) ...<Widget>[
-                _SparseBoardHeader(
-                  activeDate: activeDate,
-                  subjectCount: dayMap.length,
-                  itemCount: totalItems,
-                  onAddMore: onOpenRingPicker,
-                ),
-                const SizedBox(height: 20),
-              ],
-              boardColumns,
-              if (remainingSubjects.isNotEmpty) ...<Widget>[
-                const SizedBox(height: 12),
-                _SparseQuickAddStrip(
-                  subjects: remainingSubjects,
-                  onOpenSubject: onOpenSubject,
-                  onOpenRingPicker: onOpenRingPicker,
-                ),
-              ],
-            ],
-          ),
-        );
-
-        final minCanvasHeight = math.max(
-          0.0,
-          height - AppConstants.dockHeight - 52,
-        );
-
-        return SingleChildScrollView(
+        // Full-height ClassTool column-balance layout:
+        // Every column stretches to fill 100% of the board height, and every card
+        // receives Expanded(flex: flexWeight) proportional to its content weight.
+        return Padding(
           padding: const EdgeInsets.fromLTRB(
             20,
-            18,
+            6,
             20,
-            AppConstants.dockHeight + 34,
+            AppConstants.dockHeight + 30,
           ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: minCanvasHeight),
-            child: Align(
-              alignment: layout.isSparse
-                  ? const Alignment(0.0, -0.15)
-                  : Alignment.topCenter,
-              child: innerContent,
+          child: Center(
+            child: ConstrainedBox(
+              key: const ValueKey('board-content-frame'),
+              constraints: BoxConstraints(maxWidth: layout.maxContentWidth),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  for (var c = 0; c < layout.columns.length; c++) ...<Widget>[
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          for (
+                            var idx = 0;
+                            idx < layout.columns[c].length;
+                            idx++
+                          ) ...<Widget>[
+                            Expanded(
+                              flex: layout.columns[c][idx].flexWeight,
+                              child: SubjectCard(
+                                subject: db.subject(
+                                  layout.columns[c][idx].subjectId,
+                                )!,
+                                items: layout.columns[c][idx].items,
+                                fontPx: effectiveFontPx,
+                                style: db.styles[
+                                    layout.columns[c][idx].subjectId],
+                                bgConfig: db.cardBg[
+                                    layout.columns[c][idx].subjectId],
+                                isHot: hotSubjectId ==
+                                    layout.columns[c][idx].subjectId,
+                                onTap: () => onOpenSubject(
+                                  layout.columns[c][idx].subjectId,
+                                ),
+                              ),
+                            ),
+                            if (idx < layout.columns[c].length - 1 ||
+                                (canRenderAiOrder && c == lightestColIdx))
+                              const SizedBox(height: gutter),
+                          ],
+                          if (canRenderAiOrder && c == lightestColIdx)
+                            Expanded(
+                              flex: 55,
+                              child: _AiOrderSuggestionCard(
+                                order: aiOrder,
+                                fontPx: effectiveFontPx,
+                                compact: compactAiOrder,
+                                onDismissToday: onHideAiOrder,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (c < layout.columns.length - 1)
+                      const SizedBox(width: gutter),
+                  ],
+                ],
+              ),
             ),
           ),
         );
@@ -197,201 +169,6 @@ class HomeworkBoard extends StatelessWidget {
       }
     }
     return best;
-  }
-}
-
-class _SparseBoardHeader extends StatelessWidget {
-  const _SparseBoardHeader({
-    required this.activeDate,
-    required this.subjectCount,
-    required this.itemCount,
-    required this.onAddMore,
-  });
-
-  final String activeDate;
-  final int subjectCount;
-  final int itemCount;
-  final VoidCallback onAddMore;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ZuoyetieTokens.of(context);
-    final isToday = activeDate == ZuoyetieDateUtils.todayKey();
-    final rel = ZuoyetieDateUtils.relativeBadge(activeDate);
-    return Padding(
-      key: const ValueKey('sparse-board-header'),
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: <Widget>[
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: t.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${isToday ? '今天' : rel}  ·  ${ZuoyetieDateUtils.formatDisplay(activeDate)}',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: t.onSurfaceVariant,
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: <Widget>[
-                    Text(
-                      isToday ? '今日作业' : '当日作业',
-                      style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w800,
-                        color: t.onSurface,
-                        height: 1.15,
-                        letterSpacing: 0.4,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: t.primary.withValues(
-                          alpha: t.isDark ? 0.20 : 0.10,
-                        ),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        '$subjectCount 科 · 共 $itemCount 项',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: t.primary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          FilledButton.tonalIcon(
-            onPressed: onAddMore,
-            style: FilledButton.styleFrom(
-              shape: const StadiumBorder(),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-            ),
-            icon: const Icon(Icons.add_rounded, size: 18),
-            label: const Text(
-              '添加科目',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SparseQuickAddStrip extends StatelessWidget {
-  const _SparseQuickAddStrip({
-    required this.subjects,
-    required this.onOpenSubject,
-    required this.onOpenRingPicker,
-  });
-
-  final List<SubjectConfig> subjects;
-  final ValueChanged<String> onOpenSubject;
-  final VoidCallback onOpenRingPicker;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ZuoyetieTokens.of(context);
-    return Padding(
-      key: const ValueKey('sparse-quick-add-strip'),
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: <Widget>[
-          Text(
-            '快速补充',
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: t.onSurfaceVariant.withValues(alpha: 0.85),
-            ),
-          ),
-          for (final s in subjects)
-            Material(
-              color: t.surfaceContainerLow.withValues(
-                alpha: t.isDark ? 0.72 : 0.88,
-              ),
-              shape: const StadiumBorder(),
-              child: InkWell(
-                onTap: () => onOpenSubject(s.id),
-                customBorder: const StadiumBorder(),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 13,
-                    vertical: 7,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(
-                        s.icon,
-                        size: 15,
-                        color: s.accentForTheme(t.themeId),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        s.name,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: t.onSurface.withValues(alpha: 0.88),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          TextButton(
-            onPressed: onOpenRingPicker,
-            style: TextButton.styleFrom(
-              foregroundColor: t.onSurfaceVariant,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              minimumSize: const Size(0, 32),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: const Text(
-              '更多科目 ›',
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }
 
@@ -422,78 +199,80 @@ class _AiOrderSuggestionCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: t.primary.withValues(alpha: 0.13)),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Icon(
-                  Icons.auto_awesome_rounded,
-                  size: fontPx * 1.1,
-                  color: t.primary,
-                ),
-                SizedBox(width: fontPx * 0.4),
-                Expanded(
-                  child: Text(
-                    'AI 推荐完成顺序',
-                    style: TextStyle(
-                      fontSize: fontPx * 1.05,
-                      fontWeight: FontWeight.w700,
-                      color: t.primary,
-                    ),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Icon(
+                    Icons.auto_awesome_rounded,
+                    size: fontPx * 1.1,
+                    color: t.primary,
                   ),
-                ),
-                TextButton(
-                  onPressed: onDismissToday,
-                  child: Text(
-                    '今天不再显示',
-                    style: TextStyle(
-                      fontSize: fontPx * 0.72,
-                      color: t.primary.withValues(alpha: 0.8),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            SizedBox(height: fontPx * 0.35),
-            Wrap(
-              spacing: fontPx * 0.5,
-              runSpacing: fontPx * 0.35,
-              children: <Widget>[
-                for (var i = 0; i < order.order.length; i++)
-                  Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: fontPx * 0.55,
-                      vertical: fontPx * 0.24,
-                    ),
-                    decoration: BoxDecoration(
-                      color: t.isDark ? t.surfaceContainer : Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                  SizedBox(width: fontPx * 0.4),
+                  Expanded(
                     child: Text(
-                      compact || order.order[i].why.isEmpty
-                          ? '${i + 1}. ${order.order[i].subject}'
-                          : '${i + 1}. ${order.order[i].subject} · ${order.order[i].why}',
+                      'AI 推荐完成顺序',
                       style: TextStyle(
-                        fontSize: fontPx * 0.84,
-                        fontWeight: FontWeight.w600,
-                        color: t.onSurface,
+                        fontSize: fontPx * 1.05,
+                        fontWeight: FontWeight.w700,
+                        color: t.primary,
                       ),
                     ),
                   ),
-              ],
-            ),
-            if (order.tip.isNotEmpty) ...<Widget>[
-              SizedBox(height: fontPx * 0.45),
-              Text(
-                order.tip,
-                style: TextStyle(
-                  fontSize: fontPx * 0.82,
-                  color: t.onSurfaceVariant,
-                ),
+                  TextButton(
+                    onPressed: onDismissToday,
+                    child: Text(
+                      '今天不再显示',
+                      style: TextStyle(
+                        fontSize: fontPx * 0.72,
+                        color: t.primary.withValues(alpha: 0.8),
+                      ),
+                    ),
+                  ),
+                ],
               ),
+              SizedBox(height: fontPx * 0.35),
+              Wrap(
+                spacing: fontPx * 0.5,
+                runSpacing: fontPx * 0.35,
+                children: <Widget>[
+                  for (var i = 0; i < order.order.length; i++)
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: fontPx * 0.55,
+                        vertical: fontPx * 0.24,
+                      ),
+                      decoration: BoxDecoration(
+                        color: t.isDark ? t.surfaceContainer : Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        compact || order.order[i].why.isEmpty
+                            ? '${i + 1}. ${order.order[i].subject}'
+                            : '${i + 1}. ${order.order[i].subject} · ${order.order[i].why}',
+                        style: TextStyle(
+                          fontSize: fontPx * 0.84,
+                          fontWeight: FontWeight.w600,
+                          color: t.onSurface,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              if (order.tip.isNotEmpty) ...<Widget>[
+                SizedBox(height: fontPx * 0.45),
+                Text(
+                  order.tip,
+                  style: TextStyle(
+                    fontSize: fontPx * 0.82,
+                    color: t.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

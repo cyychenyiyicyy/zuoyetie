@@ -13,6 +13,10 @@ class BoardCardMetric {
   final String subjectId;
   final List<HomeworkItem> items;
   final double estimatedWeight;
+
+  /// Integer flex weight mirroring original ClassTool's `flexGrow = round(hF[i])`
+  /// so taller cards receive proportionally more vertical height in each column.
+  int get flexWeight => math.max(10, (estimatedWeight * 10).round());
 }
 
 class BalancedBoardLayout {
@@ -27,26 +31,27 @@ class BalancedBoardLayout {
   final List<List<BoardCardMetric>> columns;
   final double autoFitScale;
 
-  /// Gentle font/spacing boost (> 1.0) applied when only a few cards/items exist
-  /// and generous vertical headroom is available.
+  /// Gentle font boost (> 1.0) applied when only 1-2 cards exist and generous
+  /// vertical height is available, so full-height cards feel crisp and legible.
   final double sparseBoost;
 
-  /// Responsive max inner width so single/double cards never stretch overly wide
-  /// across classroom displays while dense boards remain spacious.
+  /// Responsive max inner width so single-card boards stay well-proportioned
+  /// while multi-column boards fill the display cleanly edge-to-edge.
   final double maxContentWidth;
 
-  /// Whether the board is in sparse presentation mode (few cards, optical centering).
+  /// Whether the board has <= 2 visual cards.
   final bool isSparse;
 }
 
 /// Pure-Dart LPT (Longest Processing Time first) 3-column balancer and analytical
-/// auto-fit font shrink solver, directly migrated from yitie's `balanceColumns` + `autoFit`.
+/// auto-fit font shrink solver, directly migrated from ClassTool's `balanceColumns`
+/// + `autoFit` full-height equal-column layout.
 class BoardLptBalancer {
   const BoardLptBalancer._();
 
   /// Estimates the relative visual height weight of a subject card (in base units).
   static double estimateCardWeight(List<HomeworkItem> items) {
-    // Card header ~ 2.4 units; each item row ~ 2.2 units + extra for note/detail/due
+    // Card header ~ 2.4 units; each item row ~ 2.0 units + extra for note/detail/due
     var weight = 2.4;
     for (final item in items) {
       weight += 2.0;
@@ -66,9 +71,9 @@ class BoardLptBalancer {
     return weight;
   }
 
-  /// Balances active subject cards into 1..3 columns using LPT greedy assignment,
-  /// solves the bounded auto-fit shrink factor `k` in `[0.75, 1.0]`, and computes
-  /// optimal max content width & gentle sparse boost for low-density boards.
+  /// Balances active subject cards into 1..3 equal-height columns using LPT greedy
+  /// bin packing, solves the bounded auto-fit shrink factor `k` in `[0.75, 1.0]`,
+  /// and computes responsive max width & gentle boost for 1-2 card boards.
   static BalancedBoardLayout balance({
     required Map<String, List<HomeworkItem>> dayMap,
     required List<String> subjectOrder,
@@ -104,7 +109,7 @@ class BoardLptBalancer {
       return b.items.length.compareTo(a.items.length);
     });
 
-    // Guard minimum card width (~340px) so columns never become too narrow.
+    // Guard minimum card width (~340px) so columns never become cramped.
     final maxCols = viewportWidth < 740 ? 1 : (viewportWidth < 1100 ? 2 : 3);
     final totalCards = metrics.length + (includeAiOrderCard ? 1 : 0);
     final colCount = math.min(maxCols, totalCards);
@@ -144,44 +149,33 @@ class BoardLptBalancer {
       }
     }
 
-    // Responsive max content width to prevent overly stretched cards on wide displays
+    // Full-bleed width for 2-3 columns; comfortably capped for single card on ultra-wide displays
     final innerAvail = math.max(320.0, viewportWidth - 40.0);
     final double maxContentWidth;
     if (colCount == 1) {
-      maxContentWidth = math.min(innerAvail, 860.0);
+      maxContentWidth = math.min(innerAvail, 960.0);
     } else if (colCount == 2) {
-      maxContentWidth = math.min(innerAvail, 1220.0);
-    } else if (totalCards <= 3) {
       maxContentWidth = math.min(innerAvail, 1480.0);
     } else {
-      maxContentWidth = math.min(innerAvail, 1840.0);
+      maxContentWidth = math.min(innerAvail, 1920.0);
     }
 
-    // Gentle sparse boost & editorial framing when <= 3 cards and generous headroom
+    // Gentle font boost when only 1-2 cards fill the full vertical board height
     var sparseBoost = 1.0;
-    var isSparse = false;
+    final isSparse = totalCards <= 2;
     if (fit >= 0.999 &&
-        totalCards <= 3 &&
-        availableHeight > 260 &&
+        isSparse &&
+        availableHeight > 220 &&
         estimatedPxAtOne > 0) {
       final double targetBoost;
       if (totalCards == 1) {
-        targetBoost = totalItems <= 2 ? 1.30 : (totalItems <= 4 ? 1.20 : 1.10);
-      } else if (totalCards == 2) {
-        targetBoost = totalItems <= 4 ? 1.18 : (totalItems <= 6 ? 1.10 : 1.04);
+        targetBoost = totalItems <= 2 ? 1.26 : (totalItems <= 4 ? 1.18 : 1.08);
       } else {
-        targetBoost = totalItems <= 5 ? 1.10 : 1.0;
+        targetBoost = totalItems <= 4 ? 1.16 : (totalItems <= 6 ? 1.08 : 1.04);
       }
-
-      const chromeReserve = 175.0;
-      if (availableHeight > chromeReserve + 80) {
-        final headroomBoost =
-            (availableHeight - chromeReserve) / estimatedPxAtOne;
-        if (headroomBoost > 1.0) {
-          sparseBoost = math.min(targetBoost, headroomBoost).clamp(1.0, 1.32);
-          isSparse =
-              (estimatedPxAtOne * sparseBoost) < (availableHeight - 135.0);
-        }
+      final headroomBoost = (availableHeight * 0.92) / estimatedPxAtOne;
+      if (headroomBoost > 1.0) {
+        sparseBoost = math.min(targetBoost, headroomBoost).clamp(1.0, 1.28);
       }
     }
 

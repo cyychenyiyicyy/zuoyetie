@@ -17,6 +17,7 @@ class DesktopShellState {
     this.isMiniMode = false,
     this.isMiniPinned = true,
     this.isFullScreen = false,
+    this.isMaximized = false,
     this.autoStartEnabled = false,
     this.isDesktopSupported = false,
   });
@@ -24,6 +25,7 @@ class DesktopShellState {
   final bool isMiniMode;
   final bool isMiniPinned;
   final bool isFullScreen;
+  final bool isMaximized;
   final bool autoStartEnabled;
   final bool isDesktopSupported;
 
@@ -31,6 +33,7 @@ class DesktopShellState {
     bool? isMiniMode,
     bool? isMiniPinned,
     bool? isFullScreen,
+    bool? isMaximized,
     bool? autoStartEnabled,
     bool? isDesktopSupported,
   }) {
@@ -38,6 +41,7 @@ class DesktopShellState {
       isMiniMode: isMiniMode ?? this.isMiniMode,
       isMiniPinned: isMiniPinned ?? this.isMiniPinned,
       isFullScreen: isFullScreen ?? this.isFullScreen,
+      isMaximized: isMaximized ?? this.isMaximized,
       autoStartEnabled: autoStartEnabled ?? this.autoStartEnabled,
       isDesktopSupported: isDesktopSupported ?? this.isDesktopSupported,
     );
@@ -83,6 +87,10 @@ class DesktopShellController extends Notifier<DesktopShellState>
       windowManager.addListener(this);
       await windowManager.setPreventClose(true);
       await windowManager.setTitle(AppConstants.appName);
+      await windowManager.setTitleBarStyle(
+        TitleBarStyle.hidden,
+        windowButtonVisibility: false,
+      );
       await windowManager.setMinimumSize(
         const Size(AppConstants.minWindowWidth, AppConstants.minWindowHeight),
       );
@@ -90,6 +98,8 @@ class DesktopShellController extends Notifier<DesktopShellState>
         await windowManager.show();
         await windowManager.focus();
       }
+      final maximized = await windowManager.isMaximized();
+      state = state.copyWith(isMaximized: maximized);
     } catch (_) {
       // Headless / test environment fallback
     }
@@ -149,7 +159,10 @@ class DesktopShellController extends Notifier<DesktopShellState>
           await windowManager.setMinimumSize(
             const Size(AppConstants.miniMinWidth, AppConstants.miniMinHeight),
           );
-          await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
+          await windowManager.setTitleBarStyle(
+            TitleBarStyle.hidden,
+            windowButtonVisibility: false,
+          );
           await windowManager.setAlwaysOnTop(state.isMiniPinned);
           final target =
               _savedMiniBounds ??
@@ -163,7 +176,10 @@ class DesktopShellController extends Notifier<DesktopShellState>
         } else {
           _savedMiniBounds = await windowManager.getBounds();
           await windowManager.setAlwaysOnTop(false);
-          await windowManager.setTitleBarStyle(TitleBarStyle.normal);
+          await windowManager.setTitleBarStyle(
+            TitleBarStyle.hidden,
+            windowButtonVisibility: false,
+          );
           await windowManager.setMinimumSize(
             const Size(
               AppConstants.minWindowWidth,
@@ -219,6 +235,35 @@ class DesktopShellController extends Notifier<DesktopShellState>
     if (_isDesktop) {
       try {
         await windowManager.minimize();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> toggleMaximize() async {
+    if (state.isMiniMode) return;
+    if (state.isFullScreen) {
+      await toggleFullScreen();
+      return;
+    }
+    if (_isDesktop) {
+      try {
+        final currentlyMax = await windowManager.isMaximized();
+        if (currentlyMax) {
+          await windowManager.unmaximize();
+        } else {
+          await windowManager.maximize();
+        }
+        state = state.copyWith(isMaximized: !currentlyMax);
+        return;
+      } catch (_) {}
+    }
+    state = state.copyWith(isMaximized: !state.isMaximized);
+  }
+
+  Future<void> closeWindow() async {
+    if (_isDesktop) {
+      try {
+        await windowManager.close();
       } catch (_) {}
     }
   }
@@ -329,6 +374,26 @@ class DesktopShellController extends Notifier<DesktopShellState>
   void onWindowClose() {
     // Closing main window hides to system tray instead of killing background AI Lab
     unawaited(windowManager.hide());
+  }
+
+  @override
+  void onWindowMaximize() {
+    state = state.copyWith(isMaximized: true);
+  }
+
+  @override
+  void onWindowUnmaximize() {
+    state = state.copyWith(isMaximized: false);
+  }
+
+  @override
+  void onWindowEnterFullScreen() {
+    state = state.copyWith(isFullScreen: true);
+  }
+
+  @override
+  void onWindowLeaveFullScreen() {
+    state = state.copyWith(isFullScreen: false);
   }
 
   @override
