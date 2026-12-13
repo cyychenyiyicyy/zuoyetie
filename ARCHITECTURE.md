@@ -10,12 +10,12 @@
 lib/
 ├── core/            # 无外部依赖的纯基础层：常量、10 科配置、20 套气泡主题、MD3 Token、日期与页码解析器
 ├── domain/          # 领域实体（与现有 data.json 100% 兼容）+ Repository 抽象接口
-├── data/            # 数据与平台实现：原子落盘 + ClassTool 旧数据迁移、教材/热更资源、Gitee 双层 Base64 同步、贴云/BYOK AI、16kHz VAD DSP、Ed25519 签名更新
+├── data/            # 数据与平台实现：原子落盘 + ClassTool 旧数据迁移、教材/热更资源、HTTPS 版本化快照 同步、贴云/BYOK AI、16kHz VAD DSP、Ed25519 签名更新
 ├── application/     # 业务编排与状态管理（Riverpod）：看板控制器、LPT 平衡算法、单窗小窗切换与托盘/自启、AI Lab 24/7 状态机、更新调度
 └── presentation/    # 纯 Flutter 原生视图：三列看板、冬日飘雪 CustomPainter、固定像素三段底栏、双环选科菜单、两步/四步录入向导、紧凑小窗模式、设置/统计/AI 对话框
 ```
 
-依赖方向严格单向：`presentation -> application -> domain <- data`，所有跨层交互通过 `domain/repositories/` 接口解耦，确保核心业务逻辑、LPT 布局求解、VAD DSP 与 Gitee/贴云协议均可脱离 UI 做高速单元测试。
+依赖方向严格单向：`presentation -> application -> domain <- data`，所有跨层交互通过 `domain/repositories/` 接口解耦，确保核心业务逻辑、LPT 布局求解、VAD DSP 与 作业服务端/AI协议均可脱离 UI 做高速单元测试。
 
 ---
 
@@ -32,7 +32,7 @@ lib/
 4. **外置 WebP 纹理按需解码**
    - 原版内联在 HTML 中的约 700 KB Base64 背景彻底抽离至 `assets/bg-tex/*.webp`，按选中主题按需加载与缓存。
 5. **所有弹窗与重模块懒加载**
-   - 设置、背景市场、本周总览、日历、AI 添加、AI Lab 均为打开时按需挂载，不拖慢启动首屏。
+   - 设置、背景市场、本周总览、日历、长按口述、AI 识别 均为打开时按需挂载，不拖慢启动首屏。
 
 ---
 

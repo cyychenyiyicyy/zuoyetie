@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zuoyetie/core/utils/date_utils.dart';
 import 'package:zuoyetie/core/utils/detail_parser.dart';
-import 'package:zuoyetie/data/repositories/gitee_cloud_sync_repository.dart';
+import 'package:zuoyetie/data/repositories/server_cloud_sync_repository.dart';
 import 'package:zuoyetie/domain/entities/homework_db.dart';
 import 'package:zuoyetie/domain/entities/homework_item.dart';
 
@@ -63,7 +63,7 @@ void main() {
       expect(safeExport.containsKey('ai'), isFalse);
     });
 
-    test('Gitee double-Base64 roundtrip and additive mergeRemoteDays', () {
+    test('Server payload and additive mergeRemoteDays', () {
       const remote = HomeworkDb(
         days: <String, Map<String, List<HomeworkItem>>>{
           '2026-12-12': <String, List<HomeworkItem>>{
@@ -73,10 +73,7 @@ void main() {
           },
         },
       );
-      final encoded =
-          GiteeCloudSyncRepository.encodeDoubleBase64(remote.toSafeExportJson());
-      final decoded = GiteeCloudSyncRepository.decodeDoubleBase64(encoded);
-      final parsedRemote = HomeworkDb.fromJson(decoded);
+      final parsedRemote = HomeworkDb.fromJson(ServerCloudSyncRepository.payload(remote));
 
       const local = HomeworkDb(
         days: <String, Map<String, List<HomeworkItem>>>{
@@ -89,7 +86,7 @@ void main() {
       );
 
       final (merged, added) =
-          GiteeCloudSyncRepository.mergeRemoteDays(local, parsedRemote);
+          ServerCloudSyncRepository.mergeRemoteDays(local, parsedRemote);
       expect(added, 1);
       expect(merged.itemsFor('2026-12-12', 'math').length, 1);
       expect(merged.itemsFor('2026-12-12', 'chinese').length, 1);

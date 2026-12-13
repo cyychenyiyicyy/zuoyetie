@@ -15,7 +15,6 @@ class CloudSyncResult {
 }
 
 abstract class CloudSyncRepository {
-  Future<CloudSyncResult> upload(HomeworkDb db, {bool writeDailySnapshot = false});
-  Future<CloudSyncResult> downloadAndMerge(HomeworkDb currentDb);
+  Future<CloudSyncResult> synchronize(HomeworkDb db);
   String computeSyncHash(HomeworkDb db);
 }

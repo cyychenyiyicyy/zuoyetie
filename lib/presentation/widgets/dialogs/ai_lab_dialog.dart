@@ -46,7 +46,7 @@ class _AiLabDialogState extends ConsumerState<AiLabDialog> {
                   Icon(Icons.graphic_eq_rounded, color: t.primary, size: 26),
                   const SizedBox(width: 8),
                   const Text(
-                    'AI 实验室 · 全天课堂自动识别',
+                    'AI 识别 · 全天课堂自动识别',
                     style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
                   ),
                   const Spacer(),

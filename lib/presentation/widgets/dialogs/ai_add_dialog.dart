@@ -21,13 +21,27 @@ class AiAddDialog extends ConsumerStatefulWidget {
 class _AiAddDialogState extends ConsumerState<AiAddDialog> {
   final AudioCaptureService _capture = AudioCaptureService();
   final TextEditingController _transcriptCtrl = TextEditingController();
+  Timer? _timeout;
   bool _recording = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_toggleRecord());
+    });
+  }
+
+  void _finishSpeech() {
+    if (mounted && _recording) unawaited(_toggleRecord());
+  }
+
   bool _busy = false;
   String _status = '点击下方麦克风口述作业，或直接输入文本由 AI 拆解';
   List<AiParsedItem> _items = <AiParsedItem>[];
 
   @override
   void dispose() {
+    _timeout?.cancel();
     unawaited(_capture.dispose());
     _transcriptCtrl.dispose();
     super.dispose();
@@ -41,19 +55,30 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
     }
 
     if (!_recording) {
-      final ok = await _capture.startSingleShot();
-      if (!mounted) return;
+      setState(() {
+        _busy = true;
+        _status = '正在打开麦克风…';
+        _items = [];
+      });
+      final ok = await _capture.startSingleShot(onSpeechEnd: _finishSpeech);
+      if (!mounted) {
+        await _capture.dispose();
+        return;
+      }
+      _busy = false;
       if (!ok) {
         setState(() => _status = '无法打开麦克风，请检查系统录音权限');
         return;
       }
       setState(() {
         _recording = true;
-        _status = '正在录音，说完后再次点击停止...';
+        _status = '请说出科目和作业，停顿后自动识别，也可点停止。';
+        _timeout = Timer(const Duration(seconds: 60), _finishSpeech);
       });
       return;
     }
 
+    _timeout?.cancel();
     setState(() {
       _recording = false;
       _busy = true;
@@ -113,7 +138,14 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _items = res.items;
+        final available = ref.read(homeworkControllerProvider).db.subjects;
+        _items = [
+          for (final item in res.items)
+            if (available.any((s) => s.id == item.subjectId))
+              item
+            else
+              item.copyWith(subjectId: available.first.id),
+        ];
         _status = res.items.isEmpty
             ? '未识别到明确作业条目，可修改文本后重新整理'
             : '已拆解出 ${res.items.length} 条作业，核对后点击确认添加';
@@ -226,6 +258,10 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
               // Editable transcript
               TextField(
                 controller: _transcriptCtrl,
+                enabled: !_busy && !_recording,
+                onChanged: (_) {
+                  if (_items.isNotEmpty) setState(() => _items = []);
+                },
                 maxLines: 3,
                 decoration: const InputDecoration(
                   labelText: '识别文本（可直接编辑或粘贴）',
@@ -332,12 +368,14 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: <Widget>[
                   OutlinedButton(
-                    onPressed: _busy ? null : _parseTranscript,
+                    onPressed: _busy || _recording ? null : _parseTranscript,
                     child: Text(_items.isEmpty ? '整理作业' : '重新整理'),
                   ),
                   const SizedBox(width: 10),
                   FilledButton.icon(
-                    onPressed: _items.isEmpty || _busy ? null : _confirmAddAll,
+                    onPressed: _items.isEmpty || _busy || _recording
+                        ? null
+                        : _confirmAddAll,
                     icon: const Icon(Icons.check_rounded),
                     label: Text('确认添加 (${_items.length})'),
                   ),

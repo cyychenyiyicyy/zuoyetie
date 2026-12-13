@@ -1,0 +1,157 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../../domain/entities/homework_db.dart';
+import '../../domain/entities/homework_item.dart';
+import '../../domain/repositories/cloud_sync_repository.dart';
+
+/// A class shares only homework and subject identities. Keep the last agreed
+/// snapshot locally so deletion is distinguishable from an offline addition.
+class ServerCloudSyncRepository implements CloudSyncRepository {
+  ServerCloudSyncRepository({http.Client? client})
+    : _client = client ?? http.Client();
+  final http.Client _client;
+  void close() => _client.close();
+
+  static Map<String, dynamic> payload(HomeworkDb db) => {
+    'subjects': db.profiles.values.map((v) => v.toJson()).toList(),
+    'archivedSubjects': db.archived.toList(),
+    'days': {
+      for (final day in db.days.entries)
+        day.key: {
+          for (final group in day.value.entries)
+            group.key: group.value.map((item) => item.toJson()).toList(),
+        },
+    },
+  };
+
+  @override
+  String computeSyncHash(HomeworkDb db) => jsonEncode(payload(db));
+
+  static (HomeworkDb, int) mergeRemoteDays(
+    HomeworkDb local,
+    HomeworkDb remote, {
+    HomeworkDb? previous,
+  }) {
+    final base = previous ?? HomeworkDb.blank();
+    final profiles = {...remote.profiles, ...local.profiles};
+    for (final id in base.profiles.keys) {
+      if (jsonEncode(local.profiles[id]?.toJson()) ==
+          jsonEncode(base.profiles[id]?.toJson())) {
+        final updated = remote.profiles[id];
+        if (updated != null) profiles[id] = updated;
+      }
+    }
+    final archived = {...remote.archived};
+    for (final id in {...base.archived, ...local.archived}) {
+      if (base.archived.contains(id) != local.archived.contains(id)) {
+        local.archived.contains(id) ? archived.add(id) : archived.remove(id);
+      }
+    }
+    final days = <String, Map<String, List<HomeworkItem>>>{};
+    var added = 0;
+    for (final day in {...local.days.keys, ...remote.days.keys}) {
+      for (final id in {
+        ...local.dayMap(day).keys,
+        ...remote.dayMap(day).keys,
+      }) {
+        Map<String, HomeworkItem> items(HomeworkDb db) => {
+          for (final item in db.itemsFor(day, id)) item.id: item,
+        };
+        final old = items(base);
+        final here = items(local);
+        final result = items(remote);
+        for (final key in {...old.keys, ...here.keys}) {
+          final current = here[key];
+          if (jsonEncode(current?.toJson()) == jsonEncode(old[key]?.toJson()))
+            continue;
+          if (current == null) {
+            result.remove(key);
+          } else {
+            result[key] = current;
+          }
+        }
+        added += result.keys.where((key) => !here.containsKey(key)).length;
+        if (result.isNotEmpty) (days[day] ??= {})[id] = result.values.toList();
+      }
+    }
+    return (
+      local.copyWith(days: days, profiles: profiles, archived: archived),
+      added,
+    );
+  }
+
+  Future<http.Response> _request(
+    SyncConfig config, [
+    Map<String, dynamic>? body,
+  ]) {
+    final req =
+        http.Request(
+            body == null ? 'GET' : 'PUT',
+            Uri.parse('${config.serverUrl}/v1/homework'),
+          )
+          ..followRedirects = false
+          ..headers['Authorization'] = 'Bearer ${config.authCode}';
+    if (body != null) {
+      req.headers['Content-Type'] = 'application/json';
+      req.bodyBytes = utf8.encode(jsonEncode(body));
+    }
+    return _client
+        .send(req)
+        .then(http.Response.fromStream)
+        .timeout(const Duration(seconds: 15));
+  }
+
+  static CloudSyncResult _failure(int status) => CloudSyncResult(
+    ok: false,
+    message: switch (status) {
+      401 || 403 => '授权码无效，请重新输入',
+      413 => '班级作业已超过服务端容量',
+      409 => '其他设备正在修改，请稍后重试',
+      _ => '同步失败（HTTP $status），请核对服务端地址',
+    },
+  );
+
+  @override
+  Future<CloudSyncResult> synchronize(HomeworkDb db) async {
+    final config = db.sync;
+    if (!config.isConfigured)
+      return const CloudSyncResult(ok: false, message: '请填写 HTTPS 地址和授权码');
+    try {
+      final previous = HomeworkDb.fromJson(config.baseline);
+      for (var attempt = 0; attempt < 3; attempt++) {
+        final response = await _request(config);
+        if (response.statusCode != 200) return _failure(response.statusCode);
+        final raw = jsonDecode(utf8.decode(response.bodyBytes));
+        if (raw is! Map<String, dynamic> ||
+            raw['revision'] is! int ||
+            raw['days'] is! Map ||
+            raw['subjects'] is! List ||
+            raw['archivedSubjects'] is! List) {
+          return const CloudSyncResult(ok: false, message: '服务端数据格式不兼容');
+        }
+        final remote = HomeworkDb.fromJson(raw);
+        final (merged, added) = mergeRemoteDays(db, remote, previous: previous);
+        final next = payload(merged);
+        if (computeSyncHash(remote) != jsonEncode(next)) {
+          final result = await _request(config, {
+            ...next,
+            'revision': raw['revision'],
+          });
+          if (result.statusCode == 409) continue;
+          if (result.statusCode != 200) return _failure(result.statusCode);
+        }
+        return CloudSyncResult(
+          ok: true,
+          message: added > 0 ? '已同步，新增 $added 条作业' : '已同步',
+          mergedDb: merged.copyWith(sync: config.copyWith(baseline: next)),
+          addedCount: added,
+        );
+      }
+      return _failure(409);
+    } catch (_) {
+      return const CloudSyncResult(ok: false, message: '同步失败，请检查网络与服务端地址');
+    }
+  }
+}

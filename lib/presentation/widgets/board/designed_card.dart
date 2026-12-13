@@ -367,8 +367,8 @@ class DesignedCard extends StatelessWidget {
                               )
                             : 2 * font,
                       );
-                      final bounded = bounds.hasBoundedHeight &&
-                          bounds.maxHeight.isFinite;
+                      final bounded =
+                          bounds.hasBoundedHeight && bounds.maxHeight.isFinite;
                       final targetHeight = bounded
                           ? math.max(naturalHeight, bounds.maxHeight)
                           : naturalHeight;

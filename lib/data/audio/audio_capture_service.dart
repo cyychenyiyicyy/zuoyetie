@@ -64,10 +64,13 @@ class AudioCaptureService {
   }
 
   /// Starts a single-shot manual recording (for VoiceTextField & AI Add).
-  Future<bool> startSingleShot() async {
+  Future<bool> startSingleShot({void Function()? onSpeechEnd}) async {
     await stop();
     if (!await hasPermission()) return false;
     _singleShotBuffer = BytesBuilder(copy: false);
+    final detector = onSpeechEnd == null
+        ? null
+        : VadDspProcessor(onSegmentReady: (_) => onSpeechEnd());
     try {
       final stream = await _ensureRecorder().startStream(
         const RecordConfig(
@@ -79,9 +82,10 @@ class AudioCaptureService {
           autoGain: true,
         ),
       );
-      _streamSub = stream.listen(
-        (Uint8List chunk) => _singleShotBuffer?.add(chunk),
-      );
+      _streamSub = stream.listen((Uint8List chunk) {
+        _singleShotBuffer?.add(chunk);
+        detector?.processPcm16Bytes(chunk);
+      }, onError: (Object error) => onSpeechEnd?.call());
       return true;
     } catch (_) {
       _singleShotBuffer = null;

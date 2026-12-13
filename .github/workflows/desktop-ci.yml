@@ -2,7 +2,7 @@ name: Zuoyetie Desktop CI (Linux & Windows)
 
 on:
   push:
-    branches: [main, 'feature/card-studio']
+    branches: [main, 'feature/card-studio', 'codex/server-mobile-studio']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -31,6 +31,7 @@ jobs:
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Install dependencies
         run: flutter pub get
+      - run: node tool/verify_project.cjs
       - name: Verify static analysis
         run: flutter analyze --no-pub
       - name: Run unit & contract tests
@@ -47,6 +48,10 @@ jobs:
           flutter test --no-pub test/preview_screenshots_test.dart
           ls -lh screenshots/
 
+      - uses: actions/upload-artifact@v6
+        with:
+          name: UI
+          path: screenshots/
       - name: Publish UI screenshots (Formal Release on v* tag / preview-latest on branches)
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio' || startsWith(github.ref, 'refs/tags/v')
         env:
@@ -201,6 +206,10 @@ jobs:
           tgz=(build/distribution/*.tar.gz)
           tar -tzf "${tgz[0]}" > build/tar.list
           grep -q '/zuoyetie$' build/tar.list
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Linux
+          path: build/distribution/
       - name: Upload Linux packages to GitHub Release
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio' || startsWith(github.ref, 'refs/tags/v')
         shell: bash
@@ -255,6 +264,10 @@ jobs:
       - name: Test Windows install, reinstall and uninstall
         shell: pwsh
         run: ./installer/test-install.ps1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Windows
+          path: build/distribution/
       - name: Upload Windows x64 installer to GitHub Release
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio' || startsWith(github.ref, 'refs/tags/v')
         shell: pwsh

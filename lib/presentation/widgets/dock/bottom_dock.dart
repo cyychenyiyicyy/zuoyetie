@@ -163,7 +163,7 @@ class BottomDock extends StatelessWidget {
                         ),
                         const SizedBox(width: 14),
 
-                        // Dynamic Island Meta capsule + AI Lab entry
+                        // Dynamic Island Meta capsule
                         _DockPill(
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                           child: Row(
@@ -236,61 +236,6 @@ class BottomDock extends StatelessWidget {
                                         ),
                                 ),
                               ),
-                              Container(
-                                width: 1,
-                                height: 22,
-                                margin: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                ),
-                                color: t.outlineVariant.withValues(alpha: 0.7),
-                              ),
-                              InkWell(
-                                onTap: onOpenAiLab,
-                                borderRadius: BorderRadius.circular(14),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 8,
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: <Widget>[
-                                      Icon(
-                                        Icons.mic_rounded,
-                                        size: 18,
-                                        color: aiLabError
-                                            ? t.error
-                                            : (aiLabActive
-                                                  ? t.primary
-                                                  : t.onSurfaceVariant),
-                                      ),
-                                      const SizedBox(width: 5),
-                                      Text(
-                                        'AI 实验室',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                          color: t.onSurface,
-                                        ),
-                                      ),
-                                      if (aiLabActive ||
-                                          aiLabError) ...<Widget>[
-                                        const SizedBox(width: 6),
-                                        Container(
-                                          width: 8,
-                                          height: 8,
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            color: aiLabError
-                                                ? t.error
-                                                : const Color(0xFF2E9E5B),
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ),
                             ],
                           ),
                         ),
@@ -354,9 +299,12 @@ class BottomDock extends StatelessWidget {
                                   ),
                                   const _DockSeparator(),
                                   _DockToolButton(
-                                    icon: Icons.auto_awesome_rounded,
-                                    label: 'AI 添加',
-                                    onTap: onOpenAiAdd,
+                                    icon: aiLabError
+                                        ? Icons.mic_off_rounded
+                                        : Icons.graphic_eq_rounded,
+                                    label: 'AI 识别',
+                                    active: aiLabActive,
+                                    onTap: onOpenAiLab,
                                   ),
                                 ],
                               ),
@@ -389,6 +337,7 @@ class BottomDock extends StatelessWidget {
                   ),
                   child: InkWell(
                     onTap: onToggleRing,
+                    onLongPress: ringOpen ? null : onOpenAiAdd,
                     borderRadius: BorderRadius.circular(999),
                     child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 160),

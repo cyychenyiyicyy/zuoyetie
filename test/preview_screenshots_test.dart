@@ -384,10 +384,11 @@ void main() {
       await click(find.byTooltip('日历').first);
       await _captureToFile(tester, settingsKey, '16-calendar.png');
       await click(find.text('关闭').last);
-      await click(find.text('AI 添加').first);
+      await tester.longPress(find.text('添加作业').last);
+      await tester.pumpAndSettle();
       await _captureToFile(tester, settingsKey, '17-ai-entry.png');
       await click(find.byIcon(Icons.close_rounded).last);
-      await click(find.text('AI 实验室').first);
+      await click(find.text('AI 识别').first);
       await _captureToFile(tester, settingsKey, '18-ai-lab.png');
       await click(find.byIcon(Icons.close_rounded).last);
       await click(find.text('设置').first);
@@ -396,6 +397,8 @@ void main() {
       await click(find.byKey(const ValueKey('ai-scheme-cloud')));
       await _captureToFile(tester, settingsKey, '34-cloud-selfhosted.png');
       await click(find.byKey(const ValueKey('ai-scheme-providers')));
+      await click(find.text('关于').first);
+      await _captureToFile(tester, settingsKey, '36-about.png');
       await click(find.text('数据管理').first);
       await _captureToFile(tester, settingsKey, '20-data.png');
       await click(find.text('预览导出').first);

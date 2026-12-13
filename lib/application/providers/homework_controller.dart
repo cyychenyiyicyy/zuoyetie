@@ -8,7 +8,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/constants/subjects.dart';
 import '../../core/utils/date_utils.dart';
 import '../../core/utils/id_generator.dart';
-import '../../data/repositories/gitee_cloud_sync_repository.dart';
+import '../../data/repositories/server_cloud_sync_repository.dart';
 import '../../data/repositories/local_homework_repository.dart';
 import '../../data/repositories/signed_update_repository.dart';
 import '../../data/repositories/textbook_asset_repository.dart';
@@ -101,7 +101,9 @@ final textbookRepositoryProvider = Provider<TextbookAssetRepository>((ref) {
 });
 
 final cloudSyncRepositoryProvider = Provider<CloudSyncRepository>((ref) {
-  return GiteeCloudSyncRepository();
+  final service = ServerCloudSyncRepository();
+  ref.onDispose(service.close);
+  return service;
 });
 
 final aiServiceRepositoryProvider = Provider<AiServiceRepository>((ref) {
@@ -129,7 +131,8 @@ class HomeworkController extends Notifier<HomeworkState> {
   Timer? _hotFlashTimer;
   Timer? _aiOrderTimer;
   String _lastKnownToday = ZuoyetieDateUtils.todayKey();
-  String _lastSyncedHash = '';
+  Timer? _pollTimer;
+  bool _syncing = false;
 
   HomeworkRepository get _repo => ref.read(homeworkRepositoryProvider);
   CloudSyncRepository get _syncRepo => ref.read(cloudSyncRepositoryProvider);
@@ -139,6 +142,7 @@ class HomeworkController extends Notifier<HomeworkState> {
   HomeworkState build() {
     ref.onDispose(() {
       _autoSyncTimer?.cancel();
+      _pollTimer?.cancel();
       _midnightTimer?.cancel();
       _hotFlashTimer?.cancel();
       _aiOrderTimer?.cancel();
@@ -158,7 +162,6 @@ class HomeworkController extends Notifier<HomeworkState> {
       rethrow;
     }
 
-    _lastSyncedHash = _syncRepo.computeSyncHash(db);
     final syncState = _computeInitialSyncStatus(db);
     state = state.copyWith(
       db: db,
@@ -168,6 +171,7 @@ class HomeworkController extends Notifier<HomeworkState> {
     );
 
     _startMidnightWatcher();
+    _startSync();
     _scheduleAiOrderRefresh();
   }
 
@@ -175,10 +179,7 @@ class HomeworkController extends Notifier<HomeworkState> {
     if (!db.sync.enabled || !db.sync.isConfigured) {
       return (SyncIndicatorStatus.off, '未连云');
     }
-    if (db.sync.lastMsg.contains('失败')) {
-      return (SyncIndicatorStatus.error, '同步失败');
-    }
-    return (SyncIndicatorStatus.ok, '已同步');
+    return (SyncIndicatorStatus.pending, '待同步');
   }
 
   void _startMidnightWatcher() {
@@ -450,7 +451,10 @@ class HomeworkController extends Notifier<HomeworkState> {
   Future<void> undoLast() async {
     final snap = state.pendingUndo;
     if (snap == null) return;
-    await _commit(snap.previousDb, triggerSync: true);
+    await _commit(
+      snap.previousDb.copyWith(sync: state.db.sync),
+      triggerSync: true,
+    );
   }
 
   // --- Books, Quick Words & Card Bubble Backgrounds ---
@@ -545,11 +549,14 @@ class HomeworkController extends Notifier<HomeworkState> {
 
   // --- Cloud Sync & AI Config ---
 
+  Future<void> flushPendingWrites() => _repo.save(state.db);
+
   Future<void> updateSyncConfig(SyncConfig config) async {
     final nextDb = state.db.copyWith(sync: config);
     final status = _computeInitialSyncStatus(nextDb);
     state = state.copyWith(syncStatus: status.$1, syncStatusText: status.$2);
     await _commit(nextDb, triggerSync: false);
+    _startSync();
   }
 
   Future<void> updateAiConfig(AiConfig config) async {
@@ -560,6 +567,11 @@ class HomeworkController extends Notifier<HomeworkState> {
   Future<void> updateUpdatePrefs(UpdatePrefs prefs) async {
     await _commit(state.db.copyWith(update: prefs), triggerSync: false);
   }
+
+  Future<void> hideVoiceTip() => _commit(
+    state.db.copyWith(prefs: state.db.prefs.copyWith(hideVoiceTip: true)),
+    triggerSync: false,
+  );
 
   Future<void> hideAiOrderToday() async {
     await _commit(
@@ -573,66 +585,99 @@ class HomeworkController extends Notifier<HomeworkState> {
     );
   }
 
+  void _startSync() {
+    _autoSyncTimer?.cancel();
+    _pollTimer?.cancel();
+    if (!state.db.sync.enabled || !state.db.sync.isConfigured) return;
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => unawaited(syncNow()),
+    );
+    unawaited(syncNow());
+  }
+
   void _scheduleAutoSync() {
     if (!state.db.sync.enabled || !state.db.sync.isConfigured) return;
-    final currentHash = _syncRepo.computeSyncHash(state.db);
-    if (currentHash == _lastSyncedHash) return;
-
     state = state.copyWith(
       syncStatus: SyncIndicatorStatus.pending,
       syncStatusText: '待同步',
     );
     _autoSyncTimer?.cancel();
-    _autoSyncTimer = Timer(AppConstants.autoSyncDelay, () {
-      unawaited(syncUploadNow(writeDailySnapshot: true));
-    });
+    _autoSyncTimer = Timer(
+      AppConstants.autoSyncDelay,
+      () => unawaited(syncNow()),
+    );
   }
 
-  Future<CloudSyncResult> syncUploadNow({
-    bool writeDailySnapshot = false,
-  }) async {
+  Future<void> syncNow() async {
+    final sent = state.db;
+    if (!sent.sync.enabled || !sent.sync.isConfigured) return;
+    if (_syncing) {
+      _scheduleAutoSync();
+      return;
+    }
+    _syncing = true;
+    _autoSyncTimer?.cancel();
     state = state.copyWith(
       syncStatus: SyncIndicatorStatus.syncing,
       syncStatusText: '同步中',
     );
-    final res = await _syncRepo.upload(
-      state.db,
-      writeDailySnapshot: writeDailySnapshot,
-    );
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final nextSync = state.db.sync.copyWith(
-      lastAt: nowMs,
-      lastMsg: res.message,
-    );
-    if (res.ok) {
-      _lastSyncedHash = _syncRepo.computeSyncHash(state.db);
+    try {
+      final result = await _syncRepo.synchronize(sent);
+      if (!ref.mounted || !identical(sent.sync, state.db.sync)) return;
+      final current = state.db;
+      final merged = result.mergedDb;
+      if (!result.ok || merged == null) {
+        state = state.copyWith(
+          db: current.copyWith(
+            sync: current.sync.copyWith(lastMsg: result.message),
+          ),
+          syncStatus: SyncIndicatorStatus.error,
+          syncStatusText: '同步失败',
+        );
+        return;
+      }
+      // Preserve edits made while the network was in flight, including deletes.
+      final changed =
+          _syncRepo.computeSyncHash(current) != _syncRepo.computeSyncHash(sent);
+      final next = ServerCloudSyncRepository.mergeRemoteDays(
+        current,
+        merged,
+        previous: sent,
+      ).$1.copyWith(sync: merged.sync.copyWith(lastMsg: result.message));
+      final remoteChanged =
+          _syncRepo.computeSyncHash(current) != _syncRepo.computeSyncHash(next);
+      if (remoteChanged ||
+          current.sync.baseline.isEmpty ||
+          changed ||
+          _syncRepo.computeSyncHash(
+                HomeworkDb.fromJson(current.sync.baseline),
+              ) !=
+              _syncRepo.computeSyncHash(merged)) {
+        state = state.copyWith(
+          db: next,
+          clearUndo: remoteChanged,
+          syncStatus: SyncIndicatorStatus.ok,
+          syncStatusText: '已同步',
+        );
+        await _repo.save(next);
+      } else {
+        state = state.copyWith(
+          db: next,
+          syncStatus: SyncIndicatorStatus.ok,
+          syncStatusText: '已同步',
+        );
+      }
+      if (changed && ref.mounted) _scheduleAutoSync();
+    } catch (_) {
+      if (ref.mounted)
+        state = state.copyWith(
+          syncStatus: SyncIndicatorStatus.error,
+          syncStatusText: '同步失败',
+        );
+    } finally {
+      _syncing = false;
     }
-    state = state.copyWith(
-      syncStatus: res.ok ? SyncIndicatorStatus.ok : SyncIndicatorStatus.error,
-      syncStatusText: res.ok ? '已同步' : '同步失败',
-    );
-    await _commit(state.db.copyWith(sync: nextSync), triggerSync: false);
-    return res;
-  }
-
-  Future<CloudSyncResult> syncDownloadNow() async {
-    state = state.copyWith(
-      syncStatus: SyncIndicatorStatus.syncing,
-      syncStatusText: '恢复中',
-    );
-    final res = await _syncRepo.downloadAndMerge(state.db);
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final baseDb = res.mergedDb ?? state.db;
-    final nextSync = baseDb.sync.copyWith(lastAt: nowMs, lastMsg: res.message);
-    if (res.ok) {
-      _lastSyncedHash = _syncRepo.computeSyncHash(baseDb);
-    }
-    state = state.copyWith(
-      syncStatus: res.ok ? SyncIndicatorStatus.ok : SyncIndicatorStatus.error,
-      syncStatusText: res.ok ? '已同步' : '同步失败',
-    );
-    await _commit(baseDb.copyWith(sync: nextSync), triggerSync: false);
-    return res;
   }
 
   void _scheduleAiOrderRefresh() {

@@ -1,5 +1,8 @@
 import 'dart:io';
 
+import '../../../data/update_handoff.dart';
+import '../../../application/providers/desktop_shell_controller.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,7 +43,11 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
   @override
   void initState() {
     super.initState();
-    _mirrorCtrl.text = ref.read(homeworkControllerProvider).db.update.customMirror;
+    _mirrorCtrl.text = ref
+        .read(homeworkControllerProvider)
+        .db
+        .update
+        .customMirror;
   }
 
   @override
@@ -173,27 +180,18 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
     }
   }
 
+  bool _installing = false;
   Future<void> _launchInstaller(String filePath) async {
+    if (_installing) return;
+    final shell = ref.read(desktopShellControllerProvider.notifier);
+    setState(() => _installing = true);
     try {
-      if (Platform.isWindows) {
-        await Process.start(filePath, const <String>[], mode: ProcessStartMode.detached);
-        if (mounted) {
-          showZuoyetieSnackBar(
-            context,
-            '已启动安装程序，请先从托盘退出当前窗口以完成覆盖更新',
-            icon: Icons.rocket_launch_rounded,
-          );
-        }
-      } else if (Platform.isLinux) {
-        await Process.start(
-          'xdg-open',
-          <String>[filePath],
-          mode: ProcessStartMode.detached,
-        );
-      }
+      await prepareInstaller(filePath);
+      await shell.quitForInstall();
     } catch (e) {
       if (mounted) {
-        showZuoyetieSnackBar(context, '无法启动安装程序：$e', isError: true);
+        setState(() => _installing = false);
+        showZuoyetieSnackBar(context, '无法交接安装，请打开下载目录手动安装：$e', isError: true);
       }
     }
   }
@@ -201,17 +199,14 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
   Future<void> _openContainingFolder(String filePath) async {
     try {
       if (Platform.isWindows) {
-        await Process.start(
-          'explorer.exe',
-          <String>['/select,', filePath],
-          mode: ProcessStartMode.detached,
-        );
+        await Process.start('explorer.exe', <String>[
+          '/select,',
+          filePath,
+        ], mode: ProcessStartMode.detached);
       } else if (Platform.isLinux) {
-        await Process.start(
-          'xdg-open',
-          <String>[p.dirname(filePath)],
-          mode: ProcessStartMode.detached,
-        );
+        await Process.start('xdg-open', <String>[
+          p.dirname(filePath),
+        ], mode: ProcessStartMode.detached);
       }
     } catch (e) {
       if (mounted) {
@@ -527,9 +522,7 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
                                   Icons.install_desktop_rounded,
                                   size: 17,
                                 ),
-                                label: Text(
-                                  Platform.isWindows ? '立即安装' : '打开安装包',
-                                ),
+                                label: Text(_installing ? '正在退出…' : '退出并安装'),
                               ),
                               OutlinedButton.icon(
                                 onPressed: () => _openContainingFolder(
@@ -559,12 +552,16 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
                                       );
                                     }
                                   },
-                                  icon: const Icon(Icons.copy_rounded, size: 16),
+                                  icon: const Icon(
+                                    Icons.copy_rounded,
+                                    size: 16,
+                                  ),
                                   label: const Text('复制 apt 安装命令'),
                                 ),
                             ],
                           ),
-                        ] else if (!_downloading && activeAsset != null) ...<Widget>[
+                        ] else if (!_downloading &&
+                            activeAsset != null) ...<Widget>[
                           const SizedBox(height: 10),
                           Wrap(
                             spacing: 8,
@@ -608,7 +605,10 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
                                       );
                                     }
                                   },
-                                  icon: const Icon(Icons.link_rounded, size: 16),
+                                  icon: const Icon(
+                                    Icons.link_rounded,
+                                    size: 16,
+                                  ),
                                   label: const Text('复制发布页链接'),
                                 ),
                             ],

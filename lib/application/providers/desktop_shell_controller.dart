@@ -260,6 +260,18 @@ class DesktopShellController extends Notifier<DesktopShellState>
     state = state.copyWith(isMaximized: !state.isMaximized);
   }
 
+  Future<void> quitForInstall() async {
+    if (ref.read(aiLabControllerProvider).isRunning) {
+      await ref.read(aiLabControllerProvider.notifier).stop();
+    }
+    await ref.read(homeworkControllerProvider.notifier).flushPendingWrites();
+    try {
+      await trayManager.destroy();
+    } catch (_) {}
+    await windowManager.setPreventClose(false);
+    await windowManager.destroy();
+  }
+
   Future<void> closeWindow() async {
     if (_isDesktop) {
       try {

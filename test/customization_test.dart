@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zuoyetie/core/constants/subjects.dart';
-import 'package:zuoyetie/data/repositories/gitee_cloud_sync_repository.dart';
+import 'package:zuoyetie/data/repositories/server_cloud_sync_repository.dart';
 import 'package:zuoyetie/data/repositories/local_homework_repository.dart';
 import 'package:zuoyetie/domain/entities/card_style.dart';
 import 'package:zuoyetie/domain/entities/homework_db.dart';
@@ -55,7 +55,7 @@ void main() {
       repo.exportJsonString(loaded),
     );
     expect(merged.subject(id)?.name, '美术');
-    final (cloud, count) = GiteeCloudSyncRepository.mergeRemoteDays(
+    final (cloud, count) = ServerCloudSyncRepository.mergeRemoteDays(
       const HomeworkDb(),
       loaded,
     );
@@ -86,7 +86,7 @@ void main() {
     expect(reset.stickers.single.asset, 'mint');
     expect(card.elements[CardPart.detail]!.x, .72);
     expect(
-      GiteeCloudSyncRepository().computeSyncHash(db),
+      ServerCloudSyncRepository().computeSyncHash(db),
       isNot(contains('AQID')),
     );
   });

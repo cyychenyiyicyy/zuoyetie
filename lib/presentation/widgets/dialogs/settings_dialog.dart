@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'about_section.dart';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,8 +18,6 @@ import '../../common/modal_dialog_helper.dart';
 import '../../common/zuoyetie_snackbar.dart';
 import 'share_preview_dialog.dart';
 
-/// Complete 4-tab MD3 NavigationRail Settings Dialog:
-/// 0: 显示与外观 | 1: 科目与作业本 | 2: 云同步与 AI | 3: 数据管理
 class SettingsDialog extends ConsumerStatefulWidget {
   const SettingsDialog({super.key, this.initialTab = 0});
 
@@ -34,7 +34,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   @override
   void initState() {
     super.initState();
-    _tab = widget.initialTab.clamp(0, 5);
+    _tab = widget.initialTab.clamp(0, 6);
   }
 
   @override
@@ -119,6 +119,12 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     selected: _tab == 5,
                     onTap: () => setState(() => _tab = 5),
                   ),
+                  _RailTab(
+                    icon: Icons.info_outline_rounded,
+                    label: '关于',
+                    selected: _tab == 6,
+                    onTap: () => setState(() => _tab = 6),
+                  ),
                   const Spacer(),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -148,6 +154,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                             '数据管理',
                             '卡片样式',
                             '引导与隐私',
+                            '关于',
                           ][_tab],
                           style: TextStyle(
                             fontSize: 22,
@@ -171,6 +178,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                           1 => const SubjectSettings(),
                           4 => const SubjectSettings(studio: true),
                           5 => const UsageSettings(),
+                          6 => const AboutSection(),
                           2 => const CloudAiSettingsSection(),
                           _ => _buildDataTab(hwState, t),
                         },

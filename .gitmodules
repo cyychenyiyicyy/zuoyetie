@@ -1,0 +1,6 @@
+[submodule "companions/server"]
+	path = companions/server
+	url = https://github.com/cyychenyiyicyy/zuoyetie-server.git
+[submodule "companions/android"]
+	path = companions/android
+	url = https://github.com/cyychenyiyicyy/zuoyetie-android.git

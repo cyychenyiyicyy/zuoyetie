@@ -46,7 +46,7 @@ class AppConstants {
   static const Duration undoDuration = Duration(seconds: 7);
 
   // Auto-sync & AI debounce timers
-  static const Duration autoSyncDelay = Duration(minutes: 5);
+  static const Duration autoSyncDelay = Duration(seconds: 2);
   static const Duration aiOrderDebounce = Duration(minutes: 5);
   static const Duration midnightPollInterval = Duration(seconds: 20);
 
@@ -62,10 +62,6 @@ class AppConstants {
   static const int tieCloudMaxAudioBytes = 8 * 1024 * 1024;
   static const int tieCloudMaxAudioSeconds = 120;
 
-  // Gitee Cloud Sync defaults
-  static const String defaultSyncBranch = 'master';
-  static const String defaultSyncPath = 'sync/data.b64';
-
   // GitHub Releases & built-in acceleration mirrors for in-app updates
   static const String githubOwner = 'cyychenyiyicyy';
   static const String githubRepo = 'zuoyetie';
@@ -76,9 +72,6 @@ class AppConstants {
   ];
 
   // Signed update channel (Ed25519 trust root preserved from yitie)
-  static const String updateGiteeOwner = 'x3678';
-  static const String updateGiteeRepo = 'zuoyetie';
-  static const String updateGiteeBranch = 'master';
   static const String updateKeyId = 'k1';
   static const String updateEd25519PubKeyBase64 =
       'PWIg3RWWBW3g61fKaGlOhRYf9BVaUQlz8GtwqQWJmdw=';
