@@ -42,6 +42,7 @@ class _Audio extends AudioCaptureService {
 }
 
 class _Ai extends TieCloudAiRepository {
+  String? parsed;
   @override
   Future<String> transcribeWav(
     AiConfig config,
@@ -54,7 +55,7 @@ class _Ai extends TieCloudAiRepository {
     AiConfig config,
     String transcript,
   ) async {
-    expect(transcript, '数学练习册第十页');
+    parsed = transcript;
     return const AiParseResult(
       items: [AiParsedItem(subjectId: 'math', book: '练习册', detail: 'P10')],
       rawOutput: '',
@@ -71,12 +72,13 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final repo = _Memory();
+      final ai = _Ai();
       final audio = _Audio();
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             homeworkRepositoryProvider.overrideWithValue(repo),
-            aiServiceRepositoryProvider.overrideWithValue(_Ai()),
+            aiServiceRepositoryProvider.overrideWithValue(ai),
           ],
           child: MaterialApp(
             theme: AppTheme.build('light'),
@@ -106,6 +108,12 @@ void main() {
       audio.finish!();
       await tester.pumpAndSettle();
       expect(repo.db.days, isEmpty);
+      final labels = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((v) => v.data)
+          .join(' / ');
+      expect(ai.parsed, '数学练习册第十页', reason: labels);
+      expect(find.byTooltip('核对作业'), findsOneWidget, reason: labels);
       await tester.tap(find.byTooltip('核对作业'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField).at(1), 'P11');
