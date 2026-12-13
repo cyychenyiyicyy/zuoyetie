@@ -20,6 +20,12 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
       - name: Install Linux GTK3/X11/Xi dev packages (for cnativeapi native hooks)
         run: |
           sudo apt-get update
@@ -37,6 +43,17 @@ jobs:
         run: flutter analyze --no-pub
       - name: Run unit & contract tests
         run: flutter test --no-pub
+
+      - name: Sync across pinned server, phone and desktop
+        run: |
+          export AUTH_CODE=temporary-ci-classroom DATA_DIR="$RUNNER_TEMP/board"
+          node companions/server/server.mjs &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8080/health
+          cp companions/android/lib/board.dart test/android_board.dart
+          cp tool/companion_test.dart.in test/companion_test.dart
+          flutter test --no-pub test/companion_test.dart
 
       - name: Render real-font UI preview screenshots
         env:

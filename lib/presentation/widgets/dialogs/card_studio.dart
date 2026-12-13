@@ -326,12 +326,15 @@ class _StudioState extends ConsumerState<CardStudio> {
                 ],
                 for (final key in parts) part(key),
                 const Divider(),
-                ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.wallpaper_rounded),
-                  title: const Text('卡片背景'),
-                  selected: selected == null && !stickerTab,
-                  onTap: () => selectPart(null),
+                Material(
+                  color: Colors.transparent,
+                  child: ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.wallpaper_rounded),
+                    title: const Text('卡片背景'),
+                    selected: selected == null && !stickerTab,
+                    onTap: () => selectPart(null),
+                  ),
                 ),
               ],
             ),

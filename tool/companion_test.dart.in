@@ -1,0 +1,58 @@
+import 'dart:convert';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:zuoyetie/data/repositories/server_cloud_sync_repository.dart';
+import 'package:zuoyetie/domain/entities/homework_db.dart';
+import 'package:zuoyetie/domain/entities/homework_item.dart';
+import 'package:zuoyetie/domain/entities/subject_profile.dart';
+import 'android_board.dart';
+
+// Exercise the actual Android client against the same ephemeral Node instance.
+// Only the CI transport rewrites the HTTPS origin to runner loopback.
+void main() {
+  test('desktop -> server -> Android -> server -> desktop', () async {
+    const origin = 'https://class.example.org';
+    const code = 'temporary-ci-classroom';
+    const date = '2026-12-13';
+    const subject = 'custom-art';
+    final day = DateTime(2026, 12, 13);
+    final transport = MockClient((request) async {
+      final local = http.Request(request.method, Uri.parse('http://127.0.0.1:8080${request.url.path}'))
+        ..headers.addAll(request.headers)
+        ..bodyBytes = request.bodyBytes;
+      return http.Response.fromStream(await local.send());
+    });
+    final desktop = ServerCloudSyncRepository(client: transport);
+    final phone = Classroom(origin, code, client: transport);
+    const initial = HomeworkDb(
+      sync: SyncConfig(on:1, serverUrl: origin, authCode: code),
+      profiles: {subject:SubjectProfile(subject, '美术', '美', 10, 2)},
+      days: {date:{subject:[HomeworkItem(id:'desktop',book:'素描本',ts:1)]}},
+    );
+    final first = await desktop.synchronize(initial);
+    expect(first.ok, isTrue, reason: first.message);
+    final read = await phone.fetch();
+    expect(read.active[subject], '美术');
+    expect(read.day(day)[subject]!.single['book'], '素描本');
+    final entry = {
+      'subject':subject,'date':date,
+      'item':{'id':Classroom.id(),'book':'画一棵树','detail':'彩铅','ts':2,'manual':true},
+    };
+    await phone.fetch(entry);
+    await phone.fetch(entry);
+    final second = await desktop.synchronize(first.mergedDb!);
+    expect(second.ok, isTrue, reason: second.message);
+    final items = second.mergedDb!.itemsFor(date,subject);
+    expect(items.map((v)=>v.book), ['素描本','画一棵树']);
+    expect(items.last.manual,isTrue);
+    final third = await desktop.synchronize(second.mergedDb!.copyWith(days:{
+      date:{subject:[items.last.copyWith(note:'明天交')]}
+    }));
+    expect(third.ok,isTrue,reason:third.message);
+    final latest=await phone.fetch();
+    expect(latest.day(day)[subject]!.single['note'],'明天交');
+    expect(jsonEncode(latest.data),isNot(contains(code)));
+    await expectLater(Classroom(origin,'bad',client:transport).fetch(),throwsA(isA<SyncError>()));
+  });
+}
