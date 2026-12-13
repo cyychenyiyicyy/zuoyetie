@@ -38,6 +38,7 @@ Future<void> prepareInstaller(String package) async {
       .transform(const LineSplitter())
       .first
       .timeout(const Duration(seconds: 12));
-  if (ready.trim() != 'READY')
+  if (ready.trim() != 'READY') {
     throw const ProcessException('installer', [], '无法等待应用退出');
+  }
 }

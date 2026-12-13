@@ -670,11 +670,12 @@ class HomeworkController extends Notifier<HomeworkState> {
       }
       if (changed && ref.mounted) _scheduleAutoSync();
     } catch (_) {
-      if (ref.mounted)
+      if (ref.mounted) {
         state = state.copyWith(
           syncStatus: SyncIndicatorStatus.error,
           syncStatusText: '同步失败',
         );
+      }
     } finally {
       _syncing = false;
     }

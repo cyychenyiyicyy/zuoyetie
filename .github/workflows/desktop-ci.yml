@@ -32,6 +32,7 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
       - run: node tool/verify_project.cjs
+      - run: node installer/handoff-test.cjs
       - name: Verify static analysis
         run: flutter analyze --no-pub
       - name: Run unit & contract tests
@@ -249,6 +250,7 @@ jobs:
         run: |
           git -c advice.detachedHead=false clone --depth 1 --branch "$env:FLUTTER_VERSION" https://github.com/flutter/flutter.git "$env:RUNNER_TEMP\flutter"
           Add-Content -Path $env:GITHUB_PATH -Value "$env:RUNNER_TEMP\flutter\bin"
+      - run: node installer/handoff-test.cjs
       - name: Build Windows x64 Release
         shell: pwsh
         run: |

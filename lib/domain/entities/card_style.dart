@@ -42,10 +42,13 @@ class PartStyle {
     this.align = 0,
     this.opacity = 1,
     this.layer = 0,
+    this.locked = false,
+    this.rotation = 0,
   });
   final double x, y, width, size, opacity;
   final int align, layer;
-  final bool visible, bold;
+  final bool visible, bold, locked;
+  final double rotation;
   final int? color;
 
   static int defaultAlign(CardPart p) => switch (p) {
@@ -62,6 +65,8 @@ class PartStyle {
       _limit(m['width'], .05, 1, part.width),
       _limit(m['size'], .5, 6, part.size),
       visible: m['visible'] != false,
+      locked: m['locked'] == true,
+      rotation: _limit(m['rotation'], -180, 180, 0),
       bold: m['bold'] is bool
           ? m['bold'] as bool
           : [CardPart.title, CardPart.book, CardPart.count].contains(part),
@@ -82,6 +87,8 @@ class PartStyle {
     'color': color,
     'opacity': opacity,
     'layer': layer,
+    'locked': locked,
+    'rotation': rotation,
   };
 }
 
@@ -92,6 +99,7 @@ class CardSticker {
   final Uint8List? bytes;
   final String? asset;
   final double x, y, scale, rotation, opacity;
+  final bool visible, locked, themeArt;
   const CardSticker._(
     this.bytes,
     this.asset,
@@ -99,8 +107,11 @@ class CardSticker {
     this.y,
     this.scale,
     this.rotation,
-    this.opacity,
-  );
+    this.opacity, [
+    this.visible = true,
+    this.locked = false,
+    this.themeArt = false,
+  ]);
 
   factory CardSticker.photo(Uint8List data) =>
       CardSticker._(data, null, .97, .92, .16, 0, 1);
@@ -113,6 +124,9 @@ class CardSticker {
     double? scale,
     double? rotation,
     double? opacity,
+    bool? visible,
+    bool? locked,
+    bool? themeArt,
   }) => CardSticker._(
     bytes,
     asset,
@@ -121,6 +135,9 @@ class CardSticker {
     _limit(scale, .06, .8, this.scale),
     _limit(rotation, -180, 180, this.rotation),
     _limit(opacity, .05, 1, this.opacity),
+    visible ?? this.visible,
+    locked ?? this.locked,
+    themeArt ?? this.themeArt,
   );
 
   static CardSticker? read(dynamic value) {
@@ -154,6 +171,9 @@ class CardSticker {
       scale: _limit(value['scale'], .06, .8, sticker.scale),
       rotation: _limit(value['rotation'], -180, 180, 0),
       opacity: _limit(value['opacity'], .05, 1, 1),
+      visible: value['visible'] != false,
+      locked: value['locked'] == true,
+      themeArt: value['themeArt'] == true,
     );
   }
 
@@ -165,6 +185,9 @@ class CardSticker {
     'scale': scale,
     'rotation': rotation,
     'opacity': opacity,
+    'visible': visible,
+    'locked': locked,
+    'themeArt': themeArt,
   };
 }
 
@@ -217,6 +240,35 @@ class CardStyle {
   Uint8List? image;
   late List<CardSticker> stickers;
 
+  // Convert the old fixed header art only when the studio opens. Marking
+  // the old slot invisible prevents deleted stickers reappearing on reopen.
+  CardStyle editableTheme(String? theme, {bool replace = false}) {
+    final old = elements[CardPart.sticker]!;
+    if (!replace && (!old.visible || theme == null)) return this;
+    final layers = stickers.where((v) => !v.themeArt).toList();
+    if (theme != null && layers.length < CardSticker.maxCount) {
+      final art = stickers.where((v) => v.themeArt).firstOrNull;
+      layers.insert(
+        0,
+        CardSticker.builtin(theme).move(
+          themeArt: true,
+          x: art?.x ?? old.x,
+          y: art?.y ?? old.y / 12,
+          scale: art?.scale ?? old.size * .065,
+          opacity: art?.opacity ?? old.opacity,
+          rotation: art?.rotation ?? old.rotation,
+          visible: art?.visible,
+          locked: art?.locked,
+        ),
+      );
+    }
+    return change(
+      'visible',
+      false,
+      part: CardPart.sticker,
+    ).withStickers(layers);
+  }
+
   /// Restore type flow and alignment while preserving the artwork, visibility
   /// and typography selected by the teacher.
   CardStyle autoLayout() {
@@ -229,6 +281,7 @@ class CardStyle {
           'y': p.y,
           'width': p.width,
           'align': PartStyle.defaultAlign(p),
+          'rotation': 0.0,
         },
     };
     return CardStyle.fromJson(json)

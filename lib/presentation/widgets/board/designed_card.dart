@@ -24,6 +24,7 @@ class DesignedCard extends StatelessWidget {
     this.onSelect,
     this.onMove,
     this.onPlace,
+    this.onTransform,
     this.onTap,
     this.hot = false,
     this.stickerIndex,
@@ -39,6 +40,8 @@ class DesignedCard extends StatelessWidget {
   final ValueChanged<CardPart>? onSelect;
   final void Function(CardPart part, double dx, double dy)? onMove;
   final void Function(CardPart part, double x, double y, double width)? onPlace;
+  final void Function(CardPart part, String property, double value)?
+  onTransform;
   final VoidCallback? onTap;
   final bool hot;
   final int? stickerIndex;
@@ -134,7 +137,8 @@ class DesignedCard extends StatelessWidget {
                       // Keep new stickers clear of text even when a different board
                       // width or a print preview changes the row wrapping.
                       final reserved =
-                          style.reserveSpace && style.stickers.isNotEmpty;
+                          style.reserveSpace &&
+                          style.stickers.any((v) => v.visible);
                       final outer = bounds.maxWidth + 2 * style.padding * font;
                       final width = reserved
                           ? math.max(
@@ -150,6 +154,7 @@ class DesignedCard extends StatelessWidget {
                           return cmp == 0 ? a.index.compareTo(b.index) : cmp;
                         });
                       final layers = <Widget>[];
+                      final controls = <Widget>[];
                       var top = 0.0;
                       var height = 0.0;
                       for (var row = -1; row < items.length; row++) {
@@ -284,48 +289,116 @@ class DesignedCard extends StatelessWidget {
                                   )
                                 : label;
                           }
-                          final active = p == selected && row <= 0;
+                          final active =
+                              p == selected && row <= 0 && !spec.locked;
+                          if (active && onTransform != null) {
+                            const handle = 21.0;
+                            final left = (x + w - handle / 2).clamp(
+                              0.0,
+                              math.max(0.0, bounds.maxWidth - handle),
+                            );
+                            final handleTop = math.max(0.0, y - handle / 2);
+                            controls.add(
+                              Positioned(
+                                left: left,
+                                top: handleTop,
+                                child: RotationHandle(
+                                  key: const ValueKey('rotate-content'),
+                                  size: handle,
+                                  center: Offset(
+                                    x + w / 2 - left,
+                                    y + h / 2 - handleTop,
+                                  ),
+                                  degrees: spec.rotation,
+                                  onRotate: (value) =>
+                                      onTransform!(p, 'rotation', value),
+                                ),
+                              ),
+                            );
+                            controls.add(
+                              Positioned(
+                                left: left,
+                                top: math.max(
+                                  handleTop + handle,
+                                  y + h - handle,
+                                ),
+                                child: GestureDetector(
+                                  key: const ValueKey('scale-content'),
+                                  onPanUpdate: (event) => onTransform!(
+                                    p,
+                                    'size',
+                                    spec.size +
+                                        (event.delta.dx + event.delta.dy) /
+                                            font /
+                                            3,
+                                  ),
+                                  child: Container(
+                                    width: handle,
+                                    height: handle,
+                                    decoration: BoxDecoration(
+                                      color: t.primary,
+                                      borderRadius: BorderRadius.circular(5),
+                                    ),
+                                    child: const Icon(
+                                      Icons.south_east_rounded,
+                                      color: Colors.white,
+                                      size: 16,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
                           placed[p] = Positioned(
                             key: ValueKey('$row-${p.name}'),
                             left: x,
                             top: y,
                             width: w,
                             height: h,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: onSelect == null
-                                  ? null
-                                  : () => onSelect!(p),
-                              onPanStart: onSelect == null
-                                  ? null
-                                  : (_) => onSelect!(p),
-                              onPanUpdate: onPlace != null
-                                  ? (d) => onPlace!(
-                                      p,
-                                      (x + d.delta.dx) / math.max(1, width - w),
-                                      (rect.top + d.delta.dy) / font,
-                                      w / math.max(1, width),
-                                    )
-                                  : onMove == null
-                                  ? null
-                                  : (d) => onMove!(
-                                      p,
-                                      d.delta.dx / math.max(1, width - w),
-                                      d.delta.dy / font,
-                                    ),
-                              child: Container(
-                                foregroundDecoration: active
-                                    ? BoxDecoration(
-                                        border: Border.all(
-                                          color: t.primary,
-                                          width: 1.5,
-                                        ),
-                                        borderRadius: BorderRadius.circular(5),
+                            child: IgnorePointer(
+                              ignoring: spec.locked,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: onSelect == null
+                                    ? null
+                                    : () => onSelect!(p),
+                                onPanStart: onSelect == null
+                                    ? null
+                                    : (_) => onSelect!(p),
+                                onPanUpdate: onPlace != null
+                                    ? (d) => onPlace!(
+                                        p,
+                                        (x + d.delta.dx) /
+                                            math.max(1, width - w),
+                                        (rect.top + d.delta.dy) / font,
+                                        w / math.max(1, width),
                                       )
-                                    : null,
-                                child: Opacity(
-                                  opacity: spec.opacity,
-                                  child: child,
+                                    : onMove == null
+                                    ? null
+                                    : (d) => onMove!(
+                                        p,
+                                        d.delta.dx / math.max(1, width - w),
+                                        d.delta.dy / font,
+                                      ),
+                                child: Container(
+                                  foregroundDecoration: active
+                                      ? BoxDecoration(
+                                          border: Border.all(
+                                            color: t.primary,
+                                            width: 1.5,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            5,
+                                          ),
+                                        )
+                                      : null,
+                                  child: Opacity(
+                                    opacity: spec.opacity,
+                                    child: Transform.rotate(
+                                      angle: spec.rotation * math.pi / 180,
+                                      child: child,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -375,7 +448,7 @@ class DesignedCard extends StatelessWidget {
                       final canvas = SizedBox(
                         width: bounds.maxWidth,
                         height: targetHeight,
-                        child: Stack(children: layers),
+                        child: Stack(children: [...layers, ...controls]),
                       );
                       if (bounded && naturalHeight > bounds.maxHeight + 0.5) {
                         return SingleChildScrollView(child: canvas);

@@ -45,6 +45,7 @@ class _StudioState extends ConsumerState<CardStudio> {
     selected = null;
     draft = db.styles[id] ?? CardStyle.fromJson(null);
     theme = db.cardBg[id]?.theme;
+    draft = draft.editableTheme(theme);
     caption.text = draft.caption;
   }
 
@@ -61,6 +62,7 @@ class _StudioState extends ConsumerState<CardStudio> {
   int? stickerIndex;
   bool stickerTab = false;
   bool importing = false;
+  bool? layersOpen;
 
   void selectPart(CardPart? value) => setState(() {
     selected = value;
@@ -132,6 +134,215 @@ class _StudioState extends ConsumerState<CardStudio> {
     } finally {
       if (mounted) setState(() => importing = false);
     }
+  }
+
+  Widget layerPanel(ZuoyetieTokens t) {
+    final parts = CardPart.values.where((v) => v != CardPart.sticker).toList()
+      ..sort((a, b) {
+        final order = draft.elements[b]!.layer.compareTo(
+          draft.elements[a]!.layer,
+        );
+        return order != 0 ? order : b.index.compareTo(a.index);
+      });
+    Widget row<T extends Object>(
+      T id,
+      String title,
+      Widget preview,
+      bool active,
+      bool visible,
+      bool locked,
+      VoidCallback choose,
+      VoidCallback visibility,
+      VoidCallback lock,
+      ValueChanged<T> drop,
+    ) {
+      return DragTarget<T>(
+        onWillAcceptWithDetails: (event) => event.data != id,
+        onAcceptWithDetails: (event) => drop(event.data),
+        builder: (context, candidates, _) => Material(
+          color: candidates.isNotEmpty
+              ? t.primaryContainer
+              : active
+              ? t.primary.withValues(alpha: .13)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            onTap: choose,
+            borderRadius: BorderRadius.circular(10),
+            child: SizedBox(
+              height: 40,
+              child: Row(
+                children: [
+                  Draggable<T>(
+                    data: id,
+                    feedback: Material(
+                      elevation: 6,
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Text(title),
+                      ),
+                    ),
+                    child: const MouseRegion(
+                      cursor: SystemMouseCursors.grab,
+                      child: Icon(Icons.drag_indicator_rounded, size: 18),
+                    ),
+                  ),
+                  SizedBox.square(dimension: 24, child: preview),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                        color: visible ? t.onSurface : t.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 32,
+                    child: IconButton(
+                      padding: EdgeInsets.zero,
+                      tooltip: locked ? '解锁' : '锁定位置',
+                      onPressed: lock,
+                      icon: Icon(
+                        locked
+                            ? Icons.lock_outline_rounded
+                            : Icons.lock_open_rounded,
+                        size: 16,
+                        color: locked ? t.primary : t.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 32,
+                    child: IconButton(
+                      padding: EdgeInsets.zero,
+                      tooltip: visible ? '隐藏' : '显示',
+                      onPressed: visibility,
+                      icon: Icon(
+                        visible
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 17,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget art(int index) {
+      final v = draft.stickers[index];
+      return row<int>(
+        index,
+        kBubbleThemeMap[v.asset]?.mascotName ?? '本地图片',
+        StickerImage(v),
+        stickerTab && stickerIndex == index,
+        v.visible,
+        v.locked,
+        () => selectSticker(index),
+        () => changeSticker(index, v.move(visible: !v.visible)),
+        () => changeSticker(index, v.move(locked: !v.locked)),
+        (from) {
+          final list = draft.stickers.toList();
+          final moved = list.removeAt(from);
+          list.insert(index, moved);
+          draft = draft.withStickers(list);
+          selectSticker(index);
+        },
+      );
+    }
+
+    Widget part(CardPart key) {
+      final v = draft.elements[key]!;
+      return row<CardPart>(
+        key,
+        key.label,
+        Icon(
+          key == CardPart.icon ? widget.subject.icon : Icons.title,
+          size: 17,
+        ),
+        selected == key,
+        v.visible,
+        v.locked,
+        () => selectPart(key),
+        () => setState(
+          () => draft = draft.change('visible', !v.visible, part: key),
+        ),
+        () => setState(
+          () => draft = draft.change('locked', !v.locked, part: key),
+        ),
+        (from) {
+          final index = parts.indexOf(key);
+          parts.remove(from);
+          parts.insert(index, from);
+          for (var i = 0; i < parts.length; i++) {
+            draft = draft.change('layer', parts.length - i, part: parts[i]);
+          }
+          selectPart(from);
+        },
+      );
+    }
+
+    return Container(
+      width: 200,
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: t.surfaceContainer,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const SizedBox(width: 8),
+              const Icon(Icons.layers_outlined, size: 18),
+              const SizedBox(width: 6),
+              const Text('图层', style: TextStyle(fontWeight: FontWeight.w800)),
+              const Spacer(),
+              IconButton(
+                tooltip: '添加贴纸',
+                onPressed: () => selectSticker(null),
+                icon: const Icon(Icons.add_rounded),
+              ),
+            ],
+          ),
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: [
+                if (draft.stickers.isNotEmpty) ...[
+                  for (var i = draft.stickers.length - 1; i >= 0; i--) art(i),
+                  const Divider(),
+                ],
+                for (final key in parts) part(key),
+                const Divider(),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.wallpaper_rounded),
+                  title: const Text('卡片背景'),
+                  selected: selected == null && !stickerTab,
+                  onTap: () => selectPart(null),
+                ),
+              ],
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.all(6),
+            child: Text('拖动左侧手柄调整组内顺序', style: TextStyle(fontSize: 12)),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget stickerTools(ZuoyetieTokens t) {
@@ -206,7 +417,8 @@ class _StudioState extends ConsumerState<CardStudio> {
               ),
               IconButton(
                 tooltip: '复制贴纸',
-                onPressed: () => addSticker(layer),
+                onPressed: () =>
+                    addSticker(layer.move(themeArt: false, locked: false)),
                 icon: const Icon(Icons.copy_rounded),
               ),
               IconButton(
@@ -375,6 +587,7 @@ class _StudioState extends ConsumerState<CardStudio> {
     final t = ZuoyetieTokens.of(context);
     final hw = ref.watch(homeworkControllerProvider);
     final subject = widget.subject;
+    final showLayers = layersOpen ?? MediaQuery.sizeOf(context).width >= 1050;
     final real = hw.db.itemsFor(hw.activeDate, subject.id);
     final examples = sample || real.isEmpty;
     final spec = kBubbleThemeMap[theme];
@@ -388,7 +601,7 @@ class _StudioState extends ConsumerState<CardStudio> {
     return Dialog(
       insetPadding: const EdgeInsets.all(18),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1080, maxHeight: 780),
+        constraints: const BoxConstraints(maxWidth: 1340, maxHeight: 840),
         child: Padding(
           padding: const EdgeInsets.all(22),
           child: Column(
@@ -405,6 +618,12 @@ class _StudioState extends ConsumerState<CardStudio> {
                         fontSize: 21,
                       ),
                     ),
+                  ),
+                  IconButton(
+                    tooltip: '图层面板',
+                    isSelected: showLayers,
+                    icon: const Icon(Icons.layers_outlined),
+                    onPressed: () => setState(() => layersOpen = !showLayers),
                   ),
                   TextButton.icon(
                     onPressed: () => setState(() {
@@ -444,8 +663,12 @@ class _StudioState extends ConsumerState<CardStudio> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (showLayers) ...[
+                      layerPanel(t),
+                      const SizedBox(width: 14),
+                    ],
                     Expanded(
-                      flex: 11,
+                      flex: showLayers ? 12 : 11,
                       child: Container(
                         padding: const EdgeInsets.all(18),
                         decoration: BoxDecoration(
@@ -487,6 +710,13 @@ class _StudioState extends ConsumerState<CardStudio> {
                                     stickerIndex: stickerIndex,
                                     onStickerSelect: selectSticker,
                                     onStickerChange: changeSticker,
+                                    onTransform: (part, key, value) => setState(
+                                      () => draft = draft.change(
+                                        key,
+                                        value,
+                                        part: part,
+                                      ),
+                                    ),
                                     items: examples
                                         ? [
                                             HomeworkItem(
@@ -521,8 +751,8 @@ class _StudioState extends ConsumerState<CardStudio> {
                             ),
                             Text(
                               stickerTab
-                                  ? '拖动贴纸移位，拖动右下角缩放。自选图片只保存在本地和备份中。'
-                                  : '点选文字可调整样式，直接拖动可改变位置。',
+                                  ? '拖动贴纸移动，右上角旋转，右下角缩放。'
+                                  : '点选内容后拖动，使用圆形手柄旋转、方形手柄缩放。',
                               style: TextStyle(
                                 color: t.onSurfaceVariant,
                                 fontSize: 13,
@@ -590,9 +820,15 @@ class _StudioState extends ConsumerState<CardStudio> {
                                                     subject: subject,
                                                     currentThemeId: theme,
                                                     onSelectTheme: (id) =>
-                                                        setState(
-                                                          () => theme = id,
-                                                        ),
+                                                        setState(() {
+                                                          theme = id;
+                                                          draft = draft
+                                                              .editableTheme(
+                                                                id,
+                                                                replace: true,
+                                                              );
+                                                          stickerIndex = null;
+                                                        }),
                                                   ),
                                             ),
                                         icon: const Icon(
@@ -663,7 +899,9 @@ class _StudioState extends ConsumerState<CardStudio> {
                                     isExpanded: true,
                                     value: p,
                                     items: [
-                                      for (final part in CardPart.values)
+                                      for (final part in CardPart.values.where(
+                                        (v) => v != CardPart.sticker,
+                                      ))
                                         DropdownMenuItem(
                                           value: part,
                                           child: Text(part.label),
@@ -672,8 +910,7 @@ class _StudioState extends ConsumerState<CardStudio> {
                                     onChanged: selectPart,
                                   ),
                                   toggle('显示${p.label}', 'visible', s.visible),
-                                  if (p == CardPart.sticker && spec == null)
-                                    const Text('在「外观」中选择主题后显示插画。'),
+
                                   if (p == CardPart.caption)
                                     TextField(
                                       controller: caption,
@@ -689,6 +926,13 @@ class _StudioState extends ConsumerState<CardStudio> {
                                   slider('垂直位置', 'y', s.y, 0, 16),
                                   slider('宽度', 'width', s.width, .05, 1),
                                   slider('大小', 'size', s.size, .5, 6),
+                                  slider(
+                                    '旋转',
+                                    'rotation',
+                                    s.rotation,
+                                    -180,
+                                    180,
+                                  ),
                                   slider('不透明度', 'opacity', s.opacity, .1, 1),
                                   slider(
                                     '图层顺序',

@@ -64,8 +64,9 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
         final result = items(remote);
         for (final key in {...old.keys, ...here.keys}) {
           final current = here[key];
-          if (jsonEncode(current?.toJson()) == jsonEncode(old[key]?.toJson()))
+          if (jsonEncode(current?.toJson()) == jsonEncode(old[key]?.toJson())) {
             continue;
+          }
           if (current == null) {
             result.remove(key);
           } else {
@@ -116,8 +117,9 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
   @override
   Future<CloudSyncResult> synchronize(HomeworkDb db) async {
     final config = db.sync;
-    if (!config.isConfigured)
+    if (!config.isConfigured) {
       return const CloudSyncResult(ok: false, message: '请填写 HTTPS 地址和授权码');
+    }
     try {
       final previous = HomeworkDb.fromJson(config.baseline);
       for (var attempt = 0; attempt < 3; attempt++) {
