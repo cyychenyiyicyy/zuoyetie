@@ -72,6 +72,11 @@ set_target_properties(${BINARY_NAME}
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
+# The runner is one level above lib/. Plugins are copied with install(FILES)
+# so CMake does not rewrite their build RPATH at install time. Resolve siblings
+# inside the package even when a plugin is loaded before the Flutter engine.
+set(CMAKE_BUILD_WITH_INSTALL_RPATH TRUE)
+set(CMAKE_INSTALL_RPATH "$ORIGIN")
 include(flutter/generated_plugins.cmake)
 
 
