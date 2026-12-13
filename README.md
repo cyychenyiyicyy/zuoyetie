@@ -139,7 +139,7 @@
 | 平台 | 推荐安装包 | 安装与升级说明 |
 |---|---|---|
 | **Windows 10 / 11 (x64)** | `Zuoyetie-x.y.z-Setup-x64.exe` | 双击一键安装至当前用户 `LocalAppData\Programs\Zuoyetie`，无需管理员权限；覆盖升级前请先从托盘退出，卸载时自动保留历史作业与设置 |
-| **Linux x64（Debian / Ubuntu / Mint / Deepin 等）** | `zuoyetie_x.y.z_amd64.deb` | 基于 `GLIBC ≤ 2.28` 兼容基线与通用桌面运行库依赖打包，双击安装或执行 `sudo apt install ./zuoyetie_*.deb` |
+| **Linux x64（Debian / Ubuntu / Mint / Deepin 等）** | `zuoyetie_x.y.z_amd64.deb` | 包含 EGL、OpenGL、中文字体和录音工具的依赖声明。联网执行 `sudo apt install ./zuoyetie_*.deb` |
 | **Linux x64（Fedora / Arch / openSUSE 及任意发行版）** | `Zuoyetie-x.y.z-linux-x64.tar.gz` | 通用免安装便携包，解压后直接运行 `./zuoyetie`，或运行 `./install.sh` 注册桌面图标到 `~/.local` |
 
 > [!TIP]
@@ -250,6 +250,8 @@ flutter build linux --release
 更多分层架构、渲染优化与持久化设计细节请参阅 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ---
+
+Deb 包由 Actions 在 Debian 12 和 Ubuntu 24.04 最小容器中安装，禁用推荐依赖后逐个检查可执行文件及共享库，再通过 Xvfb 软件渲染验证窗口打开。使用语音功能时需要麦克风以及可用的 PulseAudio 或 PipeWire Pulse 服务。
 
 ## CI 自动化与质量闸门
 
