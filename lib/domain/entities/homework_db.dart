@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import '../../core/constants/app_constants.dart';
 import '../../core/constants/bubble_themes.dart';
 import '../../core/constants/subjects.dart';
@@ -7,20 +9,30 @@ import 'homework_item.dart';
 import 'subject_profile.dart';
 import 'card_style.dart';
 
+enum StartupWindow { normal, maximized, fullscreen }
+
 class UserPrefs {
   const UserPrefs({
     this.theme = 'light',
+    this.startupWindow = StartupWindow.normal,
     this.hideVoiceTip = false,
     this.scale = AppConstants.defaultScale,
   });
 
+  final StartupWindow startupWindow;
   final bool hideVoiceTip;
   final String theme; // 'light' | 'dark'
   final double scale; // [0.8, 1.8]
 
-  UserPrefs copyWith({String? theme, double? scale, bool? hideVoiceTip}) {
+  UserPrefs copyWith({
+    String? theme,
+    double? scale,
+    bool? hideVoiceTip,
+    StartupWindow? startupWindow,
+  }) {
     return UserPrefs(
       theme: theme ?? this.theme,
+      startupWindow: startupWindow ?? this.startupWindow,
       hideVoiceTip: hideVoiceTip ?? this.hideVoiceTip,
       scale: (scale ?? this.scale).clamp(
         AppConstants.minScale,
@@ -32,6 +44,7 @@ class UserPrefs {
   Map<String, dynamic> toJson() => <String, dynamic>{
     'theme': theme,
     'hideVoiceTip': hideVoiceTip,
+    'startupWindow': startupWindow.name,
     'scale': double.parse(scale.toStringAsFixed(2)),
   };
 
@@ -47,6 +60,10 @@ class UserPrefs {
               AppConstants.defaultScale);
     return UserPrefs(
       theme: validTheme,
+      startupWindow: StartupWindow.values.firstWhere(
+        (v) => v.name == raw['startupWindow'],
+        orElse: () => StartupWindow.normal,
+      ),
       hideVoiceTip: raw['hideVoiceTip'] == true,
       scale: scaleVal.clamp(AppConstants.minScale, AppConstants.maxScale),
     );
@@ -91,7 +108,11 @@ class SyncConfig {
   bool get isConfigured {
     final uri = Uri.tryParse(serverUrl);
     return uri != null &&
-        uri.scheme == 'https' &&
+        (uri.scheme == 'https' ||
+            (kIsWeb &&
+                uri.scheme == 'http' &&
+                (uri.host == '127.0.0.1' || uri.host == 'localhost') &&
+                uri.origin == Uri.base.origin)) &&
         uri.host.isNotEmpty &&
         uri.userInfo.isEmpty &&
         !uri.hasQuery &&

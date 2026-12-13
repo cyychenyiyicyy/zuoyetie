@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:http/http.dart' as http;
 
 import 'device_usage.dart';
 
@@ -133,6 +137,128 @@ class HomeworkController extends Notifier<HomeworkState> {
   String _lastKnownToday = ZuoyetieDateUtils.todayKey();
   Timer? _pollTimer;
   bool _syncing = false;
+  http.Client? _feed;
+  String get _webRoot =>
+      Uri.base.resolve('.').toString().replaceFirst(RegExp(r'/$'), '');
+  bool get readOnly => kIsWeb && !state.db.sync.enabled;
+
+  Future<void> setStartupWindow(StartupWindow mode) => _commit(
+    state.db.copyWith(prefs: state.db.prefs.copyWith(startupWindow: mode)),
+    triggerSync: false,
+  );
+
+  // Only the current browser tab knows the credential. Reloading returns to
+  // spectator mode. Start from a fresh snapshot, never push a stale guest view.
+  Future<String?> authorizeBrowser(String code) async {
+    if (!kIsWeb) return '仅支持网页版';
+    try {
+      final response = await http
+          .get(
+            Uri.parse('$_webRoot/v1/homework'),
+            headers: {'Authorization': 'Bearer $code'},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (!ref.mounted) return '页面已关闭';
+      if (response.statusCode == 429) return '尝试次数过多，请稍后再试';
+      if (response.statusCode != 200) return '授权码无效或服务暂时不可用';
+      final raw =
+          jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      final remote = HomeworkDb.fromJson(raw);
+      final next = state.db.copyWith(
+        days: remote.days,
+        profiles: remote.profiles,
+        archived: remote.archived,
+        sync: SyncConfig(
+          on: 1,
+          serverUrl: _webRoot,
+          authCode: code,
+          baseline: ServerCloudSyncRepository.payload(remote),
+        ),
+        ai: AiConfig(
+          mode: 'cloud',
+          cloudServerUrl: _webRoot,
+          cloudAuthCode: code,
+        ),
+      );
+      state = state.copyWith(
+        db: next,
+        clearUndo: true,
+        syncStatus: SyncIndicatorStatus.ok,
+        syncStatusText: '已授权',
+      );
+      _startSync();
+      return null;
+    } catch (_) {
+      return '连接失败，请稍后再试';
+    }
+  }
+
+  Future<bool> lockBrowser() async {
+    if (!kIsWeb || _syncing) return false;
+    if (_autoSyncTimer?.isActive == true ||
+        state.syncStatus == SyncIndicatorStatus.error)
+      await syncNow();
+    if (!ref.mounted || state.syncStatus != SyncIndicatorStatus.ok)
+      return false;
+    state = state.copyWith(
+      db: state.db.copyWith(sync: const SyncConfig(), ai: const AiConfig()),
+      clearUndo: true,
+    );
+    _startSync();
+    return true;
+  }
+
+  Future<void> _listenForChanges(String base, http.Client feed) async {
+    bool active() => ref.mounted && identical(_feed, feed);
+    var revision = -1;
+    while (active()) {
+      try {
+        final signal = await feed
+            .get(Uri.parse('$base/v1/changes?after=$revision'))
+            .timeout(const Duration(seconds: 35));
+        if (!active()) return;
+        if (signal.statusCode == 404 || signal.statusCode == 401)
+          return; // Legacy server uses polling.
+        if (signal.statusCode != 200) throw const FormatException();
+        final version = jsonDecode(signal.body)['revision'] as int;
+        if (version == revision) continue;
+        if (readOnly) {
+          final response = await feed
+              .get(Uri.parse('$base/v1/public'))
+              .timeout(const Duration(seconds: 15));
+          if (!active()) return;
+          if (response.statusCode != 200) throw const FormatException();
+          final data = jsonDecode(
+            utf8.decode(response.bodyBytes),
+          ) as Map<String, dynamic>;
+          final db = HomeworkDb.fromJson(data);
+          state = state.copyWith(
+            db: state.db.copyWith(
+              days: db.days,
+              profiles: db.profiles,
+              archived: db.archived,
+            ),
+            syncStatus: SyncIndicatorStatus.ok,
+            syncStatusText: '实时查看',
+            clearUndo: true,
+          );
+          revision = data['revision'] as int;
+        } else {
+          if (revision >= 0) await syncNow();
+          revision = version;
+        }
+      } catch (_) {
+        if (!active()) return;
+        if (readOnly)
+          state = state.copyWith(
+            syncStatus: SyncIndicatorStatus.error,
+            syncStatusText: '正在重连',
+          );
+        revision = -1;
+        await Future<void>.delayed(const Duration(seconds: 4));
+      }
+    }
+  }
 
   HomeworkRepository get _repo => ref.read(homeworkRepositoryProvider);
   CloudSyncRepository get _syncRepo => ref.read(cloudSyncRepositoryProvider);
@@ -141,6 +267,7 @@ class HomeworkController extends Notifier<HomeworkState> {
   @override
   HomeworkState build() {
     ref.onDispose(() {
+      _feed?.close();
       _autoSyncTimer?.cancel();
       _pollTimer?.cancel();
       _midnightTimer?.cancel();
@@ -202,6 +329,7 @@ class HomeworkController extends Notifier<HomeworkState> {
     UndoSnapshot? undo,
     bool triggerSync = true,
   }) async {
+    if (readOnly && triggerSync) return;
     state = state.copyWith(
       db: nextDb,
       hotSubjectId: hotSubjectId,
@@ -588,6 +716,15 @@ class HomeworkController extends Notifier<HomeworkState> {
   void _startSync() {
     _autoSyncTimer?.cancel();
     _pollTimer?.cancel();
+    _feed?.close();
+    _feed = null;
+    if (kIsWeb || (state.db.sync.enabled && state.db.sync.isConfigured)) {
+      final client = _feed = http.Client();
+      if (readOnly) state = state.copyWith(syncStatusText: '连接中');
+      unawaited(
+        _listenForChanges(kIsWeb ? _webRoot : state.db.sync.serverUrl, client),
+      );
+    }
     if (!state.db.sync.enabled || !state.db.sync.isConfigured) return;
     _pollTimer = Timer.periodic(
       const Duration(seconds: 30),
@@ -604,7 +741,7 @@ class HomeworkController extends Notifier<HomeworkState> {
     );
     _autoSyncTimer?.cancel();
     _autoSyncTimer = Timer(
-      AppConstants.autoSyncDelay,
+      kIsWeb ? const Duration(milliseconds: 120) : AppConstants.autoSyncDelay,
       () => unawaited(syncNow()),
     );
   }

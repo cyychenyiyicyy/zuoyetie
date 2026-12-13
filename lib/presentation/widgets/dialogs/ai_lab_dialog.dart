@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -165,18 +166,20 @@ class _AiLabDialogState extends ConsumerState<AiLabDialog> {
                     const SizedBox(height: 10),
                     Row(
                       children: <Widget>[
-                        Checkbox(
-                          value: lab.prefs.autoStart,
-                          onChanged: (v) => labCtrl.setAutoStart(v ?? false),
-                        ),
-                        const Text('打开应用自动开启识别'),
+                        if (!kIsWeb)
+                          Checkbox(
+                            value: lab.prefs.autoStart,
+                            onChanged: (v) => labCtrl.setAutoStart(v ?? false),
+                          ),
+                        if (!kIsWeb) const Text('打开应用自动开启识别'),
                         const SizedBox(width: 24),
-                        Checkbox(
-                          value: shell.autoStartEnabled,
-                          onChanged: (v) =>
-                              shellCtrl.setOsAutoStart(v ?? false),
-                        ),
-                        const Text('开机后台静默自启（--background）'),
+                        if (!kIsWeb)
+                          Checkbox(
+                            value: shell.autoStartEnabled,
+                            onChanged: (v) =>
+                                shellCtrl.setOsAutoStart(v ?? false),
+                          ),
+                        if (!kIsWeb) const Text('开机后台静默自启（--background）'),
                       ],
                     ),
                   ],

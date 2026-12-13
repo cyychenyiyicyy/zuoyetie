@@ -1,0 +1,26 @@
+name: Flutter Web
+on:
+  push:
+    branches: [main, 'codex/server-mobile-studio']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Flutter
+        run: |
+          git clone -q --depth=1 --branch 3.50.1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: flutter build web --release -t lib/web_main.dart --no-web-resources-cdn --no-tree-shake-icons --pwa-strategy=none
+      - uses: actions/upload-artifact@v6
+        with:
+          name: web
+          path: build/web/
+          if-no-files-found: error

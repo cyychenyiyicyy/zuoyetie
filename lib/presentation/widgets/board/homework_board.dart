@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../application/layout/board_lpt_balancer.dart';
@@ -117,11 +118,12 @@ class HomeworkBoard extends StatelessWidget {
                                 )!,
                                 items: layout.columns[c][idx].items,
                                 fontPx: effectiveFontPx,
-                                style: db.styles[
-                                    layout.columns[c][idx].subjectId],
-                                bgConfig: db.cardBg[
-                                    layout.columns[c][idx].subjectId],
-                                isHot: hotSubjectId ==
+                                style:
+                                    db.styles[layout.columns[c][idx].subjectId],
+                                bgConfig:
+                                    db.cardBg[layout.columns[c][idx].subjectId],
+                                isHot:
+                                    hotSubjectId ==
                                     layout.columns[c][idx].subjectId,
                                 onTap: () => onOpenSubject(
                                   layout.columns[c][idx].subjectId,
@@ -354,7 +356,9 @@ class _EmptyBoardHero extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Text(
-                weekTotal > 0
+                kIsWeb && !db.sync.enabled
+                    ? '作业更新后会自动显示'
+                    : weekTotal > 0
                     ? '本周已累计布置 $weekTotal 项作业，点击下方科目直接录入'
                     : '选择科目开始录入，或按 N 打开选科轮盘',
                 style: TextStyle(fontSize: 16, color: t.onSurfaceVariant),
@@ -366,20 +370,21 @@ class _EmptyBoardHero extends StatelessWidget {
                 runSpacing: 12,
                 alignment: WrapAlignment.center,
                 children: <Widget>[
-                  FilledButton.icon(
-                    onPressed: onOpenRingPicker,
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('开始添加作业'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: t.primary,
-                      foregroundColor: t.onPrimary,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 24,
-                        vertical: 15,
+                  if (!kIsWeb || db.sync.enabled)
+                    FilledButton.icon(
+                      onPressed: onOpenRingPicker,
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('开始添加作业'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: t.primary,
+                        foregroundColor: t.onPrimary,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 15,
+                        ),
                       ),
                     ),
-                  ),
-                  if (yesterdayCount > 0)
+                  if (yesterdayCount > 0 && (!kIsWeb || db.sync.enabled))
                     FilledButton.tonalIcon(
                       onPressed: onCopyYesterday,
                       icon: const Icon(Icons.content_copy_rounded),
@@ -413,12 +418,13 @@ class _EmptyBoardHero extends StatelessWidget {
                 runSpacing: 12,
                 alignment: WrapAlignment.center,
                 children: <Widget>[
-                  for (final s in db.subjects)
-                    _QuickSubjectTile(
-                      subject: s,
-                      bookCount: db.booksOf(s.id).length,
-                      onTap: () => onOpenSubject(s.id),
-                    ),
+                  if (!kIsWeb || db.sync.enabled)
+                    for (final s in db.subjects)
+                      _QuickSubjectTile(
+                        subject: s,
+                        bookCount: db.booksOf(s.id).length,
+                        onTap: () => onOpenSubject(s.id),
+                      ),
                 ],
               ),
             ],

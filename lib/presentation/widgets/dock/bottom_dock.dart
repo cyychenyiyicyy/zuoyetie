@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'voice_add_button.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +15,7 @@ class BottomDock extends StatelessWidget {
   const BottomDock({
     super.key,
     required this.fabKey,
+    this.readOnly = false,
     required this.activeDate,
     required this.themeId,
     required this.zoomPreviewScale,
@@ -43,6 +46,7 @@ class BottomDock extends StatelessWidget {
     required this.onToggleRing,
   });
 
+  final bool readOnly;
   final GlobalKey fabKey;
   final String activeDate;
   final String themeId;
@@ -252,16 +256,18 @@ class BottomDock extends StatelessWidget {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: <Widget>[
-                                  _DockToolButton(
-                                    icon: Icons.content_copy_rounded,
-                                    label: '沿用昨天',
-                                    onTap: onCopyYesterday,
-                                  ),
-                                  _DockToolButton(
-                                    icon: Icons.delete_sweep_rounded,
-                                    label: '清空',
-                                    onTap: onClearDay,
-                                  ),
+                                  if (!readOnly)
+                                    _DockToolButton(
+                                      icon: Icons.content_copy_rounded,
+                                      label: '沿用昨天',
+                                      onTap: onCopyYesterday,
+                                    ),
+                                  if (!readOnly)
+                                    _DockToolButton(
+                                      icon: Icons.delete_sweep_rounded,
+                                      label: '清空',
+                                      onTap: onClearDay,
+                                    ),
                                   const _DockSeparator(),
                                   _DockToolButton(
                                     icon: Icons.format_size_rounded,
@@ -277,11 +283,12 @@ class BottomDock extends StatelessWidget {
                                     label: themeId == 'dark' ? '浅色' : '深色',
                                     onTap: onCycleTheme,
                                   ),
-                                  _DockToolButton(
-                                    icon: Icons.settings_rounded,
-                                    label: '设置',
-                                    onTap: onOpenSettings,
-                                  ),
+                                  if (!readOnly)
+                                    _DockToolButton(
+                                      icon: Icons.settings_rounded,
+                                      label: '设置',
+                                      onTap: onOpenSettings,
+                                    ),
                                   _DockToolButton(
                                     icon: isFullScreen
                                         ? Icons.fullscreen_exit_rounded
@@ -294,20 +301,23 @@ class BottomDock extends StatelessWidget {
                                     label: '本周总览',
                                     onTap: onOpenOverview,
                                   ),
-                                  _DockToolButton(
-                                    icon: Icons.picture_in_picture_alt_rounded,
-                                    label: '小窗',
-                                    onTap: onToggleMiniMode,
-                                  ),
+                                  if (!kIsWeb)
+                                    _DockToolButton(
+                                      icon:
+                                          Icons.picture_in_picture_alt_rounded,
+                                      label: '小窗',
+                                      onTap: onToggleMiniMode,
+                                    ),
                                   const _DockSeparator(),
-                                  _DockToolButton(
-                                    icon: aiLabError
-                                        ? Icons.mic_off_rounded
-                                        : Icons.graphic_eq_rounded,
-                                    label: 'AI 识别',
-                                    active: aiLabActive,
-                                    onTap: onOpenAiLab,
-                                  ),
+                                  if (!readOnly)
+                                    _DockToolButton(
+                                      icon: aiLabError
+                                          ? Icons.mic_off_rounded
+                                          : Icons.graphic_eq_rounded,
+                                      label: 'AI 识别',
+                                      active: aiLabActive,
+                                      onTap: onOpenAiLab,
+                                    ),
                                 ],
                               ),
                             ),
@@ -326,11 +336,17 @@ class BottomDock extends StatelessWidget {
                 key: fabKey,
                 width: 152,
                 height: AppConstants.dockHeight,
-                child: VoiceAddButton(
-                  ringOpen: ringOpen,
-                  onTap: onToggleRing,
-                  openSettings: onOpenAiSettings,
-                ),
+                child: readOnly
+                    ? FilledButton.icon(
+                        onPressed: onOpenSyncSettings,
+                        icon: const Icon(Icons.lock_open_rounded),
+                        label: const Text('授权编辑'),
+                      )
+                    : VoiceAddButton(
+                        ringOpen: ringOpen,
+                        onTap: onToggleRing,
+                        openSettings: onOpenAiSettings,
+                      ),
               ),
             ],
           ),

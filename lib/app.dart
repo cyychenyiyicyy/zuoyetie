@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -21,12 +22,24 @@ class ZuoyetieApp extends ConsumerWidget {
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       locale: const Locale('zh', 'CN'),
-      supportedLocales: const <Locale>[
-        Locale('zh', 'CN'),
-        Locale('en', 'US'),
-      ],
+      supportedLocales: const <Locale>[Locale('zh', 'CN'), Locale('en', 'US')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: AppTheme.build(themeId),
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        if (!kIsWeb || mq.size.width >= 980) return child!;
+        final area = Size(980, mq.size.height * 980 / mq.size.width);
+        return FittedBox(
+          fit: BoxFit.contain,
+          child: SizedBox.fromSize(
+            size: area,
+            child: MediaQuery(
+              data: mq.copyWith(size: area),
+              child: child!,
+            ),
+          ),
+        );
+      },
       home: const MainBoardScreen(),
     );
   }

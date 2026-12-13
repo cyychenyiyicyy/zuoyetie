@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -58,7 +60,29 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     }
   }
 
+  bool get _locked => ref.read(homeworkControllerProvider.notifier).readOnly;
+  Future<void> _access() async {
+    final ctrl = ref.read(homeworkControllerProvider.notifier);
+    if (!_locked) {
+      if (ref.read(aiLabControllerProvider).isRunning) {
+        await ref.read(aiLabControllerProvider.notifier).stop();
+      }
+      if (!await ctrl.lockBrowser() && mounted) {
+        showZuoyetieSnackBar(context, '尚有更改未同步，请稍后重试', isError: true);
+      }
+      return;
+    }
+    await showZuoyetieDialog<void>(
+      context: context,
+      builder: (_) => const _BrowserAccess(),
+    );
+  }
+
   void _toggleRing() {
+    if (_locked) {
+      unawaited(_access());
+      return;
+    }
     _measureFabCenter();
     setState(() {
       _zoomPopoverOpen = false;
@@ -67,6 +91,10 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
   }
 
   void _openSubjectEditor(String subjectId) {
+    if (_locked) {
+      unawaited(_access());
+      return;
+    }
     setState(() {
       _ringOpen = false;
       _zoomPopoverOpen = false;
@@ -142,6 +170,10 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
   }
 
   Future<void> _copyYesterday() async {
+    if (_locked) {
+      await _access();
+      return;
+    }
     final count = await ref
         .read(homeworkControllerProvider.notifier)
         .copyFromYesterday();
@@ -287,14 +319,46 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
               top: 0,
               left: 0,
               right: 0,
-              child: WindowTitleBar(
-                isMaximized: shellState.isMaximized,
-                isFullScreen: shellState.isFullScreen,
-                onStartDrag: shellCtrl.startWindowDrag,
-                onMinimize: shellCtrl.minimizeWindow,
-                onToggleMaximize: shellCtrl.toggleMaximize,
-                onClose: shellCtrl.closeWindow,
-              ),
+              child: kIsWeb
+                  ? SizedBox(
+                      height: AppConstants.titleBarHeight,
+                      child: Row(
+                        children: [
+                          const SizedBox(width: 20),
+                          Image.asset('assets/icons/icon64.png', width: 22),
+                          const SizedBox(width: 8),
+                          const Text(
+                            '作业帖',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          const Spacer(),
+                          Text(
+                            _locked ? '只读模式' : '已授权编辑',
+                            style: TextStyle(color: t.onSurfaceVariant),
+                          ),
+                          const SizedBox(width: 8),
+                          TextButton.icon(
+                            onPressed: _access,
+                            icon: Icon(
+                              _locked
+                                  ? Icons.lock_open_rounded
+                                  : Icons.lock_outline_rounded,
+                              size: 16,
+                            ),
+                            label: Text(_locked ? '输入授权码' : '退出编辑'),
+                          ),
+                          const SizedBox(width: 16),
+                        ],
+                      ),
+                    )
+                  : WindowTitleBar(
+                      isMaximized: shellState.isMaximized,
+                      isFullScreen: shellState.isFullScreen,
+                      onStartDrag: shellCtrl.startWindowDrag,
+                      onMinimize: shellCtrl.minimizeWindow,
+                      onToggleMaximize: shellCtrl.toggleMaximize,
+                      onClose: shellCtrl.closeWindow,
+                    ),
             ),
 
             // Dual-Ring Subject Picker Overlay (no blackout, ambient radial shadow plates)
@@ -362,7 +426,10 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                 },
                 onNextDay: () => hwCtrl.shiftDate(1),
                 onOpenCalendar: _openCalendar,
-                onOpenSyncSettings: () => _openSettings(initialTab: 2),
+                readOnly: _locked,
+                onOpenSyncSettings: kIsWeb
+                    ? _access
+                    : () => _openSettings(initialTab: 2),
                 onOpenAiLab: _openAiLab,
                 onCopyYesterday: _copyYesterday,
                 onClearDay: () async {
@@ -388,7 +455,9 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                 onToggleFullScreen: shellCtrl.toggleFullScreen,
                 onOpenOverview: _openOverview,
                 onToggleMiniMode: shellCtrl.toggleMiniMode,
-                onOpenAiSettings: () => _openSettings(initialTab: 7),
+                onOpenAiSettings: kIsWeb
+                    ? _access
+                    : () => _openSettings(initialTab: 7),
                 onToggleRing: _toggleRing,
               ),
             ),
@@ -397,4 +466,80 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
       ),
     );
   }
+}
+
+class _BrowserAccess extends ConsumerStatefulWidget {
+  const _BrowserAccess();
+  @override
+  ConsumerState<_BrowserAccess> createState() => _AccessState();
+}
+
+class _AccessState extends ConsumerState<_BrowserAccess> {
+  final code = TextEditingController();
+  bool busy = false;
+  String? error;
+  @override
+  void dispose() {
+    code.dispose();
+    super.dispose();
+  }
+
+  Future<void> authorize() async {
+    if (busy) return;
+    if (code.text.trim().isEmpty) {
+      setState(() => error = '请输入班级授权码');
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    final message = await ref
+        .read(homeworkControllerProvider.notifier)
+        .authorizeBrowser(code.text.trim());
+    if (!mounted) return;
+    if (message == null) {
+      Navigator.pop(context);
+      return;
+    }
+    setState(() {
+      busy = false;
+      error = message;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !busy,
+    child: AlertDialog(
+      title: const Text('授权编辑作业'),
+      content: SizedBox(
+        width: 340,
+        child: TextField(
+          controller: code,
+          autofocus: true,
+          obscureText: true,
+          enabled: !busy,
+          autocorrect: false,
+          enableSuggestions: false,
+          onSubmitted: (_) => authorize(),
+          decoration: InputDecoration(
+            labelText: '班级授权码',
+            errorText: error,
+            helperText: '仅本次有效，刷新页面后恢复只读',
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: busy ? null : () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: busy ? null : authorize,
+          child: Text(busy ? '正在验证…' : '确认授权'),
+        ),
+      ],
+    ),
+  );
 }

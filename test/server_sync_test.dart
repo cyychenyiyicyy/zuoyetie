@@ -9,6 +9,20 @@ import 'package:zuoyetie/domain/entities/homework_item.dart';
 import 'package:zuoyetie/domain/entities/card_style.dart';
 
 void main() {
+  test('window mode persists and falls back safely for legacy data', () {
+    for (final mode in StartupWindow.values) {
+      final initial = UserPrefs(startupWindow: mode);
+      expect(
+        UserPrefs.fromJson(initial.copyWith(theme: 'dark').toJson())
+            .startupWindow,
+        mode,
+      );
+    }
+    expect(
+      UserPrefs.fromJson({'startupWindow': 'unexpected'}).startupWindow,
+      StartupWindow.normal,
+    );
+  });
   const date = '2026-12-13';
   const cfg = SyncConfig(
     on: 1,

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'dart:io';
 
 import 'about_section.dart';
@@ -105,30 +107,34 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                             selected: _tab == 1,
                             onTap: () => setState(() => _tab = 1),
                           ),
-                          _RailTab(
-                            icon: Icons.cloud_sync_rounded,
-                            label: '作业同步',
-                            selected: _tab == 2,
-                            onTap: () => setState(() => _tab = 2),
-                          ),
-                          _RailTab(
-                            icon: Icons.auto_awesome_rounded,
-                            label: 'AI 接入',
-                            selected: _tab == 7,
-                            onTap: () => setState(() => _tab = 7),
-                          ),
-                          _RailTab(
-                            icon: Icons.storage_rounded,
-                            label: '数据管理',
-                            selected: _tab == 3,
-                            onTap: () => setState(() => _tab = 3),
-                          ),
-                          _RailTab(
-                            icon: Icons.privacy_tip_outlined,
-                            label: '引导与隐私',
-                            selected: _tab == 5,
-                            onTap: () => setState(() => _tab = 5),
-                          ),
+                          if (!kIsWeb)
+                            _RailTab(
+                              icon: Icons.cloud_sync_rounded,
+                              label: '作业同步',
+                              selected: _tab == 2,
+                              onTap: () => setState(() => _tab = 2),
+                            ),
+                          if (!kIsWeb)
+                            _RailTab(
+                              icon: Icons.auto_awesome_rounded,
+                              label: 'AI 接入',
+                              selected: _tab == 7,
+                              onTap: () => setState(() => _tab = 7),
+                            ),
+                          if (!kIsWeb)
+                            _RailTab(
+                              icon: Icons.storage_rounded,
+                              label: '数据管理',
+                              selected: _tab == 3,
+                              onTap: () => setState(() => _tab = 3),
+                            ),
+                          if (!kIsWeb)
+                            _RailTab(
+                              icon: Icons.privacy_tip_outlined,
+                              label: '引导与隐私',
+                              selected: _tab == 5,
+                              onTap: () => setState(() => _tab = 5),
+                            ),
                           _RailTab(
                             icon: Icons.info_outline_rounded,
                             label: '关于',
@@ -143,7 +149,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     child: Text(
-                      'Flutter 原生版\nv${AppConstants.appVersion}',
+                      '作业帖\nv${AppConstants.appVersion}',
                       style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
                     ),
                   ),
@@ -278,18 +284,48 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
           ),
         ),
         const Divider(),
-        ListTile(
-          leading: Icon(Icons.picture_in_picture_alt_rounded, color: t.primary),
-          title: const Text('切换小窗置顶模式'),
-          subtitle: const Text('浮在课件上方，随时展开完整看板'),
-          trailing: FilledButton.tonal(
-            onPressed: () {
-              Navigator.of(context).pop();
-              shellCtrl.toggleMiniMode();
-            },
-            child: const Text('打开小窗'),
+        if (!kIsWeb)
+          ListTile(
+            leading: Icon(Icons.open_in_full_rounded, color: t.primary),
+            title: const Text('启动时窗口状态'),
+            subtitle: const Text('下次打开看板时生效，后台启动仍保持静默'),
+            trailing: DropdownButton<StartupWindow>(
+              value: db.prefs.startupWindow,
+              items: const [
+                DropdownMenuItem(
+                  value: StartupWindow.normal,
+                  child: Text('普通窗口'),
+                ),
+                DropdownMenuItem(
+                  value: StartupWindow.maximized,
+                  child: Text('最大化'),
+                ),
+                DropdownMenuItem(
+                  value: StartupWindow.fullscreen,
+                  child: Text('全屏'),
+                ),
+              ],
+              onChanged: (v) {
+                if (v != null) ctrl.setStartupWindow(v);
+              },
+            ),
           ),
-        ),
+        if (!kIsWeb)
+          ListTile(
+            leading: Icon(
+              Icons.picture_in_picture_alt_rounded,
+              color: t.primary,
+            ),
+            title: const Text('切换小窗置顶模式'),
+            subtitle: const Text('浮在课件上方，随时展开完整看板'),
+            trailing: FilledButton.tonal(
+              onPressed: () {
+                Navigator.of(context).pop();
+                shellCtrl.toggleMiniMode();
+              },
+              child: const Text('打开小窗'),
+            ),
+          ),
       ],
     );
   }

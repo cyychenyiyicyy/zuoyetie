@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -16,7 +17,7 @@ class AboutSection extends StatelessWidget {
         title: Text('作业帖 · Zuoyetie'),
         subtitle: Text('v${AppConstants.appVersion}  ·  cyychenyiyicyy'),
       ),
-      const AppUpdateCard(),
+      if (!kIsWeb) const AppUpdateCard(),
       const SizedBox(height: 16),
       ExpansionTile(
         leading: const Icon(Icons.description_outlined),

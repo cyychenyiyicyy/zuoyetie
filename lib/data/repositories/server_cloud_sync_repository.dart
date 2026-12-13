@@ -111,6 +111,7 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
     ok: false,
     message: switch (status) {
       401 || 403 => '授权码无效，请重新输入',
+      429 => '授权尝试过多，请稍后再试',
       413 => '班级作业已超过服务端容量',
       409 => '其他设备正在修改，请稍后重试',
       _ => '同步失败（HTTP $status），请核对服务端地址',
