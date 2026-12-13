@@ -249,10 +249,10 @@ class _CloudAiSettingsSectionState
           ),
         );
     if (mounted) {
-      setState(() => _aiMsg = '已保存自部署服务器配置');
+      setState(() => _aiMsg = '');
       showZuoyetieSnackBar(
         context,
-        '已保存自部署服务器配置',
+        'AI 服务连接已保存',
         icon: Icons.check_circle_outline_rounded,
       );
     }
@@ -315,6 +315,11 @@ class _CloudAiSettingsSectionState
       final aiRepo = ref.read(aiServiceRepositoryProvider);
       final health = await aiRepo.fetchCloudHealth(url);
       final probeCfg = ai.copyWith(
+        cloudToken:
+            url == ai.normalizedCloudServerUrl &&
+                code == ai.cloudAuthCode.trim()
+            ? ai.cloudToken
+            : '',
         mode: 'cloud',
         cloudServerUrl: url,
         cloudAuthCode: code,
@@ -383,6 +388,12 @@ class _CloudAiSettingsSectionState
           aiSource['key'] = (mm['key'] ?? '').toString();
         }
         final parsedAi = AiConfig.fromJson(aiSource);
+        final sameServer =
+            parsedAi.cloudServerUrl.isEmpty ||
+            parsedAi.normalizedCloudServerUrl == db.ai.normalizedCloudServerUrl;
+        final sameCode =
+            parsedAi.cloudAuthCode.isEmpty ||
+            parsedAi.cloudAuthCode == db.ai.cloudAuthCode;
         final mergedAi = db.ai.copyWith(
           mode: parsedAi.mode,
           llmProviders: parsedAi.llmProviders.isNotEmpty
@@ -396,10 +407,14 @@ class _CloudAiSettingsSectionState
               : db.ai.cloudServerUrl,
           cloudAuthCode: parsedAi.cloudAuthCode.isNotEmpty
               ? parsedAi.cloudAuthCode
-              : db.ai.cloudAuthCode,
+              : sameServer
+              ? db.ai.cloudAuthCode
+              : '',
           cloudToken: parsedAi.cloudToken.isNotEmpty
               ? parsedAi.cloudToken
-              : db.ai.cloudToken,
+              : sameServer && sameCode
+              ? db.ai.cloudToken
+              : '',
           speech: aiSource.containsKey('speech')
               ? parsedAi.speech
               : db.ai.speech,
@@ -412,11 +427,7 @@ class _CloudAiSettingsSectionState
 
       if (mounted) {
         if (importedCount == 0) {
-          showZuoyetieSnackBar(
-            context,
-            '未在 JSON 中找到可识别的 AI 或云同步字段',
-            isError: true,
-          );
+          showZuoyetieSnackBar(context, '未在 JSON 中找到 AI 配置', isError: true);
         } else {
           final fresh = ref.read(homeworkControllerProvider).db.ai;
           setState(
@@ -572,6 +583,11 @@ class _CloudAiSettingsSectionState
             const SizedBox(height: 12),
             TextField(
               controller: _syncUrl,
+              onChanged: (_) {
+                if (_syncCode.text == db.sync.authCode) {
+                  _syncCode.clear();
+                }
+              },
               decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.dns_outlined),
                 labelText: '服务端地址',
@@ -701,6 +717,14 @@ class _CloudAiSettingsSectionState
           title: const Text('更多选项'),
           subtitle: const Text('输入框语音按钮、配置导入与导出'),
           children: [
+            if (ai.isCloudMode)
+              ListTile(
+                key: const ValueKey('cloud-activate-btn'),
+                title: Text(ai.cloudToken.trim().isEmpty ? '授权码激活' : '重新激活'),
+                subtitle: const Text('仅在服务端要求换取令牌时使用'),
+                trailing: const Icon(Icons.vpn_key_outlined),
+                onTap: _busy ? null : () => _activateCloudServer(ai),
+              ),
             SwitchListTile(
               title: const Text('在输入框显示麦克风'),
               value: ai.speechEnabled,
@@ -874,6 +898,12 @@ class _CloudAiSettingsSectionState
           TextField(
             key: const ValueKey('cloud-server-url'),
             controller: _cloudUrlCtrl,
+            onChanged: (_) {
+              if (_cloudAuthCtrl.text == ai.cloudAuthCode ||
+                  _cloudAuthCtrl.text == sync.authCode) {
+                _cloudAuthCtrl.clear();
+              }
+            },
             decoration: const InputDecoration(
               labelText: '服务端地址',
               hintText: 'https://homework.example.org',
@@ -909,16 +939,12 @@ class _CloudAiSettingsSectionState
             spacing: 8,
             runSpacing: 8,
             children: <Widget>[
-              FilledButton.tonal(
+              FilledButton(
                 key: const ValueKey('cloud-save-btn'),
                 onPressed: _busy ? null : () => _saveCloudServer(ai),
                 child: const Text('保存配置'),
               ),
-              FilledButton(
-                key: const ValueKey('cloud-activate-btn'),
-                onPressed: _busy ? null : () => _activateCloudServer(ai),
-                child: Text(hasToken ? '重新激活' : '授权码激活'),
-              ),
+
               OutlinedButton(
                 onPressed: _busy ? null : () => _checkCloudHealth(ai),
                 child: const Text('测试连接'),
@@ -942,7 +968,7 @@ class _CloudAiSettingsSectionState
                                 ),
                               );
                           if (mounted) {
-                            setState(() => _aiMsg = '已清除自部署服务器配置');
+                            setState(() => _aiMsg = 'AI 服务连接已清除');
                           }
                         },
                   child: const Text('清除配置'),

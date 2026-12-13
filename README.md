@@ -55,24 +55,24 @@
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/01-board-light.png" alt="白板浅色模式" />
+      <img src="https://github.com/cyychenyiyicyy/zuoyetie/releases/download/preview-latest/01-board-light.png" alt="白板浅色模式" />
       <br />
       <sub><b>白板（浅色）看板</b> · 三列 LPT 自适应平衡 + 气泡主题卡片</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/02-board-dark.png" alt="黑板深色模式" />
+      <img src="https://github.com/cyychenyiyicyy/zuoyetie/releases/download/preview-latest/02-board-dark.png" alt="黑板深色模式" />
       <br />
       <sub><b>黑板（深色）看板</b> · 低眩光教室板面 + 紧迫截止高亮</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/04-dual-ring.png" alt="双环选科轮盘" />
+      <img src="https://github.com/cyychenyiyicyy/zuoyetie/releases/download/preview-latest/04-dual-ring.png" alt="双环选科轮盘" />
       <br />
       <sub><b>原地双环选科轮盘</b> · 十科双同心弧弹射 + 零黑屏遮罩</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/13-card-studio.png" alt="分科卡片工坊" />
+      <img src="https://github.com/cyychenyiyicyy/zuoyetie/releases/download/preview-latest/13-card-studio.png" alt="分科卡片工坊" />
       <br />
       <sub><b>分科卡片工坊</b> · 拖拽排版、底色强调色、文字对齐自定义</sub>
     </td>
@@ -80,29 +80,33 @@
 </table>
 
 <details>
-<summary><b>展开查看更多界面截图（少量作业优化 / 双方案 AI 配置 / 自由贴纸 / 置顶小窗）</b></summary>
+<summary><b>展开查看更多界面截图（少量作业优化 / 作业同步及 AI 接入 / 自由贴纸 / 置顶小窗）</b></summary>
 <br />
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/33-sparse-board.png" alt="少科满高自适应看板" />
+      <img src="https://github.com/cyychenyiyicyy/zuoyetie/releases/download/preview-latest/33-sparse-board.png" alt="少科满高自适应看板" />
       <br />
       <sub><b>少科满高自适应看板</b> · 按原版列平衡撑满垂直区域 + 适度宽幅与放大</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/19-cloud.png" alt="双方案 AI 与云端配置" />
+      <img src="https://github.com/cyychenyiyicyy/zuoyetie/releases/download/preview-latest/19-cloud.png" alt="作业同步" />
       <br />
-      <sub><b>双方案云与 AI 配置</b> · 多 Provider 顺序降级 + JSON 导入 / 自部署云端</sub>
+      <sub><b>作业同步</b> · 和手机共用服务端地址与授权码</sub>
     </td>
   </tr>
   <tr>
+    <td align="center" width="50%"><img src="https://github.com/cyychenyiyicyy/zuoyetie/releases/download/preview-latest/37-ai-settings.png" alt="AI 接入" /><br /><sub><b>AI 接入</b> · 选择自配接口或使用服务端</sub></td>
+    <td align="center" width="50%"><img src="https://github.com/cyychenyiyicyy/zuoyetie/releases/download/preview-latest/17-ai-entry.png" alt="识别结果" /><br /><sub><b>口述作业</b> · 按住说话，松开后核对、编辑和确认</sub></td>
+  </tr>
+  <tr>
     <td align="center" width="62%">
-      <img src="docs/screenshots/22-stickers.png" alt="自由贴纸与本地图片" />
+      <img src="https://github.com/cyychenyiyicyy/zuoyetie/releases/download/preview-latest/22-stickers.png" alt="自由贴纸与本地图片" />
       <br />
-      <sub><b>自由贴纸画布</b> · 支持多选 PNG / WebP / JPG 缩放旋转与文字避让</sub>
+      <sub><b>贴纸图层</b> · 统一管理主题贴纸与本地图片，手柄缩放和旋转</sub>
     </td>
     <td align="center" width="38%">
-      <img src="docs/screenshots/07-mini-window.png" alt="紧凑置顶小窗" width="260" />
+      <img src="https://github.com/cyychenyiyicyy/zuoyetie/releases/download/preview-latest/07-mini-window.png" alt="紧凑置顶小窗" width="260" />
       <br />
       <sub><b>单窗无缝小窗置顶</b> · 讲评课件时浮于顶层，字号二分自适应</sub>
     </td>
@@ -190,12 +194,12 @@
 
 ### 方案二：自部署云端服务
 
-如果你在学校或个人服务器部署了作业帖代理后端，切换到 **「方案二 · 自部署云端服务」**，填入：
-- **自部署服务器地址**：例如 `https://your-server.example.com/yitieapi`
-- **授权码 / 访问凭证**：支持通过 `/v1/activate` 换取授权令牌，也支持服务端直接校验 Bearer 授权码。
+如果你在学校或个人服务器部署了作业帖代理后端，在「设置 → AI 接入」选择 **「使用服务端」**。若已连接作业同步，可点「填入作业同步的地址和授权码」，检查后保存。也可独立填写以下两项。
+- **服务端地址**，例如 `https://homework.example.org`
+- **授权码**，支持通过 `/v1/activate` 换取授权令牌，也支持服务端直接校验 Bearer 授权码。
 
 > [!NOTE]
-> 所有 API Key、授权码与云同步 Token 仅保存在本机数据目录中；通过「数据管理 → 导出全部作业」导出的 JSON 备份会自动剔除全部敏感密钥。
+> 作业同步不会上传本机保存的 AI 配置。导出作业备份会剔除密钥。单独导出的 AI 配置可能包含凭证，请妥善保管。
 
 ---
 

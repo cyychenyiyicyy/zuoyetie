@@ -116,6 +116,7 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
         child: Padding(
           padding: const EdgeInsets.all(22),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Row(
@@ -159,15 +160,17 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
               const SizedBox(height: 12),
 
               // Parsed editable rows
-              Expanded(
+              Flexible(
                 child: _items.isEmpty
                     ? Center(
+                        heightFactor: 3,
                         child: Text(
                           '暂无待确认条目',
                           style: TextStyle(color: t.onSurfaceVariant),
                         ),
                       )
                     : ListView.separated(
+                        shrinkWrap: true,
                         itemCount: _items.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, idx) {

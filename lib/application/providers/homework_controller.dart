@@ -38,7 +38,7 @@ class HomeworkState {
     this.loaded = false,
     this.hotSubjectId,
     this.syncStatus = SyncIndicatorStatus.off,
-    this.syncStatusText = '未连云',
+    this.syncStatusText = '未连接',
     this.dockNotice = '',
     this.pendingUndo,
   });
@@ -177,7 +177,7 @@ class HomeworkController extends Notifier<HomeworkState> {
 
   (SyncIndicatorStatus, String) _computeInitialSyncStatus(HomeworkDb db) {
     if (!db.sync.enabled || !db.sync.isConfigured) {
-      return (SyncIndicatorStatus.off, '未连云');
+      return (SyncIndicatorStatus.off, db.sync.isConfigured ? '已暂停' : '未连接');
     }
     return (SyncIndicatorStatus.pending, '待同步');
   }

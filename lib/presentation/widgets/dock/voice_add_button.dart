@@ -196,7 +196,8 @@ class _VoiceAddButtonState extends ConsumerState<VoiceAddButton>
               : _phase == _Phase.recording
               ? t.error
               : t.primary,
-          elevation: ring ? 2 : 1,
+          elevation: ring ? 0 : 1,
+          shadowColor: t.outlineVariant,
           shape: StadiumBorder(
             side: ring ? BorderSide(color: t.outlineVariant) : BorderSide.none,
           ),

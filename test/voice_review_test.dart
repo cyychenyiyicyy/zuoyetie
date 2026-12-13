@@ -46,13 +46,18 @@ class _Audio extends AudioCaptureService {
 
 class _Ai extends TieCloudAiRepository {
   String? parsed;
+  int requests = 0;
   @override
   Future<String> transcribeWav(
     AiConfig config,
     Uint8List wavBytes, {
     String filename = 'recording.wav',
     Duration timeout = const Duration(seconds: 90),
-  }) async => '数学练习册第十页';
+  }) async {
+    requests++;
+    return '数学练习册第十页';
+  }
+
   @override
   Future<AiParseResult> parseManualHomework(
     AiConfig config,
@@ -118,9 +123,11 @@ void main() {
       expect(find.text('松开识别'), findsOneWidget);
       expect(find.byType(Dialog), findsNothing);
       expect(ai.parsed, isNull);
+      expect(ai.requests, 0);
       await hold.up();
       await tester.pumpAndSettle();
       expect(audio.stopped, 1);
+      expect(ai.requests, 1);
       expect(find.text('核对识别结果'), findsOneWidget);
       await tester.pumpAndSettle();
       expect(repo.db.days, isEmpty);
@@ -139,6 +146,17 @@ void main() {
       await tester.tap(find.text('确认添加 (1)'));
       await tester.pumpAndSettle();
       expect(repo.db.days.values.single['math']!.single.detail, 'P11');
+      final cancelled = await tester.startGesture(
+        tester.getCenter(find.text('添加作业')),
+      );
+      await tester.pump(const Duration(milliseconds: 650));
+      await tester.pumpAndSettle();
+      expect(audio.started, 2);
+      await cancelled.cancel();
+      await tester.pumpAndSettle();
+      expect(audio.stopped, 2);
+      expect(ai.requests, 1);
+      expect(find.text('核对识别结果'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

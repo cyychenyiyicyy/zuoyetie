@@ -339,7 +339,7 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
                 width: 152,
                 height: 52,
                 child: Material(
-                  elevation: 2,
+                  elevation: 0,
                   color: t.surfaceContainerLow,
                   shape: StadiumBorder(
                     side: BorderSide(color: t.outlineVariant),
