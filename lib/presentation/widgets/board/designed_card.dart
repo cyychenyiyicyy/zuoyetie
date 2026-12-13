@@ -293,10 +293,12 @@ class DesignedCard extends StatelessWidget {
                               p == selected && row <= 0 && !spec.locked;
                           if (active && onTransform != null) {
                             const handle = 21.0;
-                            final left = (x + w - handle / 2).clamp(
-                              0.0,
-                              math.max(0.0, bounds.maxWidth - handle),
-                            );
+                            final left = (x + w - handle / 2)
+                                .clamp(
+                                  0.0,
+                                  math.max(0.0, bounds.maxWidth - handle),
+                                )
+                                .toDouble();
                             final handleTop = math.max(0.0, y - handle / 2);
                             controls.add(
                               Positioned(
