@@ -1,0 +1,61 @@
+name: Check live board
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - name: Check HTTPS, read-only access, synchronization and model
+        env:
+          BOARD_URL: ${{ secrets.BOARD_CHECK_URL }}
+          BOARD_CODE: ${{ secrets.BOARD_CHECK_TEMP_CODE }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import {env} from 'node:process';
+          let stage = 'configuration';
+          function check(ok) { if (!ok) throw Error(); }
+          try {
+            const url = new URL(env.BOARD_URL);
+            check(url.protocol === 'https:' && url.pathname.endsWith('/'));
+            const request = async (path, options = {}, status = 200) => {
+              const r = await fetch(new URL(path, url), {
+                ...options, redirect: 'error', signal: AbortSignal.timeout(85000)
+              });
+              check(r.status === status);
+              return r;
+            };
+            stage = 'web assets';
+            check((await (await request('')).text()).includes('flutter_bootstrap.js'));
+            await request('main.dart.js', {method:'HEAD'});
+            stage = 'health';
+            const health = await (await request('health')).json();
+            check(health.ok && health.publicRead);
+            stage = 'anonymous access';
+            const board = await (await request('v1/public')).json();
+            check(Number.isSafeInteger(board.revision) && board.days);
+            await request('v1/homework', {method:'PUT',body:'{}'}, 401);
+            await request('v1/items', {method:'POST',body:'{}'}, 401);
+            stage = 'revision notifications';
+            const event = await (await request('v1/changes?after=-1')).json();
+            check(event.revision >= board.revision);
+            console.log('PASS web, public view, unauthorized writes blocked, notifications');
+            if (env.BOARD_CODE) {
+              stage = 'authorized read';
+              const headers = {Authorization:'Bearer '+env.BOARD_CODE, 'Content-Type':'application/json'};
+              check((await (await request('v1/homework',{headers})).json()).revision >= event.revision);
+              console.log('PASS authorized read');
+              stage = 'free model';
+              const reply = await (await request('v1/chat/completions', {
+                method:'POST', headers, body:JSON.stringify({messages:[{role:'user',content:'Reply with OK.'}]})
+              })).json();
+              check(reply.choices[0].message.content.trim());
+              console.log('PASS model response', ['glm-4.7-flash','glm-4.5-flash'].find(m=>m===reply.model) || 'configured model');
+            }
+          } catch {
+            console.error('Failed during '+stage);
+            process.exitCode = 1;
+          }
+          NODE
