@@ -196,10 +196,12 @@ class HomeworkController extends Notifier<HomeworkState> {
   Future<bool> lockBrowser() async {
     if (!kIsWeb || _syncing) return false;
     if (_autoSyncTimer?.isActive == true ||
-        state.syncStatus == SyncIndicatorStatus.error)
+        state.syncStatus == SyncIndicatorStatus.error) {
       await syncNow();
-    if (!ref.mounted || state.syncStatus != SyncIndicatorStatus.ok)
+    }
+    if (!ref.mounted || state.syncStatus != SyncIndicatorStatus.ok) {
       return false;
+    }
     state = state.copyWith(
       db: state.db.copyWith(sync: const SyncConfig(), ai: const AiConfig()),
       clearUndo: true,
@@ -217,8 +219,9 @@ class HomeworkController extends Notifier<HomeworkState> {
             .get(Uri.parse('$base/v1/changes?after=$revision'))
             .timeout(const Duration(seconds: 35));
         if (!active()) return;
-        if (signal.statusCode == 404 || signal.statusCode == 401)
-          return; // Legacy server uses polling.
+        if (signal.statusCode == 404 || signal.statusCode == 401) {
+          return;
+        } // Legacy server uses polling.
         if (signal.statusCode != 200) throw const FormatException();
         final version = jsonDecode(signal.body)['revision'] as int;
         if (version == revision) continue;
@@ -249,11 +252,12 @@ class HomeworkController extends Notifier<HomeworkState> {
         }
       } catch (_) {
         if (!active()) return;
-        if (readOnly)
+        if (readOnly) {
           state = state.copyWith(
             syncStatus: SyncIndicatorStatus.error,
             syncStatusText: '正在重连',
           );
+        }
         revision = -1;
         await Future<void>.delayed(const Duration(seconds: 4));
       }

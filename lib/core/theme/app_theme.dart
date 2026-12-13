@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import 'zuoyetie_tokens.dart';
@@ -51,6 +52,7 @@ class AppTheme {
             );
 
     return ThemeData(
+      fontFamily: kIsWeb ? 'Noto Sans CJK SC' : null,
       useMaterial3: true,
       colorScheme: scheme,
       scaffoldBackgroundColor: t.surface,
