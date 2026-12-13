@@ -312,10 +312,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 550));
       await _captureToFile(tester, k4, '04-dual-ring.png');
-      expect(find.byTooltip('不再提示'),findsOneWidget);
+      expect(find.byTooltip('不再提示'), findsOneWidget);
       await tester.tap(find.byTooltip('不再提示'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('不再提示'),findsNothing);
+      expect(find.byTooltip('不再提示'), findsNothing);
 
       // 5. Real Modal Add/Edit Wizard OVER Live Board (translucent frosted scrim!)
       final k5 = await mountApp(
@@ -390,10 +390,11 @@ void main() {
       await click(find.text('关闭').last);
       await tester.longPress(find.text('添加作业').last);
       await tester.pumpAndSettle();
-      expect(find.text('AI 口述添加作业'),findsOneWidget);
+      expect(find.text('AI 口述添加作业'), findsOneWidget);
       await _captureToFile(tester, settingsKey, '17-ai-entry.png');
       await click(find.byIcon(Icons.close_rounded).last);
-      await click(find.text('AI 识别').first);
+      await click(find.text('AI 识别').last);
+      expect(find.text('AI 识别 · 全天课堂自动识别'), findsOneWidget);
       await _captureToFile(tester, settingsKey, '18-ai-lab.png');
       await click(find.byIcon(Icons.close_rounded).last);
       await click(find.text('设置').first);
@@ -689,7 +690,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.getSize(sticker).width, greaterThan(side));
-      await tester.drag(find.byKey(const ValueKey('rotate-sticker')),const Offset(-60, 22));
+      await tester.drag(
+        find.byKey(const ValueKey('rotate-sticker')),
+        const Offset(-60, 22),
+      );
       await tester.pumpAndSettle();
       await tap(find.byTooltip('下移一层'));
       await tap(find.byTooltip('复制贴纸'));
@@ -704,7 +708,7 @@ void main() {
       final saved = db.styles['math']!.stickers;
       expect(saved, hasLength(2));
       expect(saved.first.scale, greaterThan(.16));
-      expect(saved.first.rotation.abs(),greaterThan(1));
+      expect(saved.first.rotation.abs(), greaterThan(1));
       expect(saved.first.x, lessThan(.94));
       expect(saved.first.bytes!.take(4), [137, 80, 78, 71]);
       expect(db.styles['chinese'], isNull);

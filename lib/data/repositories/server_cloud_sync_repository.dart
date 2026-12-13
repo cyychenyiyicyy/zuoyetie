@@ -16,12 +16,15 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
 
   static Map<String, dynamic> payload(HomeworkDb db) => {
     'subjects': db.profiles.values.map((v) => v.toJson()).toList(),
-    'archivedSubjects': db.archived.toList(),
+    'archivedSubjects': db.archived.toList()..sort(),
     'days': {
-      for (final day in db.days.entries)
-        day.key: {
-          for (final group in day.value.entries)
-            group.key: group.value.map((item) => item.toJson()).toList(),
+      for (final day in db.days.keys.toList()..sort())
+        day: {
+          for (final group in db.days[day]!.keys.toList()..sort())
+            group: db
+                .itemsFor(day, group)
+                .map((item) => item.toJson())
+                .toList(),
         },
     },
   };

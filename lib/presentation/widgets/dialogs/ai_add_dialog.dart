@@ -49,7 +49,7 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
 
   Future<void> _toggleRecord() async {
     final aiCfg = ref.read(homeworkControllerProvider).db.ai;
-    if (!aiCfg.isReady('asr')) {
+    if (!_recording && !aiCfg.isReady('asr')) {
       setState(() => _status = '请先在「设置 → 云同步与 AI」配置 ASR 语音接口或自部署云端服务');
       return;
     }
