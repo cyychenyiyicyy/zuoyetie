@@ -25,8 +25,10 @@ echo 'PASS all ELF dependencies resolved'
 apt-get install -y --no-install-recommends xvfb xauth x11-utils dbus-x11
 useradd -m viewer
 cd /home/viewer
-for mode in default software safe; do
+for mode in default software safe recovery; do
   extra=()
+  screen="-screen 0 1440x900x24"
+  if [[ $mode != default ]]; then screen+=" -extension GLX"; fi
   flags=()
   if [[ $mode == software ]]; then
     extra+=("FLUTTER_LINUX_RENDERER=software")
@@ -34,10 +36,27 @@ for mode in default software safe; do
     flags+=(--safe-mode --background)
   fi
   runuser -u viewer -- env LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11 "${extra[@]}" \
-    xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session -- bash -eu -s -- "$mode" "${flags[@]}" <<'CHECK'
+    xvfb-run -a -s "$screen" dbus-run-session -- bash -eu -s -- "$mode" "${flags[@]}" <<'CHECK'
 mode=$1
 shift
-zuoyetie "$@" > /tmp/zyt.log 2>&1 &
+launch=zuoyetie
+expected=1
+if [[ $mode == recovery ]]; then
+  # Simulate the UOS release file and a native abort, then run the real
+  # packaged executable in the retry path without changing host libraries.
+  dir=$(mktemp -d)
+  printf 'ID=uos\nVERSION_ID="20"\n' > "$dir/os-release"
+  sed "s|/etc/os-release|$dir/os-release|g" /opt/zuoyetie/zuoyetie > "$dir/zuoyetie"
+  cat > "$dir/zuoyetie.bin" <<'STUB'
+#!/bin/bash
+if [[ ${ZUOYETIE_SAFE_MODE:-} != 1 ]]; then kill -ABRT "$$"; fi
+exec /opt/zuoyetie/zuoyetie.bin "$@"
+STUB
+  chmod +x "$dir"/zuoyetie*
+  launch="$dir/zuoyetie"
+  expected=2
+fi
+"$launch" "$@" > /tmp/zyt.log 2>&1 &
 app=$!
 trap 'cat /tmp/zyt.log; kill "$app" 2>/dev/null || true' EXIT
 for i in $(seq 1 50); do
@@ -49,9 +68,13 @@ for i in $(seq 1 50); do
     sleep 4
     kill -0 "$app"
     xwininfo -id "$win" | grep 'Map State: IsViewable'
-    [[ $(grep -c '^zuoyetie: mode=' /tmp/zyt.log) == 1 ]]
+    [[ $(grep -c '^zuoyetie: mode=' /tmp/zyt.log) == "$expected" ]]
     if [[ $mode != default ]]; then grep -i 'using the software renderer' /tmp/zyt.log; fi
     if [[ $mode == safe ]]; then grep -q 'mode=safe' /tmp/zyt.log; fi
+    if [[ $mode == recovery ]]; then
+      grep 'mode=software exit=134' "$HOME/.local/state/zuoyetie/startup.log"
+      grep '^zuoyetie: mode=safe' /tmp/zyt.log
+    fi
     echo "PASS $mode first frame and visible desktop window stayed open"
     exit 0
   fi

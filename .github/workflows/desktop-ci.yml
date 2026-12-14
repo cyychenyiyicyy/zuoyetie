@@ -71,36 +71,22 @@ jobs:
         with:
           name: UI
           path: screenshots/
-      - name: Publish UI screenshots (Formal Release on v* tag / preview-latest on branches)
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio' || startsWith(github.ref, 'refs/tags/v')
+      - name: Publish preview screenshots
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            TAG="$GITHUB_REF_NAME"
-            VER="${TAG#v}"
-            if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-                --latest \
-                --title "作业帖 Zuoyetie $TAG" \
-                --notes-file RELEASE_NOTES.md
-            fi
-            FILE="Zuoyetie-${VER}-ui-screenshots.zip"
+          if ! gh release view preview-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create preview-latest --repo "$GITHUB_REPOSITORY" \
+              --prerelease --title "Zuoyetie Preview Artifacts" \
+              --notes "Rolling CI preview screenshots and desktop builds."
+          fi
+          if [[ "$GITHUB_REF" == refs/heads/feature/card-studio ]]; then
+            FILE="Zuoyetie-ui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
             zip -j "$FILE" screenshots/*.png
-            gh release upload "$TAG" "$FILE" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload preview-latest "$FILE" --repo "$GITHUB_REPOSITORY"
           else
-            if ! gh release view preview-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              gh release create preview-latest --repo "$GITHUB_REPOSITORY" \
-                --prerelease --title "Zuoyetie Preview Artifacts" \
-                --notes "Rolling CI preview screenshots and desktop builds."
-            fi
-            if [[ "$GITHUB_REF" == refs/heads/feature/card-studio ]]; then
-              FILE="Zuoyetie-ui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
-              zip -j "$FILE" screenshots/*.png
-              gh release upload preview-latest "$FILE" --repo "$GITHUB_REPOSITORY"
-            else
-              gh release upload preview-latest screenshots/*.png --repo "$GITHUB_REPOSITORY" --clobber
-            fi
+            gh release upload preview-latest screenshots/*.png --repo "$GITHUB_REPOSITORY" --clobber
           fi
 
   build-linux:
@@ -261,7 +247,7 @@ jobs:
 
   publish-linux:
     needs: verify-deb
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio' || startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v6
@@ -275,7 +261,6 @@ jobs:
           set -euo pipefail
           tag=preview-latest
           opts=(--clobber)
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then tag="$GITHUB_REF_NAME"; fi
           if [[ "$GITHUB_REF" == refs/heads/feature/card-studio ]]; then opts=(); fi
           gh release upload "$tag" packages/* --repo "$GITHUB_REPOSITORY" "${opts[@]}"
 
@@ -311,12 +296,41 @@ jobs:
           name: Windows
           path: build/distribution/
       - name: Upload Windows x64 installer to GitHub Release
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio' || startsWith(github.ref, 'refs/tags/v')
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $targetTag = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME } else { 'preview-latest' }
+          $targetTag = 'preview-latest'
           $options = @()
           if ($env:GITHUB_REF -ne 'refs/heads/feature/card-studio') { $options += '--clobber' }
           gh release upload $targetTag build/distribution/* --repo "$env:GITHUB_REPOSITORY" @options
+
+  publish-release:
+    needs: [verify-deb, build-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          path: artifacts
+      - name: Verify and publish the tested installers together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          ver="${tag#v}"
+          grep -Fq "version: $ver+" pubspec.yaml
+          (cd artifacts/Linux && sha256sum -c *.sha256)
+          (cd artifacts/Windows && tr -d '\r' < "Zuoyetie-$ver-Setup-x64.exe.sha256" | sha256sum -c -)
+          ui="Zuoyetie-$ver-ui-screenshots.zip"
+          zip -j "$ui" artifacts/UI/*.png
+          gh release create "$tag" --verify-tag --latest --notes-file RELEASE_NOTES.md \
+            --title "作业帖 Zuoyetie $tag" "$ui" \
+            artifacts/Linux/"zuoyetie_${ver}_amd64.deb"{,.sha256} \
+            artifacts/Linux/"Zuoyetie-$ver-linux-x64.tar.gz"{,.sha256} \
+            artifacts/Windows/"Zuoyetie-$ver-Setup-x64.exe"{,.sha256}

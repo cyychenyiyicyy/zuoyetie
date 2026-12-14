@@ -16,6 +16,7 @@ class BottomDock extends StatelessWidget {
     super.key,
     required this.fabKey,
     this.readOnly = false,
+    this.showWindowTools = true,
     required this.activeDate,
     required this.themeId,
     required this.zoomPreviewScale,
@@ -47,6 +48,7 @@ class BottomDock extends StatelessWidget {
   });
 
   final bool readOnly;
+  final bool showWindowTools;
   final GlobalKey fabKey;
   final String activeDate;
   final String themeId;
@@ -289,19 +291,20 @@ class BottomDock extends StatelessWidget {
                                       label: '设置',
                                       onTap: onOpenSettings,
                                     ),
-                                  _DockToolButton(
-                                    icon: isFullScreen
-                                        ? Icons.fullscreen_exit_rounded
-                                        : Icons.fullscreen_rounded,
-                                    label: isFullScreen ? '退出全屏' : '全屏',
-                                    onTap: onToggleFullScreen,
-                                  ),
+                                  if (showWindowTools)
+                                    _DockToolButton(
+                                      icon: isFullScreen
+                                          ? Icons.fullscreen_exit_rounded
+                                          : Icons.fullscreen_rounded,
+                                      label: isFullScreen ? '退出全屏' : '全屏',
+                                      onTap: onToggleFullScreen,
+                                    ),
                                   _DockToolButton(
                                     icon: Icons.bar_chart_rounded,
                                     label: '本周总览',
                                     onTap: onOpenOverview,
                                   ),
-                                  if (!kIsWeb)
+                                  if (!kIsWeb && showWindowTools)
                                     _DockToolButton(
                                       icon:
                                           Icons.picture_in_picture_alt_rounded,

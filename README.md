@@ -147,6 +147,14 @@
 
 ---
 
+## 统信 UOS 20 启动兼容
+
+Linux 安装包和便携包面向 x86-64。UOS 20 默认使用 Flutter 软件渲染并保留托盘。若启动 20 秒内异常退出，程序会用系统窗口、无托盘的兼容模式重试，最后尝试 Mesa 软件渲染。兼容模式会显示主窗口，即使开机参数带有 `--background`，关闭窗口时直接退出。
+
+可在桌面快捷菜单中选择「兼容模式」，或运行 `zuoyetie --safe-mode`。若已运行，请先从托盘彻底退出。便携版使用 `./zuoyetie --safe-mode`。设定 `FLUTTER_LINUX_RENDERER=opengl` 可手动测试原始渲染路径。
+
+启动异常时，最近一次失败的退出码、渲染模式、系统版本和依赖信息会保存在 `$XDG_STATE_HOME/zuoyetie/startup.log`，默认路径为 `~/.local/state/zuoyetie/startup.log`。日志不记录命令行参数、作业内容或授权码，不会上传。
+
 ## 网页版与启动设置
 
 服务端 1.1 起可托管同一套 Flutter 看板。浏览器访问服务端根地址，公开浏览模式下无需登录即可查看班级作业。点击「授权编辑」并填写班级授权码后可新增、修改和删除作业。退出编辑或刷新即恢复只读。浏览器使用长轮询接收修订通知，断线后会重连。浏览器会话内的显示偏好不会写入班级作业。
@@ -257,7 +265,7 @@ flutter build linux --release
 
 ---
 
-Deb 包由 Actions 在 Debian 12 和 Ubuntu 24.04 最小容器中安装，禁用推荐依赖后逐个检查可执行文件及共享库，再通过 Xvfb 软件渲染验证窗口打开。使用语音功能时需要麦克风以及可用的 PulseAudio 或 PipeWire Pulse 服务。
+Deb 包由 Actions 在 Debian 10、Debian 12 和 Ubuntu 24.04 最小容器中安装，禁用推荐依赖后逐个检查可执行文件及共享库，再通过 Xvfb 验证默认、Flutter 软件渲染和无托盘兼容模式下的首帧与窗口可见性。使用语音功能时需要麦克风以及可用的 PulseAudio 或 PipeWire Pulse 服务。
 
 ## CI 自动化与质量闸门
 

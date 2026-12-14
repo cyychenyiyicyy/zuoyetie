@@ -352,7 +352,10 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                       ),
                     )
                   : !shellState.isDesktopSupported
-                  ? const Center(child: Text('作业帖 · 兼容模式（系统窗口，关闭即退出）'))
+                  ? const SizedBox(
+                      height: AppConstants.titleBarHeight,
+                      child: Center(child: Text('作业帖 · 兼容模式（系统窗口，关闭即退出）')),
+                    )
                   : WindowTitleBar(
                       isMaximized: shellState.isMaximized,
                       isFullScreen: shellState.isFullScreen,
@@ -454,6 +457,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                 },
                 onCycleTheme: hwCtrl.cycleTheme,
                 onOpenSettings: () => _openSettings(initialTab: 0),
+                showWindowTools: kIsWeb || shellState.isDesktopSupported,
                 onToggleFullScreen: shellCtrl.toggleFullScreen,
                 onOpenOverview: _openOverview,
                 onToggleMiniMode: shellCtrl.toggleMiniMode,
