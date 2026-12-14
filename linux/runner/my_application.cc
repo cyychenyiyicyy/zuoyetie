@@ -16,6 +16,7 @@ G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
+  g_printerr("zuoyetie: first frame\n");
   if (!self->start_in_background) {
     gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
   }
@@ -40,7 +41,8 @@ static void my_application_activate(GApplication* application) {
   // Enable RGBA visual for crisp frameless/compact window borders on X11.
   GdkScreen* screen = gtk_window_get_screen(window);
   GdkVisual* visual = gdk_screen_get_rgba_visual(screen);
-  if (visual != nullptr && gdk_screen_is_composited(screen)) {
+  if (g_strcmp0(g_getenv("ZUOYETIE_SAFE_MODE"), "1") != 0 &&
+      visual != nullptr && gdk_screen_is_composited(screen)) {
     gtk_widget_set_visual(GTK_WIDGET(window), visual);
   }
 
@@ -87,7 +89,9 @@ static gboolean my_application_local_command_line(GApplication* application,
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
 
   self->start_in_background = FALSE;
-  if (self->dart_entrypoint_arguments != nullptr) {
+  // A tray-free recovery window must remain reachable after login.
+  if (g_strcmp0(g_getenv("ZUOYETIE_SAFE_MODE"), "1") != 0 &&
+      self->dart_entrypoint_arguments != nullptr) {
     for (int i = 0; self->dart_entrypoint_arguments[i] != nullptr; ++i) {
       if (std::strcmp(self->dart_entrypoint_arguments[i], "--background") ==
           0) {

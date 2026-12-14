@@ -351,6 +351,8 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                         ],
                       ),
                     )
+                  : !shellState.isDesktopSupported
+                  ? const Center(child: Text('作业帖 · 兼容模式（系统窗口，关闭即退出）'))
                   : WindowTitleBar(
                       isMaximized: shellState.isMaximized,
                       isFullScreen: shellState.isFullScreen,

@@ -95,8 +95,11 @@ class DesktopShellController extends Notifier<DesktopShellState>
     await windowManager.focus();
   }
 
+  bool get _safeMode =>
+      Platform.isLinux && Platform.environment['ZUOYETIE_SAFE_MODE'] == '1';
+
   bool get _isDesktop =>
-      Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+      !_safeMode && (Platform.isLinux || Platform.isWindows || Platform.isMacOS);
 
   @override
   DesktopShellState build() {
@@ -110,6 +113,10 @@ class DesktopShellController extends Notifier<DesktopShellState>
   }
 
   Future<void> initialize({bool startInBackground = false}) async {
+    if (_safeMode) {
+      state = state.copyWith(autoStartEnabled: await _readOsAutoStart());
+      return;
+    }
     if (_initialized || !_isDesktop) return;
     _initialized = true;
 
@@ -156,6 +163,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
   }
 
   Future<void> _refreshTrayMenu() async {
+    if (_safeMode) return;
     try {
       final aiRunning = ref.read(aiLabControllerProvider).isRunning;
       final menu = Menu(
@@ -253,7 +261,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
   }
 
   Future<void> toggleFullScreen() async {
-    if (state.isMiniMode) return;
+    if (_safeMode || state.isMiniMode) return;
     final next = !state.isFullScreen;
     if (_isDesktop) {
       try {
@@ -297,6 +305,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
       await ref.read(aiLabControllerProvider.notifier).stop();
     }
     await ref.read(homeworkControllerProvider.notifier).flushPendingWrites();
+    if (_safeMode) exit(0);
     try {
       await trayManager.destroy();
     } catch (_) {}
@@ -346,7 +355,10 @@ class DesktopShellController extends Notifier<DesktopShellState>
         final desktopFile = File(p.join(autostartDir.path, 'zuoyetie.desktop'));
         if (enabled) {
           await autostartDir.create(recursive: true);
-          final exe = Platform.resolvedExecutable;
+          final binary = Platform.resolvedExecutable;
+          final exe = p.basename(binary) == 'zuoyetie.bin'
+              ? p.join(p.dirname(binary), 'zuoyetie')
+              : binary;
           await desktopFile.writeAsString(
             '[Desktop Entry]\n'
             'Type=Application\n'
