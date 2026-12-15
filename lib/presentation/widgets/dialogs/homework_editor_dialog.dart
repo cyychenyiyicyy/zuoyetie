@@ -488,11 +488,22 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     final screenSize = MediaQuery.sizeOf(context);
     final short = screenSize.height < 700;
     final showSplitRight = screenSize.width >= 860 && (!archived || editing);
-    final rightWidth = screenSize.width >= 1120 ? 332.0 : 272.0;
-    final leftMaxWidth = custom
-        ? (showSplitRight ? 660.0 : 730.0)
-        : (showSplitRight ? 590.0 : 620.0);
-    final dialogMaxHeight = custom ? 730.0 : 660.0;
+    final rightWidth = screenSize.width >= 1120 ? 336.0 : 276.0;
+    final leftWidth = custom
+        ? (screenSize.width >= 1120 ? 640.0 : 540.0)
+        : (screenSize.width >= 1120 ? 580.0 : 520.0);
+    final splitHeight = short
+        ? (screenSize.height - 32).clamp(460.0, 560.0)
+        : (custom ? 660.0 : 610.0);
+    final dialogShadowColor = Colors.black.withValues(
+      alpha: t.isDark ? 0.34 : 0.10,
+    );
+    final dialogShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(28),
+      side: BorderSide(
+        color: t.outlineVariant.withValues(alpha: t.isDark ? 0.65 : 0.8),
+      ),
+    );
     final label = editing
         ? '保存修改'
         : hw.isViewingToday
@@ -513,29 +524,92 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
       }
     }
 
+    final leftBody = archived && !editing
+        ? _buildRightPane(
+            todayItems: items,
+            t: t,
+            accent: accent,
+            onPick: _beginEdit,
+          )
+        : custom
+        ? _buildCustomTab(t)
+        : choosing
+        ? _buildStep1(db, hw.activeDate, t, accent)
+        : SingleChildScrollView(
+            key: const ValueKey('details'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_inCatalog || _free) ...[
+                  _modeHeader(
+                    accent,
+                    Text(
+                      _free
+                          ? '填写作业内容'
+                          : _detailText.isEmpty
+                          ? '请选择课时'
+                          : '$_detailText  $_lessonTitle',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 16, color: t.onSurfaceVariant),
+                    ),
+                  ),
+                  const SizedBox(height: 15),
+                ],
+                if (!_usesBooks && !_free && _detailText.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      _detailText,
+                      style: TextStyle(
+                        fontSize: 18,
+                        color: accent,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                if (_free)
+                  VoiceTextField(
+                    key: const ValueKey('manual-detail'),
+                    controller: _manualText,
+                    maxLines: 4,
+                    labelText: '作业内容',
+                    hintText: '例如：完成单元复习，订正错题',
+                    onChanged: (value) {
+                      _detailText = value;
+                    },
+                  )
+                else if (_inCatalog)
+                  _buildModeBLessonCatalog(db, hw.activeDate, t, accent)
+                else if (_usesBooks)
+                  _buildModeAPageKeypad(db, hw.activeDate, t, accent)
+                else
+                  _buildModeCSmartCombo(db, t, accent),
+              ],
+            ),
+          );
+
     final leftCard = Material(
-      color: t.surface,
-      elevation: 16,
-      shadowColor: Colors.black.withValues(alpha: t.isDark ? 0.45 : 0.18),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(26),
-        side: BorderSide(color: t.outlineVariant.withValues(alpha: 0.7)),
-      ),
+      color: t.surfaceContainerHigh,
+      elevation: 2,
+      shadowColor: dialogShadowColor,
+      surfaceTintColor: Colors.transparent,
+      shape: dialogShape,
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: leftMaxWidth,
-          maxHeight: dialogMaxHeight,
+          maxWidth: showSplitRight ? leftWidth : (custom ? 730 : 620),
+          maxHeight: showSplitRight ? splitHeight : (custom ? 730 : 660),
         ),
         child: Padding(
           padding: EdgeInsets.fromLTRB(
             22,
-            short ? 10 : 20,
+            short ? 12 : 20,
             22,
             short ? 12 : 20,
           ),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisSize: showSplitRight ? MainAxisSize.max : MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
@@ -647,88 +721,13 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                   ),
                 ],
               ),
-              SizedBox(height: short ? 12 : 22),
-              Flexible(
-                child: archived && !editing
-                    ? _buildRightPane(
-                        todayItems: items,
-                        t: t,
-                        accent: accent,
-                        onPick: _beginEdit,
-                      )
-                    : custom
-                    ? _buildCustomTab(t)
-                    : choosing
-                    ? _buildStep1(db, hw.activeDate, t, accent)
-                    : SingleChildScrollView(
-                        key: const ValueKey('details'),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (_inCatalog || _free) ...[
-                              _modeHeader(
-                                accent,
-                                Text(
-                                  _free
-                                      ? '填写作业内容'
-                                      : _detailText.isEmpty
-                                      ? '请选择课时'
-                                      : '$_detailText  $_lessonTitle',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    color: t.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 15),
-                            ],
-                            if (!_usesBooks && !_free && _detailText.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: Text(
-                                  _detailText,
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    color: accent,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            if (_free)
-                              VoiceTextField(
-                                key: const ValueKey('manual-detail'),
-                                controller: _manualText,
-                                maxLines: 4,
-                                labelText: '作业内容',
-                                hintText: '例如：完成单元复习，订正错题',
-                                onChanged: (value) {
-                                  _detailText = value;
-                                },
-                              )
-                            else if (_inCatalog)
-                              _buildModeBLessonCatalog(
-                                db,
-                                hw.activeDate,
-                                t,
-                                accent,
-                              )
-                            else if (_usesBooks)
-                              _buildModeAPageKeypad(
-                                db,
-                                hw.activeDate,
-                                t,
-                                accent,
-                              )
-                            else
-                              _buildModeCSmartCombo(db, t, accent),
-                          ],
-                        ),
-                      ),
-              ),
+              SizedBox(height: short ? 12 : 20),
+              if (showSplitRight)
+                Expanded(child: leftBody)
+              else
+                Flexible(child: leftBody),
               if (!choosing) ...[
-                SizedBox(height: short ? 12 : 20),
+                SizedBox(height: short ? 12 : 18),
                 Row(
                   children: [
                     if (!custom) ...[
@@ -794,19 +793,21 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
 
     final rightWindow = Material(
       key: const ValueKey('added-homework-window'),
-      color: t.surface,
-      elevation: 16,
-      shadowColor: Colors.black.withValues(alpha: t.isDark ? 0.45 : 0.18),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(26),
-        side: BorderSide(color: t.outlineVariant.withValues(alpha: 0.7)),
-      ),
+      color: t.surfaceContainerHigh,
+      elevation: 2,
+      shadowColor: dialogShadowColor,
+      surfaceTintColor: Colors.transparent,
+      shape: dialogShape,
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: rightWidth,
-        height: short ? (screenSize.height - 36).clamp(420.0, 560.0) : 600,
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: EdgeInsets.fromLTRB(
+            18,
+            short ? 14 : 20,
+            18,
+            short ? 14 : 20,
+          ),
           child: _buildRightPane(
             todayItems: items,
             t: t,
@@ -819,18 +820,21 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     );
 
     return Dialog(
-      insetPadding: const EdgeInsets.all(14),
+      insetPadding: const EdgeInsets.all(16),
       backgroundColor: Colors.transparent,
       elevation: 0,
       surfaceTintColor: Colors.transparent,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: <Widget>[
-          Flexible(child: leftCard),
-          const SizedBox(width: 14),
-          rightWindow,
-        ],
+      child: SizedBox(
+        height: splitHeight,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            SizedBox(width: leftWidth, child: leftCard),
+            const SizedBox(width: 24),
+            rightWindow,
+          ],
+        ),
       ),
     );
   }

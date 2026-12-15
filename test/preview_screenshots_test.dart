@@ -600,7 +600,7 @@ void main() {
 
       await click(find.byKey(const ValueKey('dock-checkin-action')));
       await _captureToFile(tester, k8, '38b-checkin-register.png');
-      await click(find.byKey(const ValueKey('checkin-panel-done')));
+      await click(find.byKey(const ValueKey('dock-checkin-action')));
 
       await click(find.text('座位设置').first);
       await _captureToFile(tester, k8, '39-checkin-settings.png');

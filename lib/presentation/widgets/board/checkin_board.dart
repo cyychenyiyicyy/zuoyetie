@@ -67,11 +67,12 @@ String buildCheckinSummaryText(HomeworkDb db, String dateKey) {
   return buf.toString().trimRight();
 }
 
-/// Classroom big-screen Check-In Workspace:
-/// - Default view: clean, high-contrast full-screen Overview readable from the back row,
+/// Classroom big-screen Check-In Workspace (native full-page design, no floating popup overlay):
+/// - Default view (`!editing`): clean, high-contrast full-screen Overview readable from the back row,
 ///   with ZERO buttons at the unreachable top edge.
-/// - Registration panel: anchored strictly to the lower reachable half of the screen,
-///   with target switching tabs and actions along the bottom-most edge.
+/// - Registration view (`editing`): full-page clean M3 workspace matching the rest of the app,
+///   with a pure display-only top banner (zero top buttons) and all interactive controls
+///   positioned in the lower reachable zone of a classroom whiteboard.
 class CheckinBoard extends ConsumerStatefulWidget {
   const CheckinBoard({
     super.key,
@@ -93,7 +94,6 @@ class CheckinBoard extends ConsumerStatefulWidget {
 }
 
 class _CheckinBoardState extends ConsumerState<CheckinBoard> {
-  /// `null` means editing Leave seats; otherwise the active homework itemId.
   String? _activeItemId;
   bool _pickingLeave = false;
 
@@ -132,7 +132,6 @@ class _CheckinBoardState extends ConsumerState<CheckinBoard> {
   @override
   Widget build(BuildContext context) {
     final hw = ref.watch(homeworkControllerProvider);
-    final t = ZuoyetieTokens.of(context);
     final db = hw.db;
     final dateKey = hw.activeDate;
     final checkin = db.checkin;
@@ -143,7 +142,6 @@ class _CheckinBoardState extends ConsumerState<CheckinBoard> {
     final groups = _groupItems(db, dateKey);
     final flatItems = _flattenGroups(groups);
 
-    // Ensure active target stays valid when date changes
     _IndexedHomework? activeEntry;
     if (flatItems.isNotEmpty) {
       final idx = flatItems.indexWhere((e) => e.item.id == _activeItemId);
@@ -165,157 +163,82 @@ class _CheckinBoardState extends ConsumerState<CheckinBoard> {
       0,
       activeSeats.length,
     );
-    final showPanel = widget.editing && !widget.readOnly;
+    final showRegisterPage = widget.editing && !widget.readOnly;
 
-    return Stack(
-      children: <Widget>[
-        // Layer 1: Full-Screen Classroom Big-Screen Viewing Overview
-        // (Zero interactive buttons in the top header; comfortable big typography!)
-        Positioned.fill(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              24,
-              10,
-              24,
-              showPanel ? 24 : AppConstants.dockHeight + 28,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                // Pure Display Header (No unreachable top buttons!)
-                RepaintBoundary(
-                  child: _DisplayHeader(
-                    dateKey: dateKey,
-                    expectedCount: expectedCount,
-                    activeCount: activeSeats.length,
-                    leaveSeats: leaveSeats,
-                    totalMissing: totalMissing,
-                    itemCount: flatItems.length,
-                    allDoneCount: allDoneCount,
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // Main Spacious Multi-Column Classroom Overview Cards
-                Expanded(
-                  child: flatItems.isEmpty
-                      ? _EmptyCheckinOverview(
-                          dateKey: dateKey,
-                          leaveSeats: leaveSeats,
-                          onSwitchToBoard: widget.onSwitchToBoard,
-                          onOpenLeave: widget.readOnly
-                              ? null
-                              : _openLeaveEditor,
-                        )
-                      : LayoutBuilder(
-                          builder: (context, bounds) {
-                            final cols = bounds.maxWidth >= 1120
-                                ? math.min(3, groups.length)
-                                : bounds.maxWidth >= 700
-                                ? math.min(2, groups.length)
-                                : 1;
-                            final columns = List<List<_SubjectGroup>>.generate(
-                              cols,
-                              (_) => <_SubjectGroup>[],
-                            );
-                            final heights = List<int>.filled(cols, 0);
-                            for (final g in groups) {
-                              var best = 0;
-                              for (var i = 1; i < cols; i++) {
-                                if (heights[i] < heights[best]) best = i;
-                              }
-                              columns[best].add(g);
-                              heights[best] += g.items.length + 1;
-                            }
-
-                            return SingleChildScrollView(
-                              padding: EdgeInsets.only(
-                                bottom: showPanel ? 420 : 12,
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  for (var c = 0; c < cols; c++) ...[
-                                    if (c > 0) const SizedBox(width: 16),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: <Widget>[
-                                          for (final g in columns[c]) ...[
-                                            _SubjectOverviewCard(
-                                              group: g,
-                                              dateKey: dateKey,
-                                              checkin: checkin,
-                                              activeItemId: showPanel &&
-                                                      !isEditingLeave
-                                                  ? activeEntry?.item.id
-                                                  : null,
-                                              readOnly: widget.readOnly,
-                                              onTapItem: _openItemEditor,
-                                            ),
-                                            const SizedBox(height: 16),
-                                          ],
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        // Layer 2: Soft Tap-Outside Backdrop when Lower Registration Panel is Open
-        if (showPanel)
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: () => widget.onEditingChanged(false),
-              child: ColoredBox(
-                color: Colors.black.withValues(alpha: t.isDark ? 0.36 : 0.16),
-              ),
-            ),
-          ),
-
-        // Layer 3: Lower-Half Reachable Touch Registration Drawer
-        // Anchored right above the bottom dock so EVERYTHING is within easy hand reach!
-        if (showPanel)
-          Positioned(
-            left: 24,
-            right: 24,
-            bottom: AppConstants.dockHeight + 24,
-            child: _LowerReachRegistrationPanel(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        24,
+        10,
+        24,
+        AppConstants.dockHeight + 28,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          // Pure Display Header (shared calm top bar, ZERO unreachable top buttons!)
+          RepaintBoundary(
+            child: _DisplayHeader(
               dateKey: dateKey,
-              flatItems: flatItems,
-              activeEntry: activeEntry,
-              isEditingLeave: isEditingLeave,
-              checkin: checkin,
-              activeSeats: activeSeats,
-              excludedCount: cfg.excludedSeats.length,
+              expectedCount: expectedCount,
+              activeCount: activeSeats.length,
               leaveSeats: leaveSeats,
-              leaveSet: leaveSet,
-              onSelectLeave: () => setState(() => _pickingLeave = true),
-              onSelectItem: (id) => setState(() {
-                _pickingLeave = false;
-                _activeItemId = id;
-              }),
-              onClose: () => widget.onEditingChanged(false),
-              onOpenSeatSettings: widget.onOpenSeatSettings,
+              totalMissing: totalMissing,
+              itemCount: flatItems.length,
+              allDoneCount: allDoneCount,
+              registeringTitle: showRegisterPage
+                  ? (isEditingLeave
+                        ? '请假人员登记'
+                        : '${activeEntry.subject.name} · ${activeEntry.item.book}'
+                              '${activeEntry.item.detail.isNotEmpty ? ' ${activeEntry.item.detail}' : ''}')
+                  : null,
             ),
           ),
-      ],
+          const SizedBox(height: 16),
+
+          Expanded(
+            child: showRegisterPage
+                ? _FullPageRegisterView(
+                    key: const ValueKey('checkin-register-page'),
+                    dateKey: dateKey,
+                    flatItems: flatItems,
+                    activeEntry: activeEntry,
+                    isEditingLeave: isEditingLeave,
+                    checkin: checkin,
+                    activeSeats: activeSeats,
+                    excludedCount: cfg.excludedSeats.length,
+                    leaveSeats: leaveSeats,
+                    leaveSet: leaveSet,
+                    onSelectLeave: () => setState(() => _pickingLeave = true),
+                    onSelectItem: (id) => setState(() {
+                      _pickingLeave = false;
+                      _activeItemId = id;
+                    }),
+                    onFinish: () => widget.onEditingChanged(false),
+                    onOpenSeatSettings: widget.onOpenSeatSettings,
+                  )
+                : flatItems.isEmpty
+                ? _EmptyCheckinOverview(
+                    dateKey: dateKey,
+                    leaveSeats: leaveSeats,
+                    onSwitchToBoard: widget.onSwitchToBoard,
+                    onOpenLeave: widget.readOnly ? null : _openLeaveEditor,
+                  )
+                : _OverviewGrid(
+                    groups: groups,
+                    dateKey: dateKey,
+                    checkin: checkin,
+                    readOnly: widget.readOnly,
+                    onTapItem: _openItemEditor,
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }
 
 /// Pure Display Header at the top of the screen: high-readability for back-row students,
-/// intentionally containing ZERO buttons so nobody has to stretch to the top of the whiteboard.
+/// intentionally containing ZERO buttons so nobody has to stretch to the top edge.
 class _DisplayHeader extends StatelessWidget {
   const _DisplayHeader({
     required this.dateKey,
@@ -325,6 +248,7 @@ class _DisplayHeader extends StatelessWidget {
     required this.totalMissing,
     required this.itemCount,
     required this.allDoneCount,
+    this.registeringTitle,
   });
 
   final String dateKey;
@@ -334,15 +258,20 @@ class _DisplayHeader extends StatelessWidget {
   final int totalMissing;
   final int itemCount;
   final int allDoneCount;
+  final String? registeringTitle;
 
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
     final rel = ZuoyetieDateUtils.relativeBadge(dateKey);
     final allClear = itemCount > 0 && totalMissing == 0;
+    final isRegistering = registeringTitle != null;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+      padding: EdgeInsets.symmetric(
+        horizontal: 22,
+        vertical: isRegistering ? 12 : 16,
+      ),
       decoration: BoxDecoration(
         color: t.surfaceContainer,
         borderRadius: BorderRadius.circular(22),
@@ -353,11 +282,10 @@ class _DisplayHeader extends StatelessWidget {
         children: <Widget>[
           Wrap(
             spacing: 16,
-            runSpacing: 10,
+            runSpacing: 8,
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
-              // Big readable date + title
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
@@ -371,9 +299,9 @@ class _DisplayHeader extends StatelessWidget {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
-                      rel,
+                      isRegistering ? '登记中' : rel,
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w800,
                         color: t.onPrimaryContainer,
                       ),
@@ -381,9 +309,11 @@ class _DisplayHeader extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   Text(
-                    '${ZuoyetieDateUtils.formatDisplay(dateKey)}  ·  作业提交情况',
+                    isRegistering
+                        ? '${ZuoyetieDateUtils.formatDisplay(dateKey)}  ·  $registeringTitle'
+                        : '${ZuoyetieDateUtils.formatDisplay(dateKey)}  ·  作业提交情况',
                     style: TextStyle(
-                      fontSize: 22,
+                      fontSize: isRegistering ? 19 : 22,
                       fontWeight: FontWeight.w900,
                       color: t.onSurface,
                     ),
@@ -391,7 +321,6 @@ class _DisplayHeader extends StatelessWidget {
                 ],
               ),
 
-              // Big high-contrast summary metrics
               Wrap(
                 spacing: 10,
                 runSpacing: 8,
@@ -418,8 +347,7 @@ class _DisplayHeader extends StatelessWidget {
             ],
           ),
 
-          // Prominent Leave Strip (readable from back row when anyone is on leave)
-          if (leaveSeats.isNotEmpty) ...[
+          if (!isRegistering && leaveSeats.isNotEmpty) ...[
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
@@ -490,13 +418,596 @@ class _DisplayHeader extends StatelessWidget {
   }
 }
 
+/// Multi-column classroom overview grid (default view).
+class _OverviewGrid extends StatelessWidget {
+  const _OverviewGrid({
+    required this.groups,
+    required this.dateKey,
+    required this.checkin,
+    required this.readOnly,
+    required this.onTapItem,
+  });
+
+  final List<_SubjectGroup> groups;
+  final String dateKey;
+  final CheckinData checkin;
+  final bool readOnly;
+  final ValueChanged<String> onTapItem;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final cols = bounds.maxWidth >= 1120
+            ? math.min(3, groups.length)
+            : bounds.maxWidth >= 700
+            ? math.min(2, groups.length)
+            : 1;
+        final columns = List<List<_SubjectGroup>>.generate(
+          cols,
+          (_) => <_SubjectGroup>[],
+        );
+        final heights = List<int>.filled(cols, 0);
+        for (final g in groups) {
+          var best = 0;
+          for (var i = 1; i < cols; i++) {
+            if (heights[i] < heights[best]) best = i;
+          }
+          columns[best].add(g);
+          heights[best] += g.items.length + 1;
+        }
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              for (var c = 0; c < cols; c++) ...[
+                if (c > 0) const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      for (final g in columns[c]) ...[
+                        _SubjectOverviewCard(
+                          group: g,
+                          dateKey: dateKey,
+                          checkin: checkin,
+                          readOnly: readOnly,
+                          onTapItem: onTapItem,
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Native Full-Page Registration Workspace (clean M3 surface, zero modal shadow,
+/// with seat grid comfortably centered-low and all action/switching buttons anchored at the bottom).
+class _FullPageRegisterView extends ConsumerWidget {
+  const _FullPageRegisterView({
+    super.key,
+    required this.dateKey,
+    required this.flatItems,
+    required this.activeEntry,
+    required this.isEditingLeave,
+    required this.checkin,
+    required this.activeSeats,
+    required this.excludedCount,
+    required this.leaveSeats,
+    required this.leaveSet,
+    required this.onSelectLeave,
+    required this.onSelectItem,
+    required this.onFinish,
+    required this.onOpenSeatSettings,
+  });
+
+  final String dateKey;
+  final List<_IndexedHomework> flatItems;
+  final _IndexedHomework? activeEntry;
+  final bool isEditingLeave;
+  final CheckinData checkin;
+  final List<int> activeSeats;
+  final int excludedCount;
+  final List<int> leaveSeats;
+  final Set<int> leaveSet;
+  final VoidCallback onSelectLeave;
+  final ValueChanged<String> onSelectItem;
+  final VoidCallback onFinish;
+  final VoidCallback onOpenSeatSettings;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ctrl = ref.read(homeworkControllerProvider.notifier);
+    final t = ZuoyetieTokens.of(context);
+    final activeItem = activeEntry?.item;
+    final missingSeats = activeItem != null
+        ? checkin.effectiveMissingSeats(dateKey, activeItem.id)
+        : const <int>[];
+    final missingSet = missingSeats.toSet();
+    final currentIdx = activeItem == null
+        ? -1
+        : flatItems.indexWhere((e) => e.item.id == activeItem.id);
+
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final wide = bounds.maxWidth >= 860;
+
+        // Left pane: Clean list of Leave + Homework items, aligned to bottom reach
+        final selectorPane = RepaintBoundary(
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: t.surfaceContainer,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: t.outlineVariant.withValues(alpha: 0.7),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                // Push interactive list comfortably toward the middle/lower half when short
+                Expanded(
+                  child: ListView(
+                    padding: EdgeInsets.zero,
+                    children: <Widget>[
+                      // Leave selector card
+                      _RegisterListCard(
+                        key: const ValueKey('checkin-leave-tab'),
+                        icon: Icons.event_busy_rounded,
+                        badgeLabel: '请假',
+                        title: '请假人员登记',
+                        statusText: leaveSeats.isEmpty
+                            ? '无人请假'
+                            : '请假 ${leaveSeats.length} 人',
+                        statusColor: const Color(0xFFB57104),
+                        accent: const Color(0xFFD48806),
+                        selected: isEditingLeave,
+                        seats: leaveSeats,
+                        seatColor: const Color(0xFFD48806),
+                        onTap: onSelectLeave,
+                      ),
+                      const SizedBox(height: 10),
+                      for (final entry in flatItems) ...[
+                        Builder(
+                          builder: (context) {
+                            final m = checkin.effectiveMissingSeats(
+                              dateKey,
+                              entry.item.id,
+                            );
+                            final accent = entry.subject.accentForTheme(
+                              t.themeId,
+                            );
+                            return _RegisterListCard(
+                              key: ValueKey('checkin-target-${entry.item.id}'),
+                              icon: entry.subject.icon,
+                              badgeLabel: entry.subject.name,
+                              title:
+                                  '${entry.item.book}${entry.item.detail.isNotEmpty ? '  ${entry.item.detail}' : ''}',
+                              statusText: m.isEmpty ? '已齐' : '缺交 ${m.length}',
+                              statusColor: m.isEmpty
+                                  ? const Color(0xFF2E9E5B)
+                                  : t.error,
+                              accent: accent,
+                              selected:
+                                  !isEditingLeave &&
+                                  activeItem?.id == entry.item.id,
+                              seats: m,
+                              seatColor: t.error,
+                              onTap: () => onSelectItem(entry.item.id),
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        // Right pane: Spacious Seat Matrix + Bottom-Anchored Reachable Action Bar
+        final seatPane = RepaintBoundary(
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
+            decoration: BoxDecoration(
+              color: t.surfaceContainer,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: t.outlineVariant.withValues(alpha: 0.7),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                // Lightweight read-only legend strip (ZERO buttons at top!)
+                Row(
+                  children: <Widget>[
+                    Text(
+                      isEditingLeave
+                          ? '点选座位号标记今日请假'
+                          : '点选座位号登记缺交',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: t.onSurface,
+                      ),
+                    ),
+                    const Spacer(),
+                    _MiniLegend(
+                      color: t.surfaceContainerLow,
+                      borderColor: t.outlineVariant,
+                      label: isEditingLeave ? '在校' : '已交',
+                    ),
+                    if (!isEditingLeave) ...[
+                      const SizedBox(width: 12),
+                      _MiniLegend(
+                        color: t.error,
+                        borderColor: t.error,
+                        label: '缺交 (${missingSeats.length})',
+                      ),
+                    ],
+                    const SizedBox(width: 12),
+                    _MiniLegend(
+                      color: const Color(0xFFD48806),
+                      borderColor: const Color(0xFFD48806),
+                      label: '请假 (${leaveSeats.length})',
+                    ),
+                    if (excludedCount > 0) ...[
+                      const SizedBox(width: 12),
+                      Text(
+                        '已跳过 $excludedCount 座',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: t.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+
+                const SizedBox(height: 14),
+
+                // Seat Grid aligned comfortably toward lower-center reach
+                Expanded(
+                  child: activeSeats.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              const Text('当前所有座位均已排除，请先调整座位设置'),
+                              const SizedBox(height: 10),
+                              FilledButton.tonal(
+                                onPressed: onOpenSeatSettings,
+                                child: const Text('打开座位设置'),
+                              ),
+                            ],
+                          ),
+                        )
+                      : Align(
+                          alignment: Alignment.bottomCenter,
+                          child: LayoutBuilder(
+                            builder: (context, gridBounds) {
+                              final cols = (gridBounds.maxWidth / 82)
+                                  .floor()
+                                  .clamp(5, 10);
+                              return GridView.builder(
+                                shrinkWrap: true,
+                                itemCount: activeSeats.length,
+                                gridDelegate:
+                                    SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: cols,
+                                      mainAxisSpacing: 9,
+                                      crossAxisSpacing: 9,
+                                      childAspectRatio: 1.32,
+                                    ),
+                                itemBuilder: (context, idx) {
+                                  final seat = activeSeats[idx];
+                                  final isLeave = leaveSet.contains(seat);
+                                  final isMissing =
+                                      !isEditingLeave &&
+                                      !isLeave &&
+                                      missingSet.contains(seat);
+                                  return _TouchSeatTile(
+                                    key: ValueKey('seat-tile-$seat'),
+                                    seat: seat,
+                                    isLeave: isLeave,
+                                    isMissing: isMissing,
+                                    onTap: () {
+                                      if (isEditingLeave) {
+                                        ctrl.toggleLeaveSeat(dateKey, seat);
+                                      } else if (isLeave) {
+                                        showZuoyetieSnackBar(
+                                          context,
+                                          '$seat号已标记请假，可在左侧「请假人员登记」调整',
+                                          duration: const Duration(seconds: 2),
+                                        );
+                                      } else if (activeItem != null) {
+                                        ctrl.toggleMissingSeat(
+                                          dateKey,
+                                          activeItem.id,
+                                          seat,
+                                        );
+                                      }
+                                    },
+                                  );
+                                },
+                              );
+                            },
+                          ),
+                        ),
+                ),
+
+                const SizedBox(height: 14),
+
+                // Bottom-Most Reachable Action Strip (only essential actions!)
+                Container(
+                  key: const ValueKey('checkin-bottom-actions'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: t.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          isEditingLeave
+                              ? (leaveSeats.isEmpty
+                                    ? '当前无人请假'
+                                    : '已请假 ${leaveSeats.length} 人：${leaveSeats.map((s) => '$s号').join('、')}')
+                              : (missingSeats.isEmpty
+                                    ? '本项作业全员已交'
+                                    : '缺交 ${missingSeats.length} 人：${missingSeats.map((s) => '$s号').join('、')}'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: isEditingLeave
+                                ? const Color(0xFFB57104)
+                                : (missingSeats.isEmpty
+                                      ? const Color(0xFF2E9E5B)
+                                      : t.error),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      if (isEditingLeave && leaveSeats.isNotEmpty)
+                        TextButton(
+                          onPressed: () => ctrl.clearLeaveForDay(dateKey),
+                          child: const Text('清空请假'),
+                        )
+                      else if (!isEditingLeave &&
+                          activeItem != null &&
+                          missingSeats.isNotEmpty)
+                        TextButton(
+                          onPressed: () =>
+                              ctrl.clearMissingForItem(dateKey, activeItem.id),
+                          child: const Text('标为已齐'),
+                        ),
+                      if (flatItems.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        if (isEditingLeave)
+                          FilledButton.tonal(
+                            onPressed: () =>
+                                onSelectItem(flatItems.first.item.id),
+                            child: const Text('登记作业 →'),
+                          )
+                        else if (currentIdx >= 0 &&
+                            currentIdx < flatItems.length - 1)
+                          FilledButton.tonal(
+                            onPressed: () =>
+                                onSelectItem(flatItems[currentIdx + 1].item.id),
+                            child: const Text('下一项 →'),
+                          )
+                        else
+                          FilledButton.tonal(
+                            key: const ValueKey('checkin-panel-done'),
+                            onPressed: onFinish,
+                            child: const Text('查看总览'),
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        if (wide) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              SizedBox(
+                width: (bounds.maxWidth * 0.31).clamp(300.0, 390.0),
+                child: selectorPane,
+              ),
+              const SizedBox(width: 16),
+              Expanded(child: seatPane),
+            ],
+          );
+        }
+
+        return Column(
+          children: <Widget>[
+            Expanded(flex: 3, child: seatPane),
+            const SizedBox(height: 12),
+            SizedBox(height: 170, child: selectorPane),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _RegisterListCard extends StatelessWidget {
+  const _RegisterListCard({
+    super.key,
+    required this.icon,
+    required this.badgeLabel,
+    required this.title,
+    required this.statusText,
+    required this.statusColor,
+    required this.accent,
+    required this.selected,
+    required this.seats,
+    required this.seatColor,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String badgeLabel;
+  final String title;
+  final String statusText;
+  final Color statusColor;
+  final Color accent;
+  final bool selected;
+  final List<int> seats;
+  final Color seatColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ZuoyetieTokens.of(context);
+    return Material(
+      color: selected
+          ? accent.withValues(alpha: t.isDark ? 0.22 : 0.12)
+          : t.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(13),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: selected
+                  ? accent
+                  : t.outlineVariant.withValues(alpha: 0.55),
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(icon, size: 13, color: accent),
+                        const SizedBox(width: 4),
+                        Text(
+                          badgeLabel,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: accent,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      statusText,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: statusColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                  color: t.onSurface,
+                ),
+              ),
+              if (seats.isNotEmpty) ...[
+                const SizedBox(height: 7),
+                Wrap(
+                  spacing: 5,
+                  runSpacing: 5,
+                  children: <Widget>[
+                    for (final s in seats)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: seatColor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '$s号',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: seatColor,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Large, spacious subject card designed for back-row legibility on a classroom screen.
 class _SubjectOverviewCard extends StatelessWidget {
   const _SubjectOverviewCard({
     required this.group,
     required this.dateKey,
     required this.checkin,
-    required this.activeItemId,
     required this.readOnly,
     required this.onTapItem,
   });
@@ -504,7 +1015,6 @@ class _SubjectOverviewCard extends StatelessWidget {
   final _SubjectGroup group;
   final String dateKey;
   final CheckinData checkin;
-  final String? activeItemId;
   final bool readOnly;
   final ValueChanged<String> onTapItem;
 
@@ -536,7 +1046,6 @@ class _SubjectOverviewCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            // Subject Header
             Row(
               children: <Widget>[
                 Container(
@@ -585,10 +1094,7 @@ class _SubjectOverviewCard extends StatelessWidget {
                 ),
               ],
             ),
-
             const SizedBox(height: 14),
-
-            // Homework Items inside this Subject
             for (var i = 0; i < group.items.length; i++) ...[
               if (i > 0) const SizedBox(height: 10),
               Builder(
@@ -598,11 +1104,8 @@ class _SubjectOverviewCard extends StatelessWidget {
                     dateKey,
                     item.id,
                   );
-                  final selected = activeItemId == item.id;
                   return Material(
-                    color: selected
-                        ? accent.withValues(alpha: t.isDark ? 0.22 : 0.11)
-                        : t.surfaceContainerLow,
+                    color: t.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(16),
                     child: InkWell(
                       key: ValueKey('checkin-overview-item-${item.id}'),
@@ -613,10 +1116,7 @@ class _SubjectOverviewCard extends StatelessWidget {
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
-                            color: selected
-                                ? accent
-                                : t.outlineVariant.withValues(alpha: 0.45),
-                            width: selected ? 2 : 1,
+                            color: t.outlineVariant.withValues(alpha: 0.45),
                           ),
                         ),
                         child: Column(
@@ -710,309 +1210,6 @@ class _SubjectOverviewCard extends StatelessWidget {
               ),
             ],
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Lower-Half Reachable Touch Registration Drawer:
-/// - Positioned at the lower 55-60% of the screen (comfortable reach on wall-mounted whiteboards).
-/// - All switching pills (请假 / 各科作业) and Clear/Done buttons sit along the VERY BOTTOM row!
-class _LowerReachRegistrationPanel extends ConsumerWidget {
-  const _LowerReachRegistrationPanel({
-    required this.dateKey,
-    required this.flatItems,
-    required this.activeEntry,
-    required this.isEditingLeave,
-    required this.checkin,
-    required this.activeSeats,
-    required this.excludedCount,
-    required this.leaveSeats,
-    required this.leaveSet,
-    required this.onSelectLeave,
-    required this.onSelectItem,
-    required this.onClose,
-    required this.onOpenSeatSettings,
-  });
-
-  final String dateKey;
-  final List<_IndexedHomework> flatItems;
-  final _IndexedHomework? activeEntry;
-  final bool isEditingLeave;
-  final CheckinData checkin;
-  final List<int> activeSeats;
-  final int excludedCount;
-  final List<int> leaveSeats;
-  final Set<int> leaveSet;
-  final VoidCallback onSelectLeave;
-  final ValueChanged<String> onSelectItem;
-  final VoidCallback onClose;
-  final VoidCallback onOpenSeatSettings;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final ctrl = ref.read(homeworkControllerProvider.notifier);
-    final t = ZuoyetieTokens.of(context);
-    final screenH = MediaQuery.sizeOf(context).height;
-    final panelHeight = (screenH * 0.56).clamp(360.0, 520.0);
-
-    final activeItem = activeEntry?.item;
-    final missingSeats = activeItem != null
-        ? checkin.effectiveMissingSeats(dateKey, activeItem.id)
-        : const <int>[];
-    final missingSet = missingSeats.toSet();
-
-    return RepaintBoundary(
-      child: Material(
-        key: const ValueKey('checkin-lower-panel'),
-        color: t.surface,
-        elevation: 20,
-        shadowColor: Colors.black.withValues(alpha: t.isDark ? 0.55 : 0.24),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(26),
-          side: BorderSide(color: t.outlineVariant.withValues(alpha: 0.8)),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(
-          height: panelHeight,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                // Top Info Strip of Lower Panel (read-only status + legend, no buttons!)
-                Row(
-                  children: <Widget>[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isEditingLeave
-                            ? const Color(0xFFD48806).withValues(alpha: 0.16)
-                            : t.error.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: Text(
-                        isEditingLeave ? '正在登记请假' : '正在登记缺交',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                          color: isEditingLeave
-                              ? const Color(0xFFB57104)
-                              : t.error,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        isEditingLeave
-                            ? (leaveSeats.isEmpty
-                                  ? '点击下方座位号标记今日请假'
-                                  : '已请假 ${leaveSeats.length} 人：${leaveSeats.map((s) => '$s号').join('、')}')
-                            : '${activeEntry!.subject.name} · ${activeItem!.book}${activeItem.detail.isNotEmpty ? ' ${activeItem.detail}' : ''}'
-                                  '${missingSeats.isEmpty ? '（全员已交）' : ' · 缺 ${missingSeats.length} 人：${missingSeats.map((s) => '$s号').join('、')}'}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: t.onSurface,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    _MiniLegend(
-                      color: t.error,
-                      label: '缺交',
-                    ),
-                    const SizedBox(width: 10),
-                    const _MiniLegend(
-                      color: Color(0xFFD48806),
-                      label: '请假',
-                    ),
-                    if (excludedCount > 0) ...[
-                      const SizedBox(width: 10),
-                      Text(
-                        '已跳过 $excludedCount 座',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: t.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-
-                const SizedBox(height: 12),
-
-                // Big Touch-Friendly Seat Number Grid (middle of lower half)
-                Expanded(
-                  child: activeSeats.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              const Text('当前所有座位均已排除，请先调整座位设置'),
-                              const SizedBox(height: 10),
-                              FilledButton.tonal(
-                                onPressed: onOpenSeatSettings,
-                                child: const Text('打开座位设置'),
-                              ),
-                            ],
-                          ),
-                        )
-                      : LayoutBuilder(
-                          builder: (context, gridBounds) {
-                            final cols = (gridBounds.maxWidth / 92)
-                                .floor()
-                                .clamp(6, 12);
-                            return GridView.builder(
-                              itemCount: activeSeats.length,
-                              gridDelegate:
-                                  SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: cols,
-                                    mainAxisSpacing: 8,
-                                    crossAxisSpacing: 8,
-                                    childAspectRatio: 1.55,
-                                  ),
-                              itemBuilder: (context, idx) {
-                                final seat = activeSeats[idx];
-                                final isLeave = leaveSet.contains(seat);
-                                final isMissing =
-                                    !isEditingLeave &&
-                                    !isLeave &&
-                                    missingSet.contains(seat);
-                                return _TouchSeatTile(
-                                  key: ValueKey('seat-tile-$seat'),
-                                  seat: seat,
-                                  isLeave: isLeave,
-                                  isMissing: isMissing,
-                                  onTap: () {
-                                    if (isEditingLeave) {
-                                      ctrl.toggleLeaveSeat(dateKey, seat);
-                                    } else if (isLeave) {
-                                      showZuoyetieSnackBar(
-                                        context,
-                                        '$seat号已请假，点左下角「请假」可修改',
-                                        duration: const Duration(seconds: 2),
-                                      );
-                                    } else if (activeItem != null) {
-                                      ctrl.toggleMissingSeat(
-                                        dateKey,
-                                        activeItem.id,
-                                        seat,
-                                      );
-                                    }
-                                  },
-                                );
-                              },
-                            );
-                          },
-                        ),
-                ),
-
-                const SizedBox(height: 12),
-
-                // Bottom-Most Reachable Strip: Target Switcher Pills + Clear + Done
-                SizedBox(
-                  height: 48,
-                  child: Row(
-                    children: <Widget>[
-                      // Scrollable target pills (请假 + every homework item)
-                      Expanded(
-                        child: ListView(
-                          scrollDirection: Axis.horizontal,
-                          children: <Widget>[
-                            _BottomTargetPill(
-                              key: const ValueKey('checkin-leave-tab'),
-                              label: leaveSeats.isEmpty
-                                  ? '请假登记'
-                                  : '请假 (${leaveSeats.length})',
-                              icon: Icons.event_busy_rounded,
-                              accent: const Color(0xFFD48806),
-                              selected: isEditingLeave,
-                              onTap: onSelectLeave,
-                            ),
-                            for (final entry in flatItems) ...[
-                              const SizedBox(width: 8),
-                              Builder(
-                                builder: (context) {
-                                  final m = checkin.effectiveMissingSeats(
-                                    dateKey,
-                                    entry.item.id,
-                                  );
-                                  final accent = entry.subject.accentForTheme(
-                                    t.themeId,
-                                  );
-                                  return _BottomTargetPill(
-                                    key: ValueKey(
-                                      'checkin-target-${entry.item.id}',
-                                    ),
-                                    label:
-                                        '${entry.subject.name} · ${entry.item.book}'
-                                        '${m.isEmpty ? '' : ' (${m.length})'}',
-                                    icon: entry.subject.icon,
-                                    accent: accent,
-                                    selected:
-                                        !isEditingLeave &&
-                                        activeItem?.id == entry.item.id,
-                                    onTap: () => onSelectItem(entry.item.id),
-                                  );
-                                },
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(width: 12),
-
-                      // Clear current target (only shown when non-empty)
-                      if (isEditingLeave && leaveSeats.isNotEmpty)
-                        TextButton(
-                          onPressed: () => ctrl.clearLeaveForDay(dateKey),
-                          child: const Text('清空请假'),
-                        )
-                      else if (!isEditingLeave &&
-                          activeItem != null &&
-                          missingSeats.isNotEmpty)
-                        TextButton(
-                          onPressed: () =>
-                              ctrl.clearMissingForItem(dateKey, activeItem.id),
-                          child: const Text('标为已齐'),
-                        ),
-
-                      const SizedBox(width: 6),
-
-                      // Primary Done button at easiest bottom-right corner
-                      FilledButton.icon(
-                        key: const ValueKey('checkin-panel-done'),
-                        onPressed: onClose,
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(106, 46),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        icon: const Icon(Icons.check_rounded, size: 19),
-                        label: const Text(
-                          '完成',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
         ),
       ),
     );
@@ -1178,65 +1375,6 @@ class _TouchSeatTile extends StatelessWidget {
   }
 }
 
-class _BottomTargetPill extends StatelessWidget {
-  const _BottomTargetPill({
-    super.key,
-    required this.label,
-    required this.icon,
-    required this.accent,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final Color accent;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ZuoyetieTokens.of(context);
-    return Material(
-      color: selected ? accent : t.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? accent : t.outlineVariant.withValues(alpha: 0.7),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(
-                icon,
-                size: 17,
-                color: selected ? Colors.white : accent,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: selected ? Colors.white : t.onSurface,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _MetricChip extends StatelessWidget {
   const _MetricChip({
     required this.label,
@@ -1284,8 +1422,14 @@ class _MetricChip extends StatelessWidget {
 }
 
 class _MiniLegend extends StatelessWidget {
-  const _MiniLegend({required this.color, required this.label});
+  const _MiniLegend({
+    required this.color,
+    required this.borderColor,
+    required this.label,
+  });
+
   final Color color;
+  final Color borderColor;
   final String label;
 
   @override
@@ -1295,14 +1439,15 @@ class _MiniLegend extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         Container(
-          width: 10,
-          height: 10,
+          width: 11,
+          height: 11,
           decoration: BoxDecoration(
             color: color,
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: BorderRadius.circular(3.5),
+            border: Border.all(color: borderColor),
           ),
         ),
-        const SizedBox(width: 4),
+        const SizedBox(width: 5),
         Text(
           label,
           style: TextStyle(
