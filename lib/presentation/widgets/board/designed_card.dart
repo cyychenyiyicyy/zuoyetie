@@ -21,6 +21,7 @@ class DesignedCard extends StatelessWidget {
     required this.font,
     this.theme,
     this.selected,
+    this.selectedParts = const <CardPart>{},
     this.onSelect,
     this.onMove,
     this.onPlace,
@@ -37,6 +38,7 @@ class DesignedCard extends StatelessWidget {
   final BubbleThemeSpec? theme;
   final double font;
   final CardPart? selected;
+  final Set<CardPart> selectedParts;
   final ValueChanged<CardPart>? onSelect;
   final void Function(CardPart part, double dx, double dy)? onMove;
   final void Function(CardPart part, double x, double y, double width)? onPlace;
@@ -284,8 +286,18 @@ class DesignedCard extends StatelessWidget {
                     visual = Opacity(opacity: spec.opacity, child: visual);
                   }
 
-                  final active = p == selected && row <= 0 && !spec.locked;
-                  if (active && onTransform != null) {
+                  final isMultiMember =
+                      selectedParts.contains(p) && row <= 0 && !spec.locked;
+                  final active =
+                      (p == selected || isMultiMember) &&
+                      row <= 0 &&
+                      !spec.locked;
+                  final showHandles =
+                      p == selected &&
+                      selectedParts.length <= 1 &&
+                      row <= 0 &&
+                      !spec.locked;
+                  if (showHandles && onTransform != null) {
                     const handle = 21.0;
                     final left = (x + w - handle / 2)
                         .clamp(

@@ -22,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:zuoyetie/application/providers/homework_controller.dart';
 import 'package:zuoyetie/core/theme/app_theme.dart';
 import 'package:zuoyetie/core/utils/date_utils.dart';
+import 'package:zuoyetie/domain/entities/checkin_models.dart';
 import 'package:zuoyetie/domain/entities/homework_db.dart';
 import 'package:zuoyetie/domain/entities/card_style.dart';
 import 'package:zuoyetie/domain/entities/homework_item.dart';
@@ -57,8 +58,27 @@ class _InMemoryHomeworkRepo implements HomeworkRepository {
 HomeworkDb _samplePopulatedDb(String themeId) {
   final today = ZuoyetieDateUtils.todayKey();
   final yesterday = ZuoyetieDateUtils.shiftKey(today, -1);
+  final defaultCheckin = ZuoyetieDateUtils.defaultCheckinDateKey();
   return HomeworkDb(
     prefs: UserPrefs(theme: themeId, scale: 1.0),
+    checkin: CheckinData(
+      seatConfig: const ClassSeatConfig(seatCount: 48, excludedSeats: [12, 30]),
+      days: <String, DayCheckinRecord>{
+        defaultCheckin: const DayCheckinRecord(
+          leaveSeats: <int>[7, 23],
+          missingByItem: <String, List<int>>{
+            'ym1': <int>[5, 18, 32],
+            'yc1': <int>[9],
+          },
+        ),
+        today: const DayCheckinRecord(
+          leaveSeats: <int>[7],
+          missingByItem: <String, List<int>>{
+            'm1': <int>[5, 18],
+          },
+        ),
+      },
+    ),
     cardBg: const <String, CardBgConfig>{
       'chinese': CardBgConfig(on: 1, theme: 'sakura'),
       'math': CardBgConfig(on: 1, theme: 'sky'),
@@ -156,12 +176,39 @@ HomeworkDb _samplePopulatedDb(String themeId) {
       },
       yesterday: <String, List<HomeworkItem>>{
         'math': const <HomeworkItem>[
-          HomeworkItem(id: 'ym1', book: '练习册', detail: 'P16-17', ts: 1),
+          HomeworkItem(
+            id: 'ym1',
+            book: '练习册',
+            detail: 'P16-17',
+            due: '早读交',
+            ts: 1,
+          ),
         ],
         'chinese': const <HomeworkItem>[
           HomeworkItem(id: 'yc1', book: '默写', detail: '《登高》', ts: 2),
         ],
+        'english': const <HomeworkItem>[
+          HomeworkItem(id: 'ye1', book: '阳光课堂', detail: 'P28-29', ts: 3),
+        ],
       },
+      if (defaultCheckin != yesterday)
+        defaultCheckin: <String, List<HomeworkItem>>{
+          'math': const <HomeworkItem>[
+            HomeworkItem(
+              id: 'ym1',
+              book: '练习册',
+              detail: 'P16-17',
+              due: '周一早读交',
+              ts: 1,
+            ),
+          ],
+          'chinese': const <HomeworkItem>[
+            HomeworkItem(id: 'yc1', book: '默写', detail: '《登高》', ts: 2),
+          ],
+          'english': const <HomeworkItem>[
+            HomeworkItem(id: 'ye1', book: '阳光课堂', detail: 'P28-29', ts: 3),
+          ],
+        },
     },
   );
 }
@@ -540,6 +587,29 @@ void main() {
         ),
       );
       await _captureToFile(tester, k7, '07-mini-window.png');
+
+      // 8. Check-in Mode (登记模式) + Seat Settings + Multi-select Card Studio
+      final k8 = await mountApp(
+        sceneId: '38-checkin-mode',
+        size: const Size(1440, 900),
+        db: lightDb,
+        home: const MainBoardScreen(),
+      );
+      await click(find.byKey(const ValueKey('dock-mode-checkin')));
+      await _captureToFile(tester, k8, '38-checkin-mode.png');
+
+      await click(find.text('座位设置').first);
+      await _captureToFile(tester, k8, '39-checkin-settings.png');
+      await click(find.text('卡片样式').first);
+      await click(find.byKey(const ValueKey('toggle-multi-subject-style')));
+      await click(find.text('语文').last);
+      await click(find.text('数学').last);
+      await _captureToFile(tester, k8, '40-card-studio-multi-subjects.png');
+      await click(find.byKey(const ValueKey('batch-design-subjects')));
+      await click(find.byKey(const ValueKey('add-caption-btn')));
+      await click(find.byKey(const ValueKey('studio-multi-part-toggle')));
+      await click(find.byKey(const ValueKey('-1-title')));
+      await _captureToFile(tester, k8, '41-card-studio-canva-multi.png');
     },
     skip: !enabled,
   );

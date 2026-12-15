@@ -5,18 +5,37 @@ import '../../../application/providers/homework_controller.dart';
 import '../../../core/constants/subjects.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/id_generator.dart';
+import '../../../domain/entities/homework_db.dart';
 import '../../../domain/entities/subject_profile.dart';
 import '../../common/modal_dialog_helper.dart';
 import 'card_studio.dart';
 
-class SubjectSettings extends ConsumerWidget {
-  const SubjectSettings({super.key, this.studio = false});
+class SubjectSettings extends ConsumerStatefulWidget {
+  const SubjectSettings({
+    super.key,
+    this.studio = false,
+    this.scrollable = false,
+  });
   final bool studio;
+  final bool scrollable;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SubjectSettings> createState() => _SubjectSettingsState();
+}
+
+class _SubjectSettingsState extends ConsumerState<SubjectSettings> {
+  bool _multiSelect = false;
+  final Set<String> _selectedIds = <String>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final studio = widget.studio;
     final db = ref.watch(homeworkControllerProvider).db;
     final ctrl = ref.read(homeworkControllerProvider.notifier);
     final t = ZuoyetieTokens.of(context);
+    final validIds = db.subjects.map((s) => s.id).toSet();
+    _selectedIds.removeWhere((id) => !validIds.contains(id));
+
     void edit([SubjectConfig? sub]) {
       showZuoyetieDialog<void>(
         context: context,
@@ -24,12 +43,27 @@ class SubjectSettings extends ConsumerWidget {
       );
     }
 
-    void design(SubjectConfig s) {
+    void design(SubjectConfig s, {List<SubjectConfig>? targets}) {
       showZuoyetieDialog<void>(
         context: context,
-        builder: (_) => CardStudio(subject: s),
+        builder: (_) => CardStudio(subject: s, targetSubjects: targets),
         barrierDismissible: false,
       );
+    }
+
+    void toggleMulti() {
+      setState(() {
+        _multiSelect = !_multiSelect;
+        if (!_multiSelect) _selectedIds.clear();
+      });
+    }
+
+    void openBatchDesign() {
+      final picked = db.subjects
+          .where((s) => _selectedIds.contains(s.id))
+          .toList();
+      if (picked.isEmpty) return;
+      design(picked.first, targets: picked);
     }
 
     return Column(
@@ -40,12 +74,49 @@ class SubjectSettings extends ConsumerWidget {
             Expanded(
               child: Text(
                 studio
-                    ? '选择科目，分别设置背景、布局与显示字段。'
+                    ? (_multiSelect
+                          ? '已选 ${_selectedIds.length} 个科目，可一键统一设置卡片样式与布局'
+                          : '点击科目单独设计，或开启「多选统一设置」批量美化多个科目')
                     : '${db.subjects.length} 个科目 · 轮盘和快捷录入同步更新',
                 style: TextStyle(color: t.onSurfaceVariant),
               ),
             ),
-            if (!studio)
+            if (studio) ...[
+              if (_multiSelect) ...[
+                TextButton(
+                  onPressed: () => setState(() {
+                    if (_selectedIds.length == db.subjects.length) {
+                      _selectedIds.clear();
+                    } else {
+                      _selectedIds
+                        ..clear()
+                        ..addAll(db.subjects.map((s) => s.id));
+                    }
+                  }),
+                  child: Text(
+                    _selectedIds.length == db.subjects.length ? '取消全选' : '全选',
+                  ),
+                ),
+                const SizedBox(width: 4),
+                FilledButton.icon(
+                  key: const ValueKey('batch-design-subjects'),
+                  onPressed: _selectedIds.isEmpty ? null : openBatchDesign,
+                  icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
+                  label: Text('统一编辑 (${_selectedIds.length})'),
+                ),
+                const SizedBox(width: 6),
+                OutlinedButton(
+                  onPressed: toggleMulti,
+                  child: const Text('退出多选'),
+                ),
+              ] else
+                FilledButton.tonalIcon(
+                  key: const ValueKey('toggle-multi-subject-style'),
+                  onPressed: toggleMulti,
+                  icon: const Icon(Icons.checklist_rounded, size: 18),
+                  label: const Text('多选统一设置'),
+                ),
+            ] else
               FilledButton.icon(
                 onPressed: edit,
                 icon: const Icon(Icons.add_rounded),
@@ -54,87 +125,20 @@ class SubjectSettings extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 14),
-        for (final s in db.subjects)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Material(
-              color: t.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(16),
-              clipBehavior: Clip.antiAlias,
-              child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 4,
-                ),
-                onTap: () => studio ? design(s) : edit(s),
-                leading: CircleAvatar(
-                  backgroundColor: s
-                      .accentForTheme(t.themeId)
-                      .withValues(alpha: .12),
-                  child: Icon(
-                    s.icon,
-                    color: t.subjectIconForeground(s.accentForTheme(t.themeId)),
-                  ),
-                ),
-                title: Text(
-                  s.name,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  studio
-                      ? (db.styles.containsKey(s.id)
-                            ? ((db.styles[s.id]?.stickers.length ?? 0) > 0
-                                  ? '自定义布局 · ${db.styles[s.id]!.stickers.length} 张贴纸'
-                                  : '自定义布局')
-                            : db.cardBg.containsKey(s.id)
-                            ? '主题背景'
-                            : '默认卡片')
-                      : '${db.booksOf(s.id).length} 本作业本 · ${db.wordsOf(s.id).length} 个任务词',
-                ),
-                trailing: studio
-                    ? OutlinedButton(
-                        onPressed: () => design(s),
-                        child: const Text('设计卡片'),
-                      )
-                    : Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          FilledButton.tonal(
-                            onPressed: () => showZuoyetieDialog<void>(
-                              context: context,
-                              builder: (_) => BookSettings(subject: s),
-                            ),
-                            child: const Text('作业本设置'),
-                          ),
-                          IconButton(
-                            tooltip: '修改科目',
-                            onPressed: () => edit(s),
-                            icon: const Icon(Icons.edit_outlined, size: 20),
-                          ),
-                          IconButton(
-                            tooltip: '删除科目',
-                            onPressed: db.subjects.length <= 1
-                                ? null
-                                : () async {
-                                    if (await confirmAction(
-                                      context,
-                                      '删除${s.name}？',
-                                      '将从选科入口移除，保留历史作业和设置。可从已删除科目中恢复。',
-                                      '删除',
-                                    )) {
-                                      await ctrl.archiveSubject(s.id, true);
-                                    }
-                                  },
-                            icon: const Icon(
-                              Icons.delete_outline_rounded,
-                              size: 20,
-                            ),
-                          ),
-                        ],
-                      ),
-              ),
+        if (widget.scrollable)
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: <Widget>[
+                for (final s in db.subjects)
+                  _buildSubjectTile(context, t, db, ctrl, s, studio, edit, design),
+              ],
             ),
-          ),
+          )
+        else ...[
+          for (final s in db.subjects)
+            _buildSubjectTile(context, t, db, ctrl, s, studio, edit, design),
+        ],
         if (!studio && db.archived.isNotEmpty)
           ExpansionTile(
             title: Text('已删除科目（${db.archived.length}）'),
@@ -150,6 +154,127 @@ class SubjectSettings extends ConsumerWidget {
             ],
           ),
       ],
+    );
+  }
+
+  Widget _buildSubjectTile(
+    BuildContext context,
+    ZuoyetieTokens t,
+    HomeworkDb db,
+    HomeworkController ctrl,
+    SubjectConfig s,
+    bool studio,
+    void Function([SubjectConfig?]) edit,
+    void Function(SubjectConfig, {List<SubjectConfig>? targets}) design,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: studio && _multiSelect && _selectedIds.contains(s.id)
+            ? t.primaryContainer.withValues(alpha: 0.45)
+            : t.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 4,
+          ),
+          onTap: () {
+            if (studio && _multiSelect) {
+              setState(() {
+                if (!_selectedIds.remove(s.id)) {
+                  _selectedIds.add(s.id);
+                }
+              });
+            } else if (studio) {
+              design(s);
+            } else {
+              edit(s);
+            }
+          },
+          leading: studio && _multiSelect
+              ? Checkbox(
+                  value: _selectedIds.contains(s.id),
+                  onChanged: (_) => setState(() {
+                    if (!_selectedIds.remove(s.id)) {
+                      _selectedIds.add(s.id);
+                    }
+                  }),
+                )
+              : CircleAvatar(
+                  backgroundColor: s
+                      .accentForTheme(t.themeId)
+                      .withValues(alpha: .12),
+                  child: Icon(
+                    s.icon,
+                    color: t.subjectIconForeground(s.accentForTheme(t.themeId)),
+                  ),
+                ),
+          title: Text(
+            s.name,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          subtitle: Text(
+            studio
+                ? (db.styles.containsKey(s.id)
+                      ? ((db.styles[s.id]?.stickers.length ?? 0) > 0
+                            ? '自定义布局 · ${db.styles[s.id]!.stickers.length} 张贴纸'
+                            : '自定义布局')
+                      : db.cardBg.containsKey(s.id)
+                      ? '主题背景'
+                      : '默认卡片')
+                : '${db.booksOf(s.id).length} 本作业本 · ${db.wordsOf(s.id).length} 个任务词',
+          ),
+          trailing: studio
+              ? (_multiSelect
+                    ? Icon(
+                        s.icon,
+                        color: s.accentForTheme(t.themeId),
+                        size: 20,
+                      )
+                    : OutlinedButton(
+                        onPressed: () => design(s),
+                        child: const Text('设计卡片'),
+                      ))
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FilledButton.tonal(
+                      onPressed: () => showZuoyetieDialog<void>(
+                        context: context,
+                        builder: (_) => BookSettings(subject: s),
+                      ),
+                      child: const Text('作业本设置'),
+                    ),
+                    IconButton(
+                      tooltip: '修改科目',
+                      onPressed: () => edit(s),
+                      icon: const Icon(Icons.edit_outlined, size: 20),
+                    ),
+                    IconButton(
+                      tooltip: '删除科目',
+                      onPressed: db.subjects.length <= 1
+                          ? null
+                          : () async {
+                              if (await confirmAction(
+                                context,
+                                '删除${s.name}？',
+                                '将从选科入口移除，保留历史作业和设置。可从已删除科目中恢复。',
+                                '删除',
+                              )) {
+                                await ctrl.archiveSubject(s.id, true);
+                              }
+                            },
+                      icon: const Icon(
+                        Icons.delete_outline_rounded,
+                        size: 20,
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
     );
   }
 }

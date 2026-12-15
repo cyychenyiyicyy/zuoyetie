@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,10 +16,22 @@ import '../board/designed_card.dart';
 import '../board/sticker_canvas.dart';
 import 'background_market_dialog.dart';
 
+enum _StudioRailTool { elements, stickers, background, layers }
+
 class CardStudio extends ConsumerStatefulWidget {
-  const CardStudio({super.key, required this.subject, this.chooseStickers});
+  const CardStudio({
+    super.key,
+    required this.subject,
+    this.targetSubjects,
+    this.chooseStickers,
+  });
+
   final Future<List<XFile>> Function()? chooseStickers;
   final SubjectConfig subject;
+
+  /// When non-empty with >1 subject, saving applies this style uniformly to all targets.
+  final List<SubjectConfig>? targetSubjects;
+
   @override
   ConsumerState<CardStudio> createState() => _StudioState();
 }
@@ -27,12 +40,31 @@ class _StudioState extends ConsumerState<CardStudio> {
   late final ValueNotifier<CardStyle> _draftNotifier;
   CardStyle get draft => _draftNotifier.value;
   set draft(CardStyle value) => _draftNotifier.value = value;
+
   String? theme;
   CardPart? selected;
+  final Set<CardPart> _selectedParts = <CardPart>{};
+  bool _multiSelectMode = false;
+
+  int? stickerIndex;
+  bool stickerTab = false;
+  bool importing = false;
+  bool? drawerOpen;
+  _StudioRailTool _railTool = _StudioRailTool.elements;
+
   bool sample = false;
   bool saving = false;
   String error = '';
   final caption = TextEditingController();
+
+  List<SubjectConfig> get _targets {
+    final list = widget.targetSubjects;
+    if (list != null && list.isNotEmpty) return list;
+    return <SubjectConfig>[widget.subject];
+  }
+
+  bool get _isBatchSubjects => _targets.length > 1;
+  bool get _isMultiParts => _selectedParts.length > 1;
 
   @override
   void initState() {
@@ -46,6 +78,7 @@ class _StudioState extends ConsumerState<CardStudio> {
     stickerIndex = null;
     stickerTab = false;
     selected = null;
+    _selectedParts.clear();
     var loaded = db.styles[id] ?? CardStyle.fromJson(null);
     theme = db.cardBg[id]?.theme;
     loaded = loaded.editableTheme(theme);
@@ -65,6 +98,10 @@ class _StudioState extends ConsumerState<CardStudio> {
   }
 
   void change(String key, dynamic value) {
+    if (_isMultiParts) {
+      changeMulti(key, value);
+      return;
+    }
     final next = draft.change(key, value, part: selected);
     if (key == 'visible' || key == 'locked' || key == 'layer') {
       setState(() => _draftNotifier.value = next);
@@ -73,26 +110,171 @@ class _StudioState extends ConsumerState<CardStudio> {
     }
   }
 
-  int? stickerIndex;
-  bool stickerTab = false;
-  bool importing = false;
-  bool? layersOpen;
+  void changeMulti(String key, dynamic value) {
+    var next = draft;
+    for (final p in _selectedParts) {
+      next = next.change(key, value, part: p);
+    }
+    if (key == 'visible' || key == 'locked' || key == 'layer') {
+      setState(() => _draftNotifier.value = next);
+    } else {
+      _updateDraftFast(next);
+    }
+  }
 
-  void selectPart(CardPart? value) {
-    if (selected == value && stickerIndex == null && !stickerTab) return;
+  void _alignSelectedParts(double targetX, int targetAlign) {
+    var next = draft;
+    for (final p in _selectedParts) {
+      next = next
+          .change('x', targetX, part: p)
+          .change('align', targetAlign, part: p);
+    }
+    _updateDraftFast(next);
+  }
+
+  bool _isMultiModifierHeld() {
+    final keys = HardwareKeyboard.instance.logicalKeysPressed;
+    return keys.contains(LogicalKeyboardKey.shiftLeft) ||
+        keys.contains(LogicalKeyboardKey.shiftRight) ||
+        keys.contains(LogicalKeyboardKey.controlLeft) ||
+        keys.contains(LogicalKeyboardKey.controlRight) ||
+        keys.contains(LogicalKeyboardKey.metaLeft) ||
+        keys.contains(LogicalKeyboardKey.metaRight);
+  }
+
+  void selectPart(CardPart? value, {bool? forceToggle}) {
+    if (value == null) {
+      if (selected == null &&
+          _selectedParts.isEmpty &&
+          stickerIndex == null &&
+          !stickerTab) {
+        return;
+      }
+      setState(() {
+        selected = null;
+        _selectedParts.clear();
+        stickerIndex = null;
+        stickerTab = false;
+      });
+      return;
+    }
+
+    final shouldToggle =
+        forceToggle ?? (_multiSelectMode || _isMultiModifierHeld());
     setState(() {
-      selected = value;
       stickerIndex = null;
       stickerTab = false;
+      if (shouldToggle) {
+        if (_selectedParts.contains(value)) {
+          _selectedParts.remove(value);
+          selected = _selectedParts.isEmpty ? null : _selectedParts.last;
+        } else {
+          if (selected != null && _selectedParts.isEmpty) {
+            _selectedParts.add(selected!);
+          }
+          _selectedParts.add(value);
+          selected = value;
+        }
+      } else {
+        _selectedParts
+          ..clear()
+          ..add(value);
+        selected = value;
+      }
     });
   }
 
   void selectSticker(int? index) {
-    if (stickerTab && stickerIndex == index && selected == null) return;
     setState(() {
       stickerTab = true;
       stickerIndex = index;
       selected = null;
+      _selectedParts.clear();
+      _railTool = _StudioRailTool.stickers;
+    });
+  }
+
+  void _addOrActivateCaption() {
+    var next = draft.change('visible', true, part: CardPart.caption);
+    if (next.caption.trim().isEmpty) {
+      const starter = '认真完成，按时上交';
+      next = next.change('caption', starter);
+      caption.text = starter;
+    }
+    setState(() {
+      draft = next;
+      selected = CardPart.caption;
+      _selectedParts
+        ..clear()
+        ..add(CardPart.caption);
+      stickerTab = false;
+      stickerIndex = null;
+    });
+  }
+
+  void _addOrSelectElement(CardPart part) {
+    final current = draft.elements[part]!;
+    if (!current.visible) {
+      var next = draft.change('visible', true, part: part);
+      if (part == CardPart.caption && next.caption.trim().isEmpty) {
+        const starter = '认真完成，按时上交';
+        next = next.change('caption', starter);
+        caption.text = starter;
+      }
+      setState(() {
+        draft = next;
+        selected = part;
+        _selectedParts
+          ..clear()
+          ..add(part);
+        stickerTab = false;
+        stickerIndex = null;
+      });
+    } else {
+      selectPart(part);
+    }
+  }
+
+  void _applyPreset(String presetId) {
+    var next = draft.autoLayout();
+    switch (presetId) {
+      case 'classic':
+        next = next
+            .change('radius', 20.0)
+            .change('stripe', false)
+            .change('divider', true)
+            .change('visible', true, part: CardPart.number)
+            .change('visible', true, part: CardPart.lesson)
+            .change('visible', true, part: CardPart.due)
+            .change('visible', true, part: CardPart.note)
+            .change('size', CardPart.title.size, part: CardPart.title)
+            .change('size', CardPart.book.size, part: CardPart.book)
+            .change('size', CardPart.detail.size, part: CardPart.detail);
+      case 'large':
+        next = next
+            .change('radius', 22.0)
+            .change('stripe', true)
+            .change('size', 1.45, part: CardPart.title)
+            .change('size', 1.18, part: CardPart.book)
+            .change('size', 1.22, part: CardPart.detail)
+            .change('bold', true, part: CardPart.detail);
+      case 'minimal':
+        next = next
+            .change('radius', 18.0)
+            .change('divider', false)
+            .change('stripe', false)
+            .change('visible', false, part: CardPart.source)
+            .change('visible', false, part: CardPart.lesson)
+            .change('visible', true, part: CardPart.book)
+            .change('visible', true, part: CardPart.detail)
+            .change('visible', true, part: CardPart.due);
+    }
+    setState(() {
+      draft = next;
+      selected = null;
+      _selectedParts.clear();
+      stickerTab = false;
+      stickerIndex = null;
     });
   }
 
@@ -163,14 +345,393 @@ class _StudioState extends ConsumerState<CardStudio> {
     }
   }
 
-  Widget layerPanel(ZuoyetieTokens t) {
+  Future<void> pickImage() async {
+    const formats = XTypeGroup(
+      label: '图片',
+      extensions: ['png', 'jpg', 'jpeg', 'webp'],
+    );
+    final file = await openFile(acceptedTypeGroups: const [formats]);
+    if (file == null) return;
+    try {
+      if (await file.length() > 15 * 1024 * 1024) throw const FormatException();
+      final bytes = await file.readAsBytes();
+      final codec = await ui.instantiateImageCodec(
+        bytes,
+        targetWidth: 800,
+        allowUpscaling: false,
+      );
+      try {
+        final frame = await codec.getNextFrame();
+        try {
+          final data = await frame.image.toByteData(
+            format: ui.ImageByteFormat.png,
+          );
+          if (data == null || data.lengthInBytes > 1800000) {
+            throw const FormatException();
+          }
+          if (mounted) {
+            setState(() {
+              draft = draft.change('texture', .5)
+                ..image = data.buffer.asUint8List();
+              error = '';
+            });
+          }
+        } finally {
+          frame.image.dispose();
+        }
+      } finally {
+        codec.dispose();
+      }
+    } catch (_) {
+      if (mounted) setState(() => error = '无法载入，请选用 15 MB 以内的横向图片。');
+    }
+  }
+
+  Future<void> save({bool reset = false}) async {
+    if (saving) return;
+    setState(() {
+      saving = true;
+      error = '';
+    });
+    try {
+      await ref
+          .read(homeworkControllerProvider.notifier)
+          .saveStylesBatch(
+            _targets.map((s) => s.id).toList(),
+            reset ? null : draft,
+            reset ? null : theme,
+          );
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          saving = false;
+          error = '保存失败，请检查数据目录后重试。';
+        });
+      }
+    }
+  }
+
+  // ---------------- Canva-style Left Rail & Tool Drawers ----------------
+
+  Widget _buildLeftRail(ZuoyetieTokens t) {
+    final items = <(_StudioRailTool, IconData, String)>[
+      (_StudioRailTool.elements, Icons.add_box_outlined, '添加'),
+      (_StudioRailTool.stickers, Icons.auto_awesome_outlined, '素材'),
+      (_StudioRailTool.background, Icons.wallpaper_outlined, '背景'),
+      (_StudioRailTool.layers, Icons.layers_outlined, '图层'),
+    ];
+    return Container(
+      width: 68,
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+      decoration: BoxDecoration(
+        color: t.surfaceContainer,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        children: <Widget>[
+          for (final entry in items)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Material(
+                color: _railTool == entry.$1
+                    ? t.primaryContainer
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(14),
+                child: InkWell(
+                  key: ValueKey('studio-rail-${entry.$1.name}'),
+                  onTap: () => setState(() {
+                    _railTool = entry.$1;
+                    drawerOpen = true;
+                  }),
+                  borderRadius: BorderRadius.circular(14),
+                  child: SizedBox(
+                    width: 56,
+                    height: 54,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: <Widget>[
+                        Icon(
+                          entry.$2,
+                          size: 21,
+                          color: _railTool == entry.$1
+                              ? t.onPrimaryContainer
+                              : t.onSurfaceVariant,
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          entry.$3,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: _railTool == entry.$1
+                                ? FontWeight.w800
+                                : FontWeight.w600,
+                            color: _railTool == entry.$1
+                                ? t.onPrimaryContainer
+                                : t.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLeftDrawer(ZuoyetieTokens t, Widget galleryChild) {
+    return RepaintBoundary(
+      child: Container(
+        width: 236,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: t.surfaceContainer,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: ValueListenableBuilder<CardStyle>(
+          valueListenable: _draftNotifier,
+          child: galleryChild,
+          builder: (context, currentDraft, gallery) {
+            return switch (_railTool) {
+              _StudioRailTool.elements => _buildElementsDrawer(t, currentDraft),
+              _StudioRailTool.stickers => _buildQuickStickersDrawer(
+                t,
+                currentDraft,
+                gallery!,
+              ),
+              _StudioRailTool.background => _buildQuickBackgroundDrawer(
+                t,
+                currentDraft,
+              ),
+              _StudioRailTool.layers => _buildLayersDrawer(t, currentDraft),
+            };
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Canva-style beginner-friendly Add Elements drawer.
+  Widget _buildElementsDrawer(ZuoyetieTokens t, CardStyle currentDraft) {
+    final parts = CardPart.values.where((v) => v != CardPart.sticker).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 2, 4, 8),
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.add_box_outlined, size: 18),
+              SizedBox(width: 6),
+              Text(
+                '新增与开关元素',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.zero,
+            children: <Widget>[
+              // Quick 1-click Canva Action Cards
+              _StudioActionCard(
+                key: const ValueKey('add-caption-btn'),
+                icon: Icons.text_fields_rounded,
+                title: '添加标语 / 提示文字',
+                subtitle: '在卡片上加一句提醒或口号',
+                accent: t.primary,
+                onTap: _addOrActivateCaption,
+              ),
+              const SizedBox(height: 6),
+              _StudioActionCard(
+                icon: Icons.add_photo_alternate_outlined,
+                title: '上传图片 / 贴纸',
+                subtitle: '支持透明 PNG，自由拖放缩放',
+                accent: const Color(0xFF285EAD),
+                onTap: importing ? null : importStickers,
+              ),
+              const SizedBox(height: 6),
+              _StudioActionCard(
+                icon: Icons.auto_awesome_rounded,
+                title: '套用插画主题',
+                subtitle: '20 套教室可爱插画一键换肤',
+                accent: const Color(0xFFB45A27),
+                onTap: () => _openThemeMarket(),
+              ),
+              const SizedBox(height: 12),
+
+              // 1-Click Beginner Templates
+              Text(
+                '一键排版模板',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: t.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: <Widget>[
+                  ActionChip(
+                    avatar: const Icon(Icons.view_agenda_outlined, size: 15),
+                    label: const Text('标准清爽'),
+                    onPressed: () => _applyPreset('classic'),
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.format_size_rounded, size: 15),
+                    label: const Text('大字醒目'),
+                    onPressed: () => _applyPreset('large'),
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.filter_none_rounded, size: 15),
+                    label: const Text('极简聚焦'),
+                    onPressed: () => _applyPreset('minimal'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // All Card Elements with visual Add / Shown status
+              Text(
+                '卡片内置元素（点一下选中/显示）',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: t.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 6),
+              for (final part in parts)
+                _ElementToggleCard(
+                  part: part,
+                  subjectIcon: widget.subject.icon,
+                  visible: currentDraft.elements[part]!.visible,
+                  selected: _selectedParts.contains(part) || selected == part,
+                  onTap: () => _addOrSelectElement(part),
+                  onToggleVisible: () => setState(() {
+                    draft = draft.change(
+                      'visible',
+                      !currentDraft.elements[part]!.visible,
+                      part: part,
+                    );
+                  }),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildQuickStickersDrawer(
+    ZuoyetieTokens t,
+    CardStyle currentDraft,
+    Widget gallery,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 2, 4, 8),
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.auto_awesome_outlined, size: 18),
+              SizedBox(width: 6),
+              Text(
+                '点一下添加到画布',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+              ),
+            ],
+          ),
+        ),
+        FilledButton.tonalIcon(
+          onPressed:
+              importing || currentDraft.stickers.length >= CardSticker.maxCount
+              ? null
+              : importStickers,
+          icon: const Icon(Icons.upload_file_rounded, size: 18),
+          label: Text(importing ? '正在导入…' : '上传本地贴纸'),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: SingleChildScrollView(child: gallery),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildQuickBackgroundDrawer(ZuoyetieTokens t, CardStyle currentDraft) {
+    final spec = kBubbleThemeMap[theme];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 2, 4, 8),
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.wallpaper_outlined, size: 18),
+              SizedBox(width: 6),
+              Text(
+                '背景与配色',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.zero,
+            children: <Widget>[
+              _StudioActionCard(
+                icon: Icons.auto_awesome_rounded,
+                title: spec == null ? '选择插画主题' : '当前主题：${spec.name}',
+                subtitle: '点击浏览全部 20 套内置插画',
+                accent: t.primary,
+                onTap: _openThemeMarket,
+              ),
+              const SizedBox(height: 8),
+              _StudioActionCard(
+                icon: Icons.image_outlined,
+                title: '上传本地背景图',
+                subtitle: '仅存本地备份，不占用云同步空间',
+                accent: const Color(0xFF285EAD),
+                onTap: pickImage,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '快捷底色',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: t.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 6),
+              colors('底色', 'fill', currentDraft.fill, forceSurface: true),
+              colors('强调色', 'accent', currentDraft.accent, forceSurface: true),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Photoshop-style Layer Stack with Multi-Select checkboxes.
+  Widget _buildLayersDrawer(ZuoyetieTokens t, CardStyle currentDraft) {
     final parts = CardPart.values.where((v) => v != CardPart.sticker).toList()
       ..sort((a, b) {
-        final order = draft.elements[b]!.layer.compareTo(
-          draft.elements[a]!.layer,
+        final order = currentDraft.elements[b]!.layer.compareTo(
+          currentDraft.elements[a]!.layer,
         );
         return order != 0 ? order : b.index.compareTo(a.index);
       });
+
     Widget row<T extends Object>(
       T id,
       String title,
@@ -181,8 +742,10 @@ class _StudioState extends ConsumerState<CardStudio> {
       VoidCallback choose,
       VoidCallback visibility,
       VoidCallback lock,
-      ValueChanged<T> drop,
-    ) {
+      ValueChanged<T> drop, {
+      bool showCheckbox = false,
+      bool checked = false,
+    }) {
       return DragTarget<T>(
         onWillAcceptWithDetails: (event) => event.data != id,
         onAcceptWithDetails: (event) => drop(event.data),
@@ -190,7 +753,7 @@ class _StudioState extends ConsumerState<CardStudio> {
           color: candidates.isNotEmpty
               ? t.primaryContainer
               : active
-              ? t.primary.withValues(alpha: .13)
+              ? t.primary.withValues(alpha: .15)
               : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
           child: InkWell(
@@ -200,22 +763,32 @@ class _StudioState extends ConsumerState<CardStudio> {
               height: 40,
               child: Row(
                 children: [
-                  Draggable<T>(
-                    data: id,
-                    feedback: Material(
-                      elevation: 6,
-                      borderRadius: BorderRadius.circular(8),
-                      child: Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: Text(title),
+                  if (showCheckbox)
+                    SizedBox(
+                      width: 28,
+                      child: Checkbox(
+                        visualDensity: VisualDensity.compact,
+                        value: checked,
+                        onChanged: (_) => choose(),
+                      ),
+                    )
+                  else
+                    Draggable<T>(
+                      data: id,
+                      feedback: Material(
+                        elevation: 6,
+                        borderRadius: BorderRadius.circular(8),
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Text(title),
+                        ),
+                      ),
+                      child: const MouseRegion(
+                        cursor: SystemMouseCursors.grab,
+                        child: Icon(Icons.drag_indicator_rounded, size: 18),
                       ),
                     ),
-                    child: const MouseRegion(
-                      cursor: SystemMouseCursors.grab,
-                      child: Icon(Icons.drag_indicator_rounded, size: 18),
-                    ),
-                  ),
-                  SizedBox.square(dimension: 24, child: preview),
+                  SizedBox.square(dimension: 22, child: preview),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -230,7 +803,7 @@ class _StudioState extends ConsumerState<CardStudio> {
                     ),
                   ),
                   SizedBox(
-                    width: 32,
+                    width: 30,
                     child: IconButton(
                       padding: EdgeInsets.zero,
                       tooltip: locked ? '解锁' : '锁定位置',
@@ -239,13 +812,13 @@ class _StudioState extends ConsumerState<CardStudio> {
                         locked
                             ? Icons.lock_outline_rounded
                             : Icons.lock_open_rounded,
-                        size: 16,
+                        size: 15,
                         color: locked ? t.primary : t.onSurfaceVariant,
                       ),
                     ),
                   ),
                   SizedBox(
-                    width: 32,
+                    width: 30,
                     child: IconButton(
                       padding: EdgeInsets.zero,
                       tooltip: visible ? '隐藏' : '显示',
@@ -254,7 +827,7 @@ class _StudioState extends ConsumerState<CardStudio> {
                         visible
                             ? Icons.visibility_outlined
                             : Icons.visibility_off_outlined,
-                        size: 17,
+                        size: 16,
                       ),
                     ),
                   ),
@@ -267,7 +840,7 @@ class _StudioState extends ConsumerState<CardStudio> {
     }
 
     Widget art(int index) {
-      final v = draft.stickers[index];
+      final v = currentDraft.stickers[index];
       return row<int>(
         index,
         kBubbleThemeMap[v.asset]?.mascotName ?? '本地图片',
@@ -276,32 +849,35 @@ class _StudioState extends ConsumerState<CardStudio> {
         v.visible,
         v.locked,
         () => selectSticker(index),
-        () => changeSticker(index, v.move(visible: !v.visible), structural: true),
+        () =>
+            changeSticker(index, v.move(visible: !v.visible), structural: true),
         () => changeSticker(index, v.move(locked: !v.locked), structural: true),
         (from) {
-          final list = draft.stickers.toList();
+          final list = currentDraft.stickers.toList();
           final moved = list.removeAt(from);
           list.insert(index, moved);
           setState(() {
-            draft = draft.withStickers(list);
+            draft = currentDraft.withStickers(list);
             stickerTab = true;
             stickerIndex = index;
             selected = null;
+            _selectedParts.clear();
           });
         },
       );
     }
 
-    Widget part(CardPart key) {
-      final v = draft.elements[key]!;
+    Widget partRow(CardPart key) {
+      final v = currentDraft.elements[key]!;
+      final isSelected = _selectedParts.contains(key) || selected == key;
       return row<CardPart>(
         key,
         key.label,
         Icon(
           key == CardPart.icon ? widget.subject.icon : Icons.title,
-          size: 17,
+          size: 16,
         ),
-        selected == key,
+        isSelected,
         v.visible,
         v.locked,
         () => selectPart(key),
@@ -320,68 +896,253 @@ class _StudioState extends ConsumerState<CardStudio> {
               draft = draft.change('layer', parts.length - i, part: parts[i]);
             }
             selected = from;
+            _selectedParts
+              ..clear()
+              ..add(from);
             stickerIndex = null;
             stickerTab = false;
           });
         },
+        showCheckbox: _multiSelectMode,
+        checked: _selectedParts.contains(key),
       );
     }
 
-    return RepaintBoundary(
-      child: Container(
-        width: 200,
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: t.surfaceContainer,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                const SizedBox(width: 8),
-                const Icon(Icons.layers_outlined, size: 18),
-                const SizedBox(width: 6),
-                const Text('图层', style: TextStyle(fontWeight: FontWeight.w800)),
-                const Spacer(),
-                IconButton(
-                  tooltip: '添加贴纸',
-                  onPressed: () => selectSticker(null),
-                  icon: const Icon(Icons.add_rounded),
-                ),
-              ],
-            ),
-            Expanded(
-              child: ListView(
-                padding: EdgeInsets.zero,
-                children: [
-                  if (draft.stickers.isNotEmpty) ...[
-                    for (var i = draft.stickers.length - 1; i >= 0; i--) art(i),
-                    const Divider(),
-                  ],
-                  for (final key in parts) part(key),
-                  const Divider(),
-                  Material(
-                    color: Colors.transparent,
-                    child: ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.wallpaper_rounded),
-                      title: const Text('卡片背景'),
-                      selected: selected == null && !stickerTab,
-                      onTap: () => selectPart(null),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.all(6),
-              child: Text('拖动左侧手柄调整组内顺序', style: TextStyle(fontSize: 12)),
+            const Icon(Icons.layers_outlined, size: 18),
+            const SizedBox(width: 6),
+            const Text('图层', style: TextStyle(fontWeight: FontWeight.w800)),
+            const Spacer(),
+            FilterChip(
+              key: const ValueKey('layers-multi-toggle'),
+              visualDensity: VisualDensity.compact,
+              label: const Text('多选', style: TextStyle(fontSize: 12)),
+              selected: _multiSelectMode,
+              onSelected: (v) => setState(() {
+                _multiSelectMode = v;
+                if (!v && _selectedParts.length > 1) {
+                  final keep = selected ?? _selectedParts.last;
+                  _selectedParts
+                    ..clear()
+                    ..add(keep);
+                  selected = keep;
+                }
+              }),
             ),
           ],
         ),
+        if (_multiSelectMode)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 4),
+            child: Row(
+              children: <Widget>[
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                  ),
+                  onPressed: () => setState(() {
+                    _selectedParts
+                      ..clear()
+                      ..addAll(parts);
+                    selected = parts.first;
+                    stickerTab = false;
+                    stickerIndex = null;
+                  }),
+                  child: const Text('全选元素'),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                  ),
+                  onPressed: () => selectPart(null),
+                  child: const Text('清空'),
+                ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.zero,
+            children: [
+              if (currentDraft.stickers.isNotEmpty) ...[
+                for (var i = currentDraft.stickers.length - 1; i >= 0; i--)
+                  art(i),
+                const Divider(),
+              ],
+              for (final key in parts) partRow(key),
+              const Divider(),
+              Material(
+                color: Colors.transparent,
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.wallpaper_rounded),
+                  title: const Text('卡片背景'),
+                  selected: selected == null && !stickerTab,
+                  onTap: () => selectPart(null),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(4),
+          child: Text(
+            _multiSelectMode
+                ? '勾选多个元素后，在右侧统一调整颜色/大小/对齐'
+                : '拖动左侧手柄调图层顺序，按住 Shift 点选可多选',
+            style: TextStyle(fontSize: 11.5, color: t.onSurfaceVariant),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _openThemeMarket() {
+    showZuoyetieDialog<void>(
+      context: context,
+      builder: (_) => BackgroundMarketDialog(
+        subject: widget.subject,
+        currentThemeId: theme,
+        onSelectTheme: (id) => setState(() {
+          theme = id;
+          draft = draft.editableTheme(id, replace: true);
+          stickerIndex = null;
+        }),
       ),
+    );
+  }
+
+  // ---------------- Right Contextual Inspector ----------------
+
+  Widget _buildMultiPartInspector(ZuoyetieTokens t, CardStyle currentDraft) {
+    final partsList = _selectedParts.toList();
+    final firstStyle = currentDraft.elements[partsList.first]!;
+    final allVisible = partsList.every((p) => currentDraft.elements[p]!.visible);
+    final allBold = partsList.every((p) => currentDraft.elements[p]!.bold);
+    final allLocked = partsList.every((p) => currentDraft.elements[p]!.locked);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: t.primaryContainer.withValues(alpha: 0.48),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Icon(Icons.select_all_rounded, size: 18, color: t.primary),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '多选统一设置（已选 ${partsList.length} 个元素）',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                        color: t.onSurface,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => selectPart(null),
+                    child: const Text('退出'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 5,
+                runSpacing: 5,
+                children: <Widget>[
+                  for (final p in partsList)
+                    Chip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(p.label, style: const TextStyle(fontSize: 12)),
+                      onDeleted: () => selectPart(p, forceToggle: true),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // Quick horizontal alignment bar (Canva / PS style)
+        Text(
+          '一键对齐画布',
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: t.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _alignSelectedParts(0.0, 0),
+                icon: const Icon(Icons.align_horizontal_left_rounded, size: 16),
+                label: const Text('靠左'),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _alignSelectedParts(0.5, 2),
+                icon: const Icon(
+                  Icons.align_horizontal_center_rounded,
+                  size: 16,
+                ),
+                label: const Text('居中'),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _alignSelectedParts(1.0, 1),
+                icon: const Icon(
+                  Icons.align_horizontal_right_rounded,
+                  size: 16,
+                ),
+                label: const Text('靠右'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        toggle('统一显示', 'visible', allVisible),
+        toggle('统一锁定位置', 'locked', allLocked),
+        toggle('统一粗体', 'bold', allBold),
+        slider('大小', 'size', firstStyle.size, .5, 6),
+        slider('宽度', 'width', firstStyle.width, .05, 1),
+        slider('不透明度', 'opacity', firstStyle.opacity, .1, 1),
+        slider('旋转', 'rotation', firstStyle.rotation, -180, 180),
+        colors('统一颜色', 'color', firstStyle.color),
+        const SizedBox(height: 8),
+        SegmentedButton<int>(
+          segments: const [
+            ButtonSegment(value: 0, label: Text('左对齐')),
+            ButtonSegment(value: 2, label: Text('居中')),
+            ButtonSegment(value: 1, label: Text('右对齐')),
+          ],
+          selected: {firstStyle.align},
+          onSelectionChanged: (v) => changeMulti('align', v.first),
+        ),
+      ],
     );
   }
 
@@ -426,6 +1187,7 @@ class _StudioState extends ConsumerState<CardStudio> {
         stickerTab = true;
         stickerIndex = to;
         selected = null;
+        _selectedParts.clear();
       });
     }
 
@@ -481,6 +1243,7 @@ class _StudioState extends ConsumerState<CardStudio> {
                     error = '';
                     stickerTab = true;
                     selected = null;
+                    _selectedParts.clear();
                     stickerIndex = layers.length == 1
                         ? null
                         : (i - 1).clamp(0, layers.length - 2);
@@ -547,79 +1310,13 @@ class _StudioState extends ConsumerState<CardStudio> {
     );
   }
 
-  Future<void> pickImage() async {
-    const formats = XTypeGroup(
-      label: '图片',
-      extensions: ['png', 'jpg', 'jpeg', 'webp'],
-    );
-    final file = await openFile(acceptedTypeGroups: const [formats]);
-    if (file == null) return;
-    try {
-      if (await file.length() > 15 * 1024 * 1024) throw const FormatException();
-      final bytes = await file.readAsBytes();
-      final codec = await ui.instantiateImageCodec(
-        bytes,
-        targetWidth: 800,
-        allowUpscaling: false,
-      );
-      try {
-        final frame = await codec.getNextFrame();
-        try {
-          final data = await frame.image.toByteData(
-            format: ui.ImageByteFormat.png,
-          );
-          if (data == null || data.lengthInBytes > 1800000) {
-            throw const FormatException();
-          }
-          if (mounted) {
-            setState(() {
-              draft = draft.change('texture', .5)
-                ..image = data.buffer.asUint8List();
-              error = '';
-            });
-          }
-        } finally {
-          frame.image.dispose();
-        }
-      } finally {
-        codec.dispose();
-      }
-    } catch (_) {
-      if (mounted) setState(() => error = '无法载入，请选用 15 MB 以内的横向图片。');
-    }
-  }
-
-  Future<void> save({bool reset = false}) async {
-    if (saving) return;
-    setState(() {
-      saving = true;
-      error = '';
-    });
-    try {
-      await ref
-          .read(homeworkControllerProvider.notifier)
-          .saveStyle(
-            widget.subject.id,
-            reset ? null : draft,
-            reset ? null : theme,
-          );
-      if (mounted) Navigator.pop(context);
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          saving = false;
-          error = '保存失败，请检查数据目录后重试。';
-        });
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
     final hw = ref.watch(homeworkControllerProvider);
     final subject = widget.subject;
-    final showLayers = layersOpen ?? MediaQuery.sizeOf(context).width >= 1050;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final showDrawer = drawerOpen ?? screenW >= 1060;
     final real = hw.db.itemsFor(hw.activeDate, subject.id);
     final examples = sample || real.isEmpty;
     final spec = kBubbleThemeMap[theme];
@@ -643,37 +1340,92 @@ class _StudioState extends ConsumerState<CardStudio> {
           e.id != subject.id &&
           (hw.db.styles.containsKey(e.id) || hw.db.cardBg.containsKey(e.id)),
     );
+
+    final sharedGallery = _BuiltinStickerGallery(
+      themeId: t.themeId,
+      onAdd: (id) => addSticker(CardSticker.builtin(id)),
+    );
+
+    final stageHint = stickerTab
+        ? '拖动贴纸移动，右上角旋转，右下角缩放。'
+        : _isMultiParts
+        ? '已多选 ${_selectedParts.length} 个元素 · 可在右侧统一修改颜色、字号与对齐'
+        : p != null
+        ? '已选中「${p.label}」· 拖动移动，圆形手柄旋转，方形手柄缩放（按住 Shift 点选可多选）'
+        : '点击画布上的文字直接编辑，或从左侧「添加」一键添加元素与贴纸';
+
     return Dialog(
-      insetPadding: const EdgeInsets.all(18),
+      insetPadding: const EdgeInsets.all(16),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1340, maxHeight: 840),
+        constraints: const BoxConstraints(maxWidth: 1380, maxHeight: 860),
         child: Padding(
-          padding: const EdgeInsets.all(22),
+          padding: const EdgeInsets.all(18),
           child: Column(
             children: [
+              // Top Studio Header
               Row(
                 children: [
                   Icon(subject.icon, color: subject.accentForTheme(t.themeId)),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      '${subject.name} · 卡片样式',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 21,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          _isBatchSubjects
+                              ? '统一设计 ${_targets.length} 个科目 · 卡片样式'
+                              : '${subject.name} · 卡片样式',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 20,
+                          ),
+                        ),
+                        if (_isBatchSubjects)
+                          Text(
+                            '保存后将同步应用到：${_targets.map((s) => s.name).join('、')}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: t.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
+                  FilterChip(
+                    key: const ValueKey('studio-multi-part-toggle'),
+                    avatar: const Icon(Icons.checklist_rounded, size: 16),
+                    label: Text(
+                      _isMultiParts
+                          ? '多选元素 (${_selectedParts.length})'
+                          : '多选元素',
+                    ),
+                    selected: _multiSelectMode || _isMultiParts,
+                    onSelected: (v) => setState(() {
+                      _multiSelectMode = v;
+                      if (!v && _selectedParts.length > 1) {
+                        final keep = selected ?? _selectedParts.last;
+                        _selectedParts
+                          ..clear()
+                          ..add(keep);
+                        selected = keep;
+                      }
+                    }),
+                  ),
+                  const SizedBox(width: 8),
                   IconButton(
-                    tooltip: '图层面板',
-                    isSelected: showLayers,
-                    icon: const Icon(Icons.layers_outlined),
-                    onPressed: () => setState(() => layersOpen = !showLayers),
+                    tooltip: showDrawer ? '收起左侧工具面板' : '展开左侧工具面板',
+                    isSelected: showDrawer,
+                    icon: const Icon(Icons.view_sidebar_outlined),
+                    onPressed: () => setState(() => drawerOpen = !showDrawer),
                   ),
                   TextButton.icon(
                     onPressed: () => setState(() {
                       draft = draft.autoLayout();
                       selected = null;
+                      _selectedParts.clear();
                       stickerTab = false;
                       stickerIndex = null;
                     }),
@@ -703,32 +1455,55 @@ class _StudioState extends ConsumerState<CardStudio> {
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
+
+              // 4-Zone Canva x Photoshop Workspace
               Expanded(
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (showLayers) ...[
-                      layerPanel(t),
-                      const SizedBox(width: 14),
+                    // Zone 1: Far-left Canva Tool Rail
+                    _buildLeftRail(t),
+                    const SizedBox(width: 10),
+
+                    // Zone 2: Collapsible Tool Drawer (Add Elements / Stickers / Background / Layers)
+                    if (showDrawer) ...[
+                      _buildLeftDrawer(t, sharedGallery),
+                      const SizedBox(width: 12),
                     ],
+
+                    // Zone 3: Interactive Artboard Canvas Stage
                     Expanded(
-                      flex: showLayers ? 12 : 11,
+                      flex: showDrawer ? 12 : 13,
                       child: Container(
-                        padding: const EdgeInsets.all(18),
+                        padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
                           color: t.surfaceContainer,
                           borderRadius: BorderRadius.circular(22),
+                          border: Border.all(
+                            color: t.outlineVariant.withValues(alpha: 0.65),
+                          ),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Row(
                               children: [
-                                Text(
-                                  examples ? '示例作业' : '当前作业',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: t.surfaceContainerLow,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    examples ? '画布预览 · 示例作业' : '画布预览 · 当前作业',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 12.5,
+                                    ),
                                   ),
                                 ),
                                 const Spacer(),
@@ -741,72 +1516,124 @@ class _StudioState extends ConsumerState<CardStudio> {
                               ],
                             ),
                             Expanded(
-                              child: Align(
-                                alignment: Alignment.topCenter,
-                                child: ScrollConfiguration(
-                                  behavior: ScrollConfiguration.of(context)
-                                      .copyWith(dragDevices: const {}),
-                                  child: SingleChildScrollView(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 20,
-                                    ),
-                                    child: RepaintBoundary(
-                                      child: ValueListenableBuilder<CardStyle>(
-                                        valueListenable: _draftNotifier,
-                                        builder: (context, currentDraft, _) =>
-                                            DesignedCard(
-                                              style: currentDraft,
-                                              subject: subject,
-                                              font: 17,
-                                              theme: spec,
-                                              selected: p,
-                                              stickerIndex: stickerIndex,
-                                              onStickerSelect: selectSticker,
-                                              onStickerChange: changeSticker,
-                                              onTransform:
-                                                  (part, key, value) =>
-                                                      _updateDraftFast(
-                                                        draft.change(
-                                                          key,
-                                                          value,
-                                                          part: part,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.translucent,
+                                onTap: () => selectPart(null),
+                                child: Align(
+                                  alignment: Alignment.topCenter,
+                                  child: ScrollConfiguration(
+                                    behavior: ScrollConfiguration.of(context)
+                                        .copyWith(dragDevices: const {}),
+                                    child: SingleChildScrollView(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 18,
+                                      ),
+                                      child: RepaintBoundary(
+                                        child: ValueListenableBuilder<CardStyle>(
+                                          valueListenable: _draftNotifier,
+                                          builder: (context, currentDraft, _) =>
+                                              DesignedCard(
+                                                style: currentDraft,
+                                                subject: subject,
+                                                font: 17,
+                                                theme: spec,
+                                                selected: p,
+                                                selectedParts: _selectedParts,
+                                                stickerIndex: stickerIndex,
+                                                onStickerSelect: selectSticker,
+                                                onStickerChange: changeSticker,
+                                                onTransform:
+                                                    (part, key, value) =>
+                                                        _updateDraftFast(
+                                                          draft.change(
+                                                            key,
+                                                            value,
+                                                            part: part,
+                                                          ),
                                                         ),
+                                                items: previewItems,
+                                                onSelect: selectPart,
+                                                onPlace: (part, x, y, width) {
+                                                  if (_isMultiParts &&
+                                                      _selectedParts.contains(
+                                                        part,
+                                                      )) {
+                                                    final orig =
+                                                        draft.elements[part]!;
+                                                    final dx = x - orig.x;
+                                                    final dy = y - orig.y;
+                                                    var next = draft;
+                                                    for (final member
+                                                        in _selectedParts) {
+                                                      final cur =
+                                                          next.elements[member]!;
+                                                      next = next.placePart(
+                                                        member,
+                                                        x: cur.x + dx,
+                                                        y: cur.y + dy,
+                                                        width: member == part
+                                                            ? width
+                                                            : cur.width,
+                                                      );
+                                                    }
+                                                    _updateDraftFast(next);
+                                                  } else {
+                                                    _updateDraftFast(
+                                                      draft.placePart(
+                                                        part,
+                                                        x: x,
+                                                        y: y,
+                                                        width: width,
                                                       ),
-                                              items: previewItems,
-                                              onSelect: selectPart,
-                                              onPlace:
-                                                  (part, x, y, width) =>
-                                                      _updateDraftFast(
-                                                        draft.placePart(
-                                                          part,
-                                                          x: x,
-                                                          y: y,
-                                                          width: width,
-                                                        ),
-                                                      ),
-                                            ),
+                                                    );
+                                                  }
+                                                },
+                                              ),
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                            Text(
-                              stickerTab
-                                  ? '拖动贴纸移动，右上角旋转，右下角缩放。'
-                                  : '点选内容后拖动，使用圆形手柄旋转、方形手柄缩放。',
-                              style: TextStyle(
-                                color: t.onSurfaceVariant,
-                                fontSize: 13,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: t.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Row(
+                                children: <Widget>[
+                                  Icon(
+                                    Icons.tips_and_updates_outlined,
+                                    size: 16,
+                                    color: t.primary,
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Expanded(
+                                    child: Text(
+                                      stageHint,
+                                      style: TextStyle(
+                                        color: t.onSurfaceVariant,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
                         ),
                       ),
                     ),
-                    const SizedBox(width: 20),
+                    const SizedBox(width: 14),
+
+                    // Zone 4: Right Contextual Properties Inspector
                     Expanded(
-                      flex: 10,
+                      flex: 9,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -820,7 +1647,7 @@ class _StudioState extends ConsumerState<CardStudio> {
                             selected: {
                               stickerTab
                                   ? 2
-                                  : p == null
+                                  : (p == null && !_isMultiParts)
                                   ? 0
                                   : 1,
                             },
@@ -834,28 +1661,27 @@ class _StudioState extends ConsumerState<CardStudio> {
                               } else {
                                 selectPart(
                                   v.first == 0 ? null : CardPart.title,
+                                  forceToggle: false,
                                 );
                               }
                             },
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 12),
                           Expanded(
                             child: ValueListenableBuilder<CardStyle>(
                               valueListenable: _draftNotifier,
-                              child: _BuiltinStickerGallery(
-                                themeId: t.themeId,
-                                onAdd: (id) =>
-                                    addSticker(CardSticker.builtin(id)),
-                              ),
+                              child: sharedGallery,
                               builder: (context, currentDraft, galleryChild) {
                                 final s = currentDraft.elements[p];
                                 return ListView(
                                   key: ValueKey(
                                     stickerTab
                                         ? 'stickers'
+                                        : _isMultiParts
+                                        ? 'multi-parts'
                                         : p?.name ?? 'surface',
                                   ),
-                                  padding: const EdgeInsets.only(right: 12),
+                                  padding: const EdgeInsets.only(right: 8),
                                   children: [
                                     if (stickerTab)
                                       stickerTools(
@@ -863,33 +1689,15 @@ class _StudioState extends ConsumerState<CardStudio> {
                                         currentDraft,
                                         galleryChild!,
                                       )
+                                    else if (_isMultiParts)
+                                      _buildMultiPartInspector(t, currentDraft)
                                     else if (p == null || s == null) ...[
                                       Wrap(
                                         spacing: 8,
                                         runSpacing: 6,
                                         children: [
                                           FilledButton.tonalIcon(
-                                            onPressed: () =>
-                                                showZuoyetieDialog<void>(
-                                                  context: context,
-                                                  builder: (_) =>
-                                                      BackgroundMarketDialog(
-                                                        subject: subject,
-                                                        currentThemeId: theme,
-                                                        onSelectTheme: (id) =>
-                                                            setState(() {
-                                                              theme = id;
-                                                              draft = draft
-                                                                  .editableTheme(
-                                                                    id,
-                                                                    replace:
-                                                                        true,
-                                                                  );
-                                                              stickerIndex =
-                                                                  null;
-                                                            }),
-                                                      ),
-                                                ),
+                                            onPressed: _openThemeMarket,
                                             icon: const Icon(
                                               Icons.auto_awesome_rounded,
                                               size: 18,
@@ -1002,7 +1810,8 @@ class _StudioState extends ConsumerState<CardStudio> {
                                               child: Text(part.label),
                                             ),
                                         ],
-                                        onChanged: selectPart,
+                                        onChanged: (v) =>
+                                            selectPart(v, forceToggle: false),
                                       ),
                                       toggle(
                                         '显示${p.label}',
@@ -1097,15 +1906,19 @@ class _StudioState extends ConsumerState<CardStudio> {
                   ],
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
+
+              // Bottom Footer Actions
               Row(
                 children: [
                   TextButton(
                     onPressed: () async {
                       if (await confirmAction(
                         context,
-                        '恢复默认卡片？',
-                        '将清除本科目的自定义布局、背景和所有贴纸。',
+                        _isBatchSubjects
+                            ? '恢复已选 ${_targets.length} 科默认卡片？'
+                            : '恢复默认卡片？',
+                        '将清除自定义布局、背景和所有贴纸。',
                         '恢复默认',
                       )) {
                         if (mounted) await save(reset: true);
@@ -1124,7 +1937,11 @@ class _StudioState extends ConsumerState<CardStudio> {
                   FilledButton.icon(
                     onPressed: saving || importing ? null : save,
                     icon: const Icon(Icons.check_rounded),
-                    label: const Text('保存样式'),
+                    label: Text(
+                      _isBatchSubjects
+                          ? '保存并应用到 ${_targets.length} 科'
+                          : '保存样式',
+                    ),
                   ),
                 ],
               ),
@@ -1142,6 +1959,18 @@ class _StudioState extends ConsumerState<CardStudio> {
     value: v,
     onChanged: (value) => change(key, value),
   );
+
+  String _formatSliderValue(String key, double value) {
+    return switch (key) {
+      'texture' || 'opacity' || 'x' || 'width' => '${(value * 100).round()}%',
+      'rotation' => '${value.round()}°',
+      'radius' || 'shadow' => '${value.round()}px',
+      'layer' => 'L${value.round()}',
+      'size' => '${(value * 100).round()}%',
+      _ => value.toStringAsFixed(1),
+    };
+  }
+
   Widget slider(
     String label,
     String key,
@@ -1151,30 +1980,36 @@ class _StudioState extends ConsumerState<CardStudio> {
   ) => Row(
     children: [
       SizedBox(
-        width: 78,
+        width: 74,
         child: Text(label, style: const TextStyle(fontSize: 13)),
       ),
       Expanded(
         child: Slider(
           min: min,
           max: max,
-          value: value,
+          value: value.clamp(min, max),
           divisions: key == 'layer' ? 12 : 200,
           onChanged: (v) => change(key, v),
         ),
       ),
       SizedBox(
-        width: 45,
+        width: 48,
         child: Text(
-          value.toStringAsFixed(2),
+          _formatSliderValue(key, value),
           textAlign: TextAlign.end,
           style: const TextStyle(fontSize: 12),
         ),
       ),
     ],
   );
-  Widget colors(String label, String key, int? current) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 9),
+
+  Widget colors(
+    String label,
+    String key,
+    int? current, {
+    bool forceSurface = false,
+  }) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
     child: Wrap(
       spacing: 6,
       runSpacing: 6,
@@ -1187,16 +2022,16 @@ class _StudioState extends ConsumerState<CardStudio> {
           0xff192926,
           0xff006d40,
           0xff285ead,
-
           0xffb45a27,
           0xffeff9ee,
           0xffe8f3ff,
-
           0xfffff3ce,
           0xffeae5ff,
         ])
           InkWell(
-            onTap: () => change(key, color),
+            onTap: () => forceSurface
+                ? _updateDraftFast(draft.change(key, color))
+                : change(key, color),
             borderRadius: BorderRadius.circular(15),
             child: Container(
               width: 25,
@@ -1257,13 +2092,191 @@ class _StudioState extends ConsumerState<CardStudio> {
               },
             );
             if (v != null && mounted) {
-              change(key, int.parse(v, radix: 16) | 0xff000000);
+              final nextColor = int.parse(v, radix: 16) | 0xff000000;
+              if (forceSurface) {
+                _updateDraftFast(draft.change(key, nextColor));
+              } else {
+                change(key, nextColor);
+              }
             }
           },
         ),
       ],
     ),
   );
+}
+
+class _StudioActionCard extends StatelessWidget {
+  const _StudioActionCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color accent;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ZuoyetieTokens.of(context);
+    return Material(
+      color: t.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: accent.withValues(alpha: 0.28)),
+          ),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 19, color: accent),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: t.onSurface,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: t.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ElementToggleCard extends StatelessWidget {
+  const _ElementToggleCard({
+    required this.part,
+    required this.subjectIcon,
+    required this.visible,
+    required this.selected,
+    required this.onTap,
+    required this.onToggleVisible,
+  });
+
+  final CardPart part;
+  final IconData subjectIcon;
+  final bool visible;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback onToggleVisible;
+
+  IconData _iconForPart() => switch (part) {
+    CardPart.icon => subjectIcon,
+    CardPart.title => Icons.title_rounded,
+    CardPart.count => Icons.tag_rounded,
+    CardPart.caption => Icons.short_text_rounded,
+    CardPart.number => Icons.format_list_numbered_rounded,
+    CardPart.book => Icons.menu_book_rounded,
+    CardPart.detail => Icons.notes_rounded,
+    CardPart.lesson => Icons.school_outlined,
+    CardPart.due => Icons.schedule_rounded,
+    CardPart.source => Icons.auto_awesome_rounded,
+    CardPart.note => Icons.sticky_note_2_outlined,
+    CardPart.sticker => Icons.image_outlined,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ZuoyetieTokens.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5),
+      child: Material(
+        color: selected
+            ? t.primary.withValues(alpha: 0.14)
+            : t.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  _iconForPart(),
+                  size: 16,
+                  color: visible ? t.primary : t.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    part.label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                      color: visible ? t.onSurface : t.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                InkWell(
+                  onTap: onToggleVisible,
+                  borderRadius: BorderRadius.circular(999),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: visible
+                          ? t.primary.withValues(alpha: 0.13)
+                          : t.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      visible ? '已显示' : '+ 添加',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: visible ? t.primary : t.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Static cached built-in sticker picker so dragging/sliding never repaints
