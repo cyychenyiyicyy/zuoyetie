@@ -11,6 +11,10 @@ import 'application/providers/desktop_shell_controller.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Keep decoded card textures & built-in stickers warm across dialog opens.
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 250
+    ..maximumSizeBytes = 128 << 20;
   final startInBackground = args.contains('--background');
 
   final repo = LocalHomeworkRepository();

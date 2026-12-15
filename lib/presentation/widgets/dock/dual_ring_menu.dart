@@ -223,13 +223,20 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
   late final AnimationController _anim;
   int page = 0;
 
+  DualRingLayoutResult? _cachedLayout;
+  Offset? _cachedCenter;
+  Size? _cachedViewport;
+  double? _cachedBtnDiam;
+  int _cachedPage = -1;
+  String _cachedSubjectsSig = '';
+
   @override
   void initState() {
     super.initState();
     _anim = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 460),
-      reverseDuration: const Duration(milliseconds: 220),
+      duration: const Duration(milliseconds: 340),
+      reverseDuration: const Duration(milliseconds: 180),
     );
     if (widget.visible) _anim.forward();
   }
@@ -251,6 +258,37 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
     super.dispose();
   }
 
+  DualRingLayoutResult _resolveLayout(
+    Offset center,
+    Size viewport,
+    double btnDiam,
+  ) {
+    final start = page * 10;
+    final pageSubjects = widget.subjects.skip(start).take(10).toList();
+    final sig = pageSubjects.map((s) => s.id).join(',');
+    if (_cachedLayout != null &&
+        _cachedCenter == center &&
+        _cachedViewport == viewport &&
+        _cachedBtnDiam == btnDiam &&
+        _cachedPage == page &&
+        _cachedSubjectsSig == sig) {
+      return _cachedLayout!;
+    }
+    final solved = DualRingGeometry.solve(
+      fabCenter: center,
+      viewport: viewport,
+      subjects: pageSubjects,
+      buttonDiameter: btnDiam,
+    );
+    _cachedLayout = solved;
+    _cachedCenter = center;
+    _cachedViewport = viewport;
+    _cachedBtnDiam = btnDiam;
+    _cachedPage = page;
+    _cachedSubjectsSig = sig;
+    return solved;
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -270,14 +308,7 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
             ? 92.0
             : 84.0;
         final pages = (widget.subjects.length / 10).ceil();
-        final start = page * 10;
-
-        final layout = DualRingGeometry.solve(
-          fabCenter: center,
-          viewport: size,
-          subjects: widget.subjects.skip(start).take(10).toList(),
-          buttonDiameter: btnDiam,
-        );
+        final layout = _resolveLayout(center, size, btnDiam);
 
         return Stack(
           fit: StackFit.expand,
@@ -291,14 +322,16 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
 
             // Two soft diffused radial-gradient shadow plates centered on FAB
             IgnorePointer(
-              child: CustomPaint(
-                size: size,
-                painter: _AmbientRingPlatesPainter(
-                  center: center,
-                  innerRadius: layout.innerRadius,
-                  outerRadius: layout.outerRadius,
-                  progress: _anim.value,
-                  isDark: t.isDark,
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  size: size,
+                  painter: _AmbientRingPlatesPainter(
+                    center: center,
+                    innerRadius: layout.innerRadius,
+                    outerRadius: layout.outerRadius,
+                    progress: _anim.value,
+                    isDark: t.isDark,
+                  ),
                 ),
               ),
             ),
@@ -403,124 +436,124 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
     final accent = placement.subject.accentForTheme(t.themeId);
     final count = widget.activeCounts[placement.subject.id] ?? 0;
 
+    Widget button = RepaintBoundary(
+      child: Container(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              t.surfaceContainerHighest,
+              Color.alphaBlend(
+                accent.withValues(alpha: t.isDark ? .12 : .08),
+                t.surfaceContainerHighest,
+              ),
+            ],
+          ),
+          border: Border.all(
+            color: accent.withValues(alpha: count > 0 ? .46 : .18),
+            width: 1.0,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: t.isDark ? .26 : .10),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => widget.onSelectSubject(placement.subject.id),
+            hoverColor: accent.withValues(alpha: 0.18),
+            splashColor: accent.withValues(alpha: 0.24),
+            child: Stack(
+              alignment: Alignment.center,
+              children: <Widget>[
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: t.subjectIconBackground(accent),
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Icon(
+                        placement.subject.icon,
+                        color: t.subjectIconForeground(accent),
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    SizedBox(
+                      width: diameter * .77,
+                      child: Text(
+                        placement.subject.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: t.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                // Subtle accent indicator dot when subject already has items today
+                if (count > 0)
+                  Positioned(
+                    right: 10,
+                    top: 10,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: accent,
+                        border: Border.all(
+                          color: t.surfaceContainerHighest,
+                          width: 1.5,
+                        ),
+                      ),
+                      child: Text(
+                        count > 99 ? '99+' : '$count',
+                        style: TextStyle(
+                          color: t.surface,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 10,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (localT < 0.999) {
+      button = Opacity(
+        opacity: localT.clamp(0.0, 1.0),
+        child: Transform.scale(scale: scale, child: button),
+      );
+    }
+
     return Positioned(
       left: pos.dx - diameter / 2,
       top: pos.dy - diameter / 2,
       width: diameter,
       height: diameter,
-      child: Opacity(
-        opacity: localT.clamp(0.0, 1.0),
-        child: Transform.scale(
-          scale: scale,
-          child: Container(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  t.surfaceContainerHighest,
-                  Color.alphaBlend(
-                    accent.withValues(alpha: t.isDark ? .12 : .08),
-                    t.surfaceContainerHighest,
-                  ),
-                ],
-              ),
-              border: Border.all(
-                color: accent.withValues(alpha: count > 0 ? .46 : .18),
-                width: 1.0,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: accent.withValues(alpha: .12),
-                  blurRadius: 20,
-                  offset: const Offset(0, 7),
-                ),
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: t.isDark ? .22 : .07),
-                  blurRadius: 6,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: Material(
-              color: Colors.transparent,
-              shape: const CircleBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => widget.onSelectSubject(placement.subject.id),
-                hoverColor: accent.withValues(alpha: 0.18),
-                splashColor: accent.withValues(alpha: 0.24),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: <Widget>[
-                    Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: <Widget>[
-                        Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: t.subjectIconBackground(accent),
-                            borderRadius: BorderRadius.circular(11),
-                          ),
-                          child: Icon(
-                            placement.subject.icon,
-                            color: t.subjectIconForeground(accent),
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        SizedBox(
-                          width: diameter * .77,
-                          child: Text(
-                            placement.subject.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: t.onSurface,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    // Subtle accent indicator dot when subject already has items today
-                    if (count > 0)
-                      Positioned(
-                        right: 10,
-                        top: 10,
-                        child: Container(
-                          width: 20,
-                          height: 20,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: accent,
-                            border: Border.all(
-                              color: t.surfaceContainerHighest,
-                              width: 1.5,
-                            ),
-                          ),
-                          child: Text(
-                            count > 99 ? '99+' : '$count',
-                            style: TextStyle(
-                              color: t.surface,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 10,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+      child: button,
     );
   }
 }

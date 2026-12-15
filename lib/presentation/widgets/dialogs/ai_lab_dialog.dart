@@ -24,8 +24,29 @@ class _AiLabDialogState extends ConsumerState<AiLabDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final lab = ref.watch(aiLabControllerProvider);
+    // Watch everything except high-frequency RMS `level` so mic ticks only
+    // repaint the isolated level bar below instead of rebuilding this dialog.
+    ref.watch(
+      aiLabControllerProvider.select(
+        (s) => (
+          s.phase,
+          s.isRunning,
+          s.transcribedCount,
+          s.addedTotalCount,
+          s.lastError,
+          s.prefs,
+          s.livePartCount,
+          s.liveTranscript,
+          s.nextFlushEtaSec,
+          s.batches,
+          s.history,
+          s.events,
+        ),
+      ),
+    );
+    final lab = ref.read(aiLabControllerProvider);
     final labCtrl = ref.read(aiLabControllerProvider.notifier);
+    final hwDb = ref.watch(homeworkControllerProvider.select((s) => s.db));
     final shell = ref.watch(desktopShellControllerProvider);
     final shellCtrl = ref.read(desktopShellControllerProvider.notifier);
     final t = ZuoyetieTokens.of(context);
@@ -155,12 +176,21 @@ class _AiLabDialogState extends ConsumerState<AiLabDialog> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: LinearProgressIndicator(
-                        value: lab.level.clamp(0.0, 1.0),
-                        minHeight: 8,
-                        backgroundColor: t.surfaceContainerHighest,
+                    RepaintBoundary(
+                      child: Consumer(
+                        builder: (context, ref, _) {
+                          final level = ref.watch(
+                            aiLabControllerProvider.select((s) => s.level),
+                          );
+                          return ClipRRect(
+                            borderRadius: BorderRadius.circular(999),
+                            child: LinearProgressIndicator(
+                              value: level.clamp(0.0, 1.0),
+                              minHeight: 8,
+                              backgroundColor: t.surfaceContainerHighest,
+                            ),
+                          );
+                        },
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -345,16 +375,10 @@ class _AiLabDialogState extends ConsumerState<AiLabDialog> {
                         ListTile(
                           dense: true,
                           leading: Icon(
-                            ref
-                                    .watch(homeworkControllerProvider)
-                                    .db
-                                    .subject(row.subjectId)
-                                    ?.icon ??
+                            hwDb.subject(row.subjectId)?.icon ??
                                 Icons.check_circle_outline,
                             size: 18,
-                            color: ref
-                                .watch(homeworkControllerProvider)
-                                .db
+                            color: hwDb
                                 .subject(row.subjectId)
                                 ?.accentForTheme(t.themeId),
                           ),

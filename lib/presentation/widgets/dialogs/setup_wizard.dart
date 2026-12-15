@@ -998,17 +998,20 @@ class _StepTransition extends StatelessWidget {
     if (MediaQuery.disableAnimationsOf(context)) return child;
     return TweenAnimationBuilder<double>(
       key: ValueKey(step),
-      duration: const Duration(milliseconds: 310),
+      duration: const Duration(milliseconds: 220),
       curve: Curves.easeOutCubic,
       tween: Tween(begin: 0, end: 1),
-      child: child,
-      builder: (_, value, content) => Opacity(
-        opacity: value,
-        child: Transform.translate(
-          offset: Offset(18 * (1 - value), 0),
-          child: content,
-        ),
-      ),
+      child: RepaintBoundary(child: child),
+      builder: (_, value, content) {
+        if (value >= 0.999) return content!;
+        return Opacity(
+          opacity: value,
+          child: Transform.translate(
+            offset: Offset(18 * (1 - value), 0),
+            child: content,
+          ),
+        );
+      },
     );
   }
 }

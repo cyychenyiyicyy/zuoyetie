@@ -76,6 +76,50 @@ class PartStyle {
       layer: _limit(m['layer'], 0, 12, part.index.toDouble()).round(),
     );
   }
+  PartStyle copyWith({
+    double? x,
+    double? y,
+    double? width,
+    double? size,
+    bool? visible,
+    bool? bold,
+    Object? color = _sentinel,
+    int? align,
+    double? opacity,
+    int? layer,
+    bool? locked,
+    double? rotation,
+  }) => PartStyle(
+    _limit(x, 0, 1, this.x),
+    _limit(y, 0, 16, this.y),
+    _limit(width, .05, 1, this.width),
+    _limit(size, .5, 6, this.size),
+    visible: visible ?? this.visible,
+    bold: bold ?? this.bold,
+    color: identical(color, _sentinel) ? this.color : _color(color),
+    align: _limit(align, 0, 2, this.align.toDouble()).round(),
+    opacity: _limit(opacity, .1, 1, this.opacity),
+    layer: _limit(layer, 0, 12, this.layer.toDouble()).round(),
+    locked: locked ?? this.locked,
+    rotation: _limit(rotation, -180, 180, this.rotation),
+  );
+
+  PartStyle withField(String key, dynamic value) => switch (key) {
+    'x' => copyWith(x: value is num ? value.toDouble() : null),
+    'y' => copyWith(y: value is num ? value.toDouble() : null),
+    'width' => copyWith(width: value is num ? value.toDouble() : null),
+    'size' => copyWith(size: value is num ? value.toDouble() : null),
+    'visible' => copyWith(visible: value is bool ? value : value != false),
+    'bold' => copyWith(bold: value is bool ? value : bold),
+    'align' => copyWith(align: value is num ? value.round() : null),
+    'color' => copyWith(color: value),
+    'opacity' => copyWith(opacity: value is num ? value.toDouble() : null),
+    'layer' => copyWith(layer: value is num ? value.round() : null),
+    'locked' => copyWith(locked: value == true),
+    'rotation' => copyWith(rotation: value is num ? value.toDouble() : null),
+    _ => this,
+  };
+
   Map<String, dynamic> toJson() => {
     'x': x,
     'y': y,
@@ -92,6 +136,8 @@ class PartStyle {
   };
 }
 
+const Object _sentinel = Object();
+
 /// A photo is embedded locally. Built-ins store only their theme key.
 /// x/y describe the remaining travel inside the card after sizing.
 class CardSticker {
@@ -100,7 +146,8 @@ class CardSticker {
   final String? asset;
   final double x, y, scale, rotation, opacity;
   final bool visible, locked, themeArt;
-  const CardSticker._(
+  String? _encodedPng;
+  CardSticker._(
     this.bytes,
     this.asset,
     this.x,
@@ -111,6 +158,7 @@ class CardSticker {
     this.visible = true,
     this.locked = false,
     this.themeArt = false,
+    this._encodedPng,
   ]);
 
   factory CardSticker.photo(Uint8List data) =>
@@ -138,6 +186,7 @@ class CardSticker {
     visible ?? this.visible,
     locked ?? this.locked,
     themeArt ?? this.themeArt,
+    _encodedPng,
   );
 
   static CardSticker? read(dynamic value) {
@@ -156,7 +205,7 @@ class CardSticker {
         if (header.getUint32(16) > 512 || header.getUint32(20) > 512) {
           return null;
         }
-        sticker = CardSticker.photo(bytes);
+        sticker = CardSticker._(bytes, null, .97, .92, .16, 0, 1, true, false, false, data);
       } on FormatException {
         return null;
       }
@@ -178,7 +227,7 @@ class CardSticker {
   }
 
   Map<String, dynamic> toJson() => {
-    if (bytes != null) 'png': base64Encode(bytes!),
+    if (bytes != null) 'png': _encodedPng ??= base64Encode(bytes!),
     if (asset != null) 'asset': asset,
     'x': x,
     'y': y,
@@ -193,6 +242,27 @@ class CardSticker {
 
 /// All entry points, including imported backups, go through the same bounds.
 class CardStyle {
+  static final CardStyle defaultStyle = CardStyle.fromJson(null);
+
+  CardStyle._({
+    required this.elements,
+    required this.radius,
+    required this.border,
+    required this.shadow,
+    required this.padding,
+    required this.gap,
+    required this.texture,
+    required this.heading,
+    required this.divider,
+    required this.stripe,
+    required this.reserveSpace,
+    required this.fill,
+    required this.accent,
+    required this.caption,
+    required this.image,
+    required this.stickers,
+  });
+
   CardStyle.fromJson(dynamic raw) {
     final m = raw is Map ? raw : const <String, dynamic>{};
     final parts = m['parts'];
@@ -240,6 +310,42 @@ class CardStyle {
   Uint8List? image;
   late List<CardSticker> stickers;
 
+  CardStyle _copy({
+    Map<CardPart, PartStyle>? elements,
+    double? radius,
+    double? border,
+    double? shadow,
+    double? padding,
+    double? gap,
+    double? texture,
+    double? heading,
+    bool? divider,
+    bool? stripe,
+    bool? reserveSpace,
+    Object? fill = _sentinel,
+    Object? accent = _sentinel,
+    String? caption,
+    Object? image = _sentinel,
+    List<CardSticker>? stickers,
+  }) => CardStyle._(
+    elements: elements ?? this.elements,
+    radius: _limit(radius, 0, 48, this.radius),
+    border: _limit(border, 0, 6, this.border),
+    shadow: _limit(shadow, 0, 30, this.shadow),
+    padding: _limit(padding, .2, 2, this.padding),
+    gap: _limit(gap, 0, 3, this.gap),
+    texture: _limit(texture, 0, 1, this.texture),
+    heading: _limit(heading, 0, 18, this.heading),
+    divider: divider ?? this.divider,
+    stripe: stripe ?? this.stripe,
+    reserveSpace: reserveSpace ?? this.reserveSpace,
+    fill: identical(fill, _sentinel) ? this.fill : _color(fill),
+    accent: identical(accent, _sentinel) ? this.accent : _color(accent),
+    caption: caption != null ? caption.split('\n').first : this.caption,
+    image: identical(image, _sentinel) ? this.image : image as Uint8List?,
+    stickers: stickers ?? this.stickers,
+  );
+
   // Convert the old fixed header art only when the studio opens. Marking
   // the old slot invisible prevents deleted stickers reappearing on reopen.
   CardStyle editableTheme(String? theme, {bool replace = false}) {
@@ -271,28 +377,33 @@ class CardStyle {
 
   /// Restore type flow and alignment while preserving the artwork, visibility
   /// and typography selected by the teacher.
-  CardStyle autoLayout() {
-    final json = toJson(withImage: false);
-    json['parts'] = {
+  CardStyle autoLayout() => _copy(
+    elements: {
       for (final p in CardPart.values)
-        p.name: {
-          ...elements[p]!.toJson(),
-          'x': p.x,
-          'y': p.y,
-          'width': p.width,
-          'align': PartStyle.defaultAlign(p),
-          'rotation': 0.0,
-        },
-    };
-    return CardStyle.fromJson(json)
-      ..image = image
-      ..stickers = stickers;
-  }
+        p: elements[p]!.copyWith(
+          x: p.x,
+          y: p.y,
+          width: p.width,
+          align: PartStyle.defaultAlign(p),
+          rotation: 0.0,
+        ),
+    },
+  );
 
   CardStyle withStickers(Iterable<CardSticker> next) =>
-      CardStyle.fromJson(toJson(withImage: false))
-        ..image = image
-        ..stickers = List.unmodifiable(next.take(CardSticker.maxCount));
+      _copy(stickers: List.unmodifiable(next.take(CardSticker.maxCount)));
+
+  /// Fast single-allocation batch update used during continuous part dragging.
+  CardStyle placePart(
+    CardPart part, {
+    double? x,
+    double? y,
+    double? width,
+  }) {
+    final current = elements[part]!;
+    final updated = current.copyWith(x: x, y: y, width: width);
+    return _copy(elements: {...elements, part: updated});
+  }
 
   Map<String, dynamic> toJson({bool withImage = true}) => {
     'parts': {for (final e in elements.entries) e.key.name: e.value.toJson()},
@@ -315,17 +426,25 @@ class CardStyle {
   };
 
   CardStyle change(String key, dynamic value, {CardPart? part}) {
-    final json = toJson(withImage: false);
-    if (part == null) {
-      json[key] = value;
-    } else {
-      json['parts'] = {
-        for (final e in elements.entries)
-          e.key.name: {...e.value.toJson(), if (e.key == part) key: value},
-      };
+    if (part != null) {
+      final updated = elements[part]!.withField(key, value);
+      return _copy(elements: {...elements, part: updated});
     }
-    return CardStyle.fromJson(json)
-      ..image = image
-      ..stickers = stickers;
+    return switch (key) {
+      'radius' => _copy(radius: value is num ? value.toDouble() : null),
+      'border' => _copy(border: value is num ? value.toDouble() : null),
+      'shadow' => _copy(shadow: value is num ? value.toDouble() : null),
+      'padding' => _copy(padding: value is num ? value.toDouble() : null),
+      'gap' => _copy(gap: value is num ? value.toDouble() : null),
+      'texture' => _copy(texture: value is num ? value.toDouble() : null),
+      'heading' => _copy(heading: value is num ? value.toDouble() : null),
+      'divider' => _copy(divider: value != false),
+      'reserveSpace' => _copy(reserveSpace: value != false),
+      'stripe' => _copy(stripe: value == true),
+      'fill' => _copy(fill: value),
+      'accent' => _copy(accent: value),
+      'caption' => _copy(caption: (value ?? '').toString()),
+      _ => _copy(),
+    };
   }
 }

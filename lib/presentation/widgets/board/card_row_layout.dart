@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,10 @@ import '../../../domain/entities/card_style.dart';
 /// Measures the actual glyphs at the board's font scale before pairing fields.
 /// Positions are relative to the top of a header or one homework entry.
 class CardRowLayout {
+  static const int _maxCacheEntries = 512;
+  static final LinkedHashMap<_MeasureKey, Size> _measureCache =
+      LinkedHashMap<_MeasureKey, Size>();
+
   CardRowLayout({
     required this.width,
     required this.font,
@@ -45,16 +50,39 @@ class CardRowLayout {
       return Size(math.min(size, limit), size);
     }
     final prefix = clock(p, limit);
+    final text = texts[p]!;
+    final ts = styles[p]!;
+    final effectiveMax = math.max(.01, limit - prefix);
+    final key = _MeasureKey(
+      text: text,
+      fontSize: ((ts.fontSize ?? 14.0) * 100).round(),
+      fontWeightValue: (ts.fontWeight ?? FontWeight.w400).value,
+      heightTenths: ((ts.height ?? 0.0) * 100).round(),
+      fontFamily: ts.fontFamily ?? '',
+      scaledProbe: (scaler.scale(100.0) * 10).round(),
+      maxWidthTenths: (effectiveMax * 10).round(),
+      limitTenths: (limit * 10).round(),
+      prefixTenths: (prefix * 10).round(),
+    );
+    final cached = _measureCache.remove(key);
+    if (cached != null) {
+      _measureCache[key] = cached;
+      return cached;
+    }
     final painter = TextPainter(
-      text: TextSpan(text: texts[p], style: styles[p]),
+      text: TextSpan(text: text, style: ts),
       textDirection: TextDirection.ltr,
       textScaler: scaler,
-    )..layout(maxWidth: math.max(.01, limit - prefix));
+    )..layout(maxWidth: effectiveMax);
     final result = Size(
       math.min(limit, painter.width.ceilToDouble() + prefix + 1),
       painter.height,
     );
     painter.dispose();
+    if (_measureCache.length >= _maxCacheEntries) {
+      _measureCache.remove(_measureCache.keys.first);
+    }
+    _measureCache[key] = result;
     return result;
   }
 
@@ -186,4 +214,55 @@ class CardRowLayout {
       measure(p, w).height,
     );
   }
+}
+
+class _MeasureKey {
+  const _MeasureKey({
+    required this.text,
+    required this.fontSize,
+    required this.fontWeightValue,
+    required this.heightTenths,
+    required this.fontFamily,
+    required this.scaledProbe,
+    required this.maxWidthTenths,
+    required this.limitTenths,
+    required this.prefixTenths,
+  });
+
+  final String text;
+  final int fontSize;
+  final int fontWeightValue;
+  final int heightTenths;
+  final String fontFamily;
+  final int scaledProbe;
+  final int maxWidthTenths;
+  final int limitTenths;
+  final int prefixTenths;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _MeasureKey &&
+          other.fontSize == fontSize &&
+          other.fontWeightValue == fontWeightValue &&
+          other.heightTenths == heightTenths &&
+          other.scaledProbe == scaledProbe &&
+          other.maxWidthTenths == maxWidthTenths &&
+          other.limitTenths == limitTenths &&
+          other.prefixTenths == prefixTenths &&
+          other.fontFamily == fontFamily &&
+          other.text == text;
+
+  @override
+  int get hashCode => Object.hash(
+    text,
+    fontSize,
+    fontWeightValue,
+    heightTenths,
+    fontFamily,
+    scaledProbe,
+    maxWidthTenths,
+    limitTenths,
+    prefixTenths,
+  );
 }

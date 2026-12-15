@@ -6,8 +6,12 @@ import 'zuoyetie_tokens.dart';
 class AppTheme {
   const AppTheme._();
 
+  static final Map<String, ThemeData> _cache = <String, ThemeData>{};
+
   static ThemeData build(String themeId) {
     final t = ZuoyetieTokens.byId(themeId);
+    final cached = _cache[t.themeId];
+    if (cached != null) return cached;
     final scheme = ColorScheme(
       brightness: t.isDark ? Brightness.dark : Brightness.light,
       primary: t.primary,
@@ -51,9 +55,12 @@ class AppTheme {
               displayColor: t.onSurface,
             );
 
-    return ThemeData(
+    final theme = ThemeData(
       fontFamily: kIsWeb ? 'Noto Sans CJK SC' : null,
       useMaterial3: true,
+      // Use lightweight ripple instead of InkSparkle fragment shaders so
+      // button taps stay instant on software-rendered Linux/UOS and iGPUs.
+      splashFactory: InkRipple.splashFactory,
       colorScheme: scheme,
       scaffoldBackgroundColor: t.surface,
       textTheme: baseText,
@@ -129,5 +136,7 @@ class AppTheme {
       ),
       extensions: <ThemeExtension<dynamic>>[t],
     );
+    _cache[t.themeId] = theme;
+    return theme;
   }
 }

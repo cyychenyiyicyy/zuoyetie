@@ -44,11 +44,12 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
   bool _zoomPopoverOpen = false;
   Offset _fabCenter = Offset.zero;
 
-  /// Smooth local preview scale during slider drag (ZERO disk writes while dragging!)
-  double? _draggingScale;
+  /// Smooth local preview scale during slider drag (ZERO disk writes or full-tree rebuilds!)
+  final ValueNotifier<double?> _draggingScale = ValueNotifier<double?>(null);
 
   @override
   void dispose() {
+    _draggingScale.dispose();
     _shortcutFocus.dispose();
     super.dispose();
   }
@@ -235,7 +236,9 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
   Widget build(BuildContext context) {
     final hwState = ref.watch(homeworkControllerProvider);
     final shellState = ref.watch(desktopShellControllerProvider);
-    final aiLabState = ref.watch(aiLabControllerProvider);
+    final aiLabPhase = ref.watch(
+      aiLabControllerProvider.select((s) => s.phase),
+    );
     final hwCtrl = ref.read(homeworkControllerProvider.notifier);
     final shellCtrl = ref.read(desktopShellControllerProvider.notifier);
 
@@ -276,7 +279,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     }
 
     final t = ZuoyetieTokens.of(context);
-    final previewScale = _draggingScale ?? hwState.db.prefs.scale;
+    final committedScale = hwState.db.prefs.scale;
     final activeCounts = <String, int>{
       for (final e in hwState.activeDayMap.entries) e.key: e.value.length,
     };
@@ -300,16 +303,21 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                     setState(() => _zoomPopoverOpen = false);
                   }
                 },
-                child: HomeworkBoard(
-                  db: hwState.db,
-                  activeDate: hwState.activeDate,
-                  previewScale: previewScale,
-                  hotSubjectId: hwState.hotSubjectId,
-                  onOpenSubject: _openSubjectEditor,
-                  onOpenRingPicker: _toggleRing,
-                  onCopyYesterday: _copyYesterday,
-                  onOpenOverview: _openOverview,
-                  onHideAiOrder: hwCtrl.hideAiOrderToday,
+                child: RepaintBoundary(
+                  child: ValueListenableBuilder<double?>(
+                    valueListenable: _draggingScale,
+                    builder: (context, dragScale, _) => HomeworkBoard(
+                      db: hwState.db,
+                      activeDate: hwState.activeDate,
+                      previewScale: dragScale ?? committedScale,
+                      hotSubjectId: hwState.hotSubjectId,
+                      onOpenSubject: _openSubjectEditor,
+                      onOpenRingPicker: _toggleRing,
+                      onCopyYesterday: _copyYesterday,
+                      onOpenOverview: _openOverview,
+                      onHideAiOrder: hwCtrl.hideAiOrderToday,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -319,51 +327,55 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
               top: 0,
               left: 0,
               right: 0,
-              child: kIsWeb
-                  ? SizedBox(
-                      height: AppConstants.titleBarHeight,
-                      child: Row(
-                        children: [
-                          const SizedBox(width: 20),
-                          Image.asset('assets/icons/icon64.png', width: 22),
-                          const SizedBox(width: 8),
-                          const Text(
-                            '作业帖',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          const Spacer(),
-                          Text(
-                            _locked ? '只读模式' : '已授权编辑',
-                            style: TextStyle(color: t.onSurfaceVariant),
-                          ),
-                          const SizedBox(width: 8),
-                          TextButton.icon(
-                            onPressed: _access,
-                            icon: Icon(
-                              _locked
-                                  ? Icons.lock_open_rounded
-                                  : Icons.lock_outline_rounded,
-                              size: 16,
+              child: RepaintBoundary(
+                child: kIsWeb
+                    ? SizedBox(
+                        height: AppConstants.titleBarHeight,
+                        child: Row(
+                          children: [
+                            const SizedBox(width: 20),
+                            Image.asset('assets/icons/icon64.png', width: 22),
+                            const SizedBox(width: 8),
+                            const Text(
+                              '作业帖',
+                              style: TextStyle(fontWeight: FontWeight.w700),
                             ),
-                            label: Text(_locked ? '输入授权码' : '退出编辑'),
-                          ),
-                          const SizedBox(width: 16),
-                        ],
+                            const Spacer(),
+                            Text(
+                              _locked ? '只读模式' : '已授权编辑',
+                              style: TextStyle(color: t.onSurfaceVariant),
+                            ),
+                            const SizedBox(width: 8),
+                            TextButton.icon(
+                              onPressed: _access,
+                              icon: Icon(
+                                _locked
+                                    ? Icons.lock_open_rounded
+                                    : Icons.lock_outline_rounded,
+                                size: 16,
+                              ),
+                              label: Text(_locked ? '输入授权码' : '退出编辑'),
+                            ),
+                            const SizedBox(width: 16),
+                          ],
+                        ),
+                      )
+                    : !shellState.isDesktopSupported
+                    ? const SizedBox(
+                        height: AppConstants.titleBarHeight,
+                        child: Center(
+                          child: Text('作业帖 · 兼容模式（系统窗口，关闭即退出）'),
+                        ),
+                      )
+                    : WindowTitleBar(
+                        isMaximized: shellState.isMaximized,
+                        isFullScreen: shellState.isFullScreen,
+                        onStartDrag: shellCtrl.startWindowDrag,
+                        onMinimize: shellCtrl.minimizeWindow,
+                        onToggleMaximize: shellCtrl.toggleMaximize,
+                        onClose: shellCtrl.closeWindow,
                       ),
-                    )
-                  : !shellState.isDesktopSupported
-                  ? const SizedBox(
-                      height: AppConstants.titleBarHeight,
-                      child: Center(child: Text('作业帖 · 兼容模式（系统窗口，关闭即退出）')),
-                    )
-                  : WindowTitleBar(
-                      isMaximized: shellState.isMaximized,
-                      isFullScreen: shellState.isFullScreen,
-                      onStartDrag: shellCtrl.startWindowDrag,
-                      onMinimize: shellCtrl.minimizeWindow,
-                      onToggleMaximize: shellCtrl.toggleMaximize,
-                      onClose: shellCtrl.closeWindow,
-                    ),
+              ),
             ),
 
             // Dual-Ring Subject Picker Overlay (no blackout, ambient radial shadow plates)
@@ -388,18 +400,23 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                 left: 0,
                 right: 0,
                 child: Center(
-                  child: ZoomSliderPopover(
-                    scale: previewScale,
-                    onChanged: (v) => setState(() => _draggingScale = v),
-                    onChangeEnd: (v) {
-                      setState(() => _draggingScale = null);
-                      unawaited(hwCtrl.setZoomScale(v));
-                    },
-                    onReset: () {
-                      setState(() => _draggingScale = null);
-                      unawaited(hwCtrl.setZoomScale(AppConstants.defaultScale));
-                    },
-                    onClose: () => setState(() => _zoomPopoverOpen = false),
+                  child: ValueListenableBuilder<double?>(
+                    valueListenable: _draggingScale,
+                    builder: (context, dragScale, _) => ZoomSliderPopover(
+                      scale: dragScale ?? committedScale,
+                      onChanged: (v) => _draggingScale.value = v,
+                      onChangeEnd: (v) {
+                        _draggingScale.value = null;
+                        unawaited(hwCtrl.setZoomScale(v));
+                      },
+                      onReset: () {
+                        _draggingScale.value = null;
+                        unawaited(
+                          hwCtrl.setZoomScale(AppConstants.defaultScale),
+                        );
+                      },
+                      onClose: () => setState(() => _zoomPopoverOpen = false),
+                    ),
                   ),
                 ),
               ),
@@ -409,62 +426,67 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
               left: 0,
               right: 0,
               bottom: 0,
-              child: BottomDock(
-                fabKey: _fabKey,
-                activeDate: hwState.activeDate,
-                themeId: hwState.db.prefs.theme,
-                zoomPreviewScale: previewScale,
-                syncStatus: hwState.syncStatus,
-                syncStatusText: hwState.syncStatusText,
-                dockNotice: hwState.dockNotice,
-                aiLabPhase: aiLabState.phase,
-                ringOpen: _ringOpen,
-                zoomPopoverOpen: _zoomPopoverOpen,
-                isFullScreen: shellState.isFullScreen,
-                onPrevDay: () => hwCtrl.shiftDate(-1),
-                onTodayOrCal: () {
-                  if (hwState.isViewingToday) {
-                    _openCalendar();
-                  } else {
-                    hwCtrl.goToday();
-                  }
-                },
-                onNextDay: () => hwCtrl.shiftDate(1),
-                onOpenCalendar: _openCalendar,
-                readOnly: _locked,
-                onOpenSyncSettings: kIsWeb
-                    ? _access
-                    : () => _openSettings(initialTab: 2),
-                onOpenAiLab: _openAiLab,
-                onCopyYesterday: _copyYesterday,
-                onClearDay: () async {
-                  if (hwState.activeTotalCount > 0 &&
-                      await confirmAction(
-                        context,
-                        '清空当日作业？',
-                        '将移除 ${hwState.activeDate} 的 ${hwState.activeTotalCount} 条作业。',
-                        '清空',
-                      )) {
-                    await hwCtrl.clearCurrentDay();
-                  }
-                },
-                onToggleZoomPopover: () =>
-                    setState(() => _zoomPopoverOpen = !_zoomPopoverOpen),
-                onZoomPreviewChanged: (v) => setState(() => _draggingScale = v),
-                onZoomCommitted: (v) {
-                  setState(() => _draggingScale = null);
-                  unawaited(hwCtrl.setZoomScale(v));
-                },
-                onCycleTheme: hwCtrl.cycleTheme,
-                onOpenSettings: () => _openSettings(initialTab: 0),
-                showWindowTools: kIsWeb || shellState.isDesktopSupported,
-                onToggleFullScreen: shellCtrl.toggleFullScreen,
-                onOpenOverview: _openOverview,
-                onToggleMiniMode: shellCtrl.toggleMiniMode,
-                onOpenAiSettings: kIsWeb
-                    ? _access
-                    : () => _openSettings(initialTab: 7),
-                onToggleRing: _toggleRing,
+              child: RepaintBoundary(
+                child: ValueListenableBuilder<double?>(
+                  valueListenable: _draggingScale,
+                  builder: (context, dragScale, _) => BottomDock(
+                    fabKey: _fabKey,
+                    activeDate: hwState.activeDate,
+                    themeId: hwState.db.prefs.theme,
+                    zoomPreviewScale: dragScale ?? committedScale,
+                    syncStatus: hwState.syncStatus,
+                    syncStatusText: hwState.syncStatusText,
+                    dockNotice: hwState.dockNotice,
+                    aiLabPhase: aiLabPhase,
+                    ringOpen: _ringOpen,
+                    zoomPopoverOpen: _zoomPopoverOpen,
+                    isFullScreen: shellState.isFullScreen,
+                    onPrevDay: () => hwCtrl.shiftDate(-1),
+                    onTodayOrCal: () {
+                      if (hwState.isViewingToday) {
+                        _openCalendar();
+                      } else {
+                        hwCtrl.goToday();
+                      }
+                    },
+                    onNextDay: () => hwCtrl.shiftDate(1),
+                    onOpenCalendar: _openCalendar,
+                    readOnly: _locked,
+                    onOpenSyncSettings: kIsWeb
+                        ? _access
+                        : () => _openSettings(initialTab: 2),
+                    onOpenAiLab: _openAiLab,
+                    onCopyYesterday: _copyYesterday,
+                    onClearDay: () async {
+                      if (hwState.activeTotalCount > 0 &&
+                          await confirmAction(
+                            context,
+                            '清空当日作业？',
+                            '将移除 ${hwState.activeDate} 的 ${hwState.activeTotalCount} 条作业。',
+                            '清空',
+                          )) {
+                        await hwCtrl.clearCurrentDay();
+                      }
+                    },
+                    onToggleZoomPopover: () =>
+                        setState(() => _zoomPopoverOpen = !_zoomPopoverOpen),
+                    onZoomPreviewChanged: (v) => _draggingScale.value = v,
+                    onZoomCommitted: (v) {
+                      _draggingScale.value = null;
+                      unawaited(hwCtrl.setZoomScale(v));
+                    },
+                    onCycleTheme: hwCtrl.cycleTheme,
+                    onOpenSettings: () => _openSettings(initialTab: 0),
+                    showWindowTools: kIsWeb || shellState.isDesktopSupported,
+                    onToggleFullScreen: shellCtrl.toggleFullScreen,
+                    onOpenOverview: _openOverview,
+                    onToggleMiniMode: shellCtrl.toggleMiniMode,
+                    onOpenAiSettings: kIsWeb
+                        ? _access
+                        : () => _openSettings(initialTab: 7),
+                    onToggleRing: _toggleRing,
+                  ),
+                ),
               ),
             ),
           ],

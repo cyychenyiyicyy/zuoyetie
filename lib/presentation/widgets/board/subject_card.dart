@@ -29,7 +29,7 @@ class SubjectCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DesignedCard(
-    style: style ?? CardStyle.fromJson(null),
+    style: style ?? CardStyle.defaultStyle,
     subject: subject,
     items: items,
     font: fontPx,

@@ -194,42 +194,47 @@ class _BackgroundMarketDialogState extends State<BackgroundMarketDialog> {
     BubbleThemeSpec spec,
     bool selected,
   ) {
-    return InkWell(
-      onTap: () => setState(() => _picked = spec.id),
-      borderRadius: BorderRadius.circular(18),
-      child: ClipRRect(
+    return RepaintBoundary(
+      child: InkWell(
+        onTap: () => setState(() => _picked = spec.id),
         borderRadius: BorderRadius.circular(18),
-        child: Container(
-          decoration: BoxDecoration(
-            color: spec.bgForTheme(t.themeId),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: selected ? t.primary : t.outlineVariant,
-              width: selected ? 2.4 : 1.0,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: Container(
+            decoration: BoxDecoration(
+              color: spec.bgForTheme(t.themeId),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: selected ? t.primary : t.outlineVariant,
+                width: selected ? 2.4 : 1.0,
+              ),
             ),
-          ),
-          child: Stack(
-            children: <Widget>[
-              Positioned.fill(
-                child: Opacity(
-                  opacity: t.isDark ? 0.20 : 0.36,
+            child: Stack(
+              children: <Widget>[
+                Positioned.fill(
                   child: Image.asset(
                     spec.textureAsset,
                     fit: BoxFit.cover,
+                    cacheWidth: 320,
+                    filterQuality: FilterQuality.low,
+                    opacity: AlwaysStoppedAnimation<double>(
+                      t.isDark ? 0.20 : 0.36,
+                    ),
                     errorBuilder: (_, _, _) => const SizedBox.shrink(),
                   ),
                 ),
-              ),
-              Positioned(
-                right: 6,
-                bottom: 4,
-                child: Image.asset(
-                  spec.stickerAsset,
-                  width: 54,
-                  height: 54,
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                Positioned(
+                  right: 6,
+                  bottom: 4,
+                  child: Image.asset(
+                    spec.stickerAsset,
+                    width: 54,
+                    height: 54,
+                    cacheWidth: 128,
+                    filterQuality: FilterQuality.low,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
                 ),
-              ),
               Padding(
                 padding: const EdgeInsets.all(10),
                 child: Column(
@@ -274,6 +279,7 @@ class _BackgroundMarketDialogState extends State<BackgroundMarketDialog> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -118,30 +119,14 @@ class LocalHomeworkRepository implements HomeworkRepository {
 
   Future<void> _save(HomeworkDb db) async {
     final dir = await getDataDirectoryPath();
-    final mainFile = File(p.join(dir, 'data.json'));
-    final bakFile = File(p.join(dir, 'data.json.bak'));
-    final tmpFile = File(p.join(dir, 'data.json.tmp'));
+    final mainPath = p.join(dir, 'data.json');
+    final bakPath = p.join(dir, 'data.json.bak');
+    final tmpPath = p.join(dir, 'data.json.tmp');
+    final jsonMap = db.toJson();
 
-    final payload = const JsonEncoder.withIndent('  ').convert(db.toJson());
-    await tmpFile.writeAsString(payload, flush: true);
-
-    if (await mainFile.exists()) {
-      try {
-        await mainFile.copy(bakFile.path);
-      } catch (_) {
-        // Best-effort backup copy
-      }
-    }
-
-    try {
-      await tmpFile.rename(mainFile.path);
-    } catch (_) {
-      // Fallback for Windows cross-volume or locked rename edge cases
-      await mainFile.writeAsString(payload, flush: true);
-      if (await tmpFile.exists()) {
-        await tmpFile.delete();
-      }
-    }
+    await Isolate.run(
+      () => _writeAtomicJsonFile(jsonMap, mainPath, bakPath, tmpPath),
+    );
   }
 
   @override
@@ -220,5 +205,36 @@ class LocalHomeworkRepository implements HomeworkRepository {
     }
 
     return current.mergeSettings(incoming).copyWith(days: mergedDays);
+  }
+}
+
+void _writeAtomicJsonFile(
+  Map<String, dynamic> data,
+  String mainPath,
+  String bakPath,
+  String tmpPath,
+) {
+  final mainFile = File(mainPath);
+  final bakFile = File(bakPath);
+  final tmpFile = File(tmpPath);
+  final payload = const JsonEncoder.withIndent('  ').convert(data);
+  tmpFile.writeAsStringSync(payload, flush: true);
+
+  if (mainFile.existsSync()) {
+    try {
+      mainFile.copySync(bakFile.path);
+    } catch (_) {
+      // Best-effort backup copy
+    }
+  }
+
+  try {
+    tmpFile.renameSync(mainFile.path);
+  } catch (_) {
+    // Fallback for Windows cross-volume or locked rename edge cases
+    mainFile.writeAsStringSync(payload, flush: true);
+    if (tmpFile.existsSync()) {
+      tmpFile.deleteSync();
+    }
   }
 }

@@ -1,42 +1,42 @@
-import 'dart:ui';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/zuoyetie_tokens.dart';
 
-/// Opens a modal dialog over the live homework board with a frosted translucent
-/// scrim backdrop (never full-screen opaque), matching original yitie's `.scrim`.
+/// Opens a modal dialog over the live homework board with a crisp translucent
+/// scrim backdrop (never full-screen opaque and zero full-screen blur so
+/// software-rendered Linux/UOS and Windows stay smooth at 60fps+).
 Future<T?> showZuoyetieDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool barrierDismissible = true,
 }) {
   final t = ZuoyetieTokens.of(context);
+  final barrierColor = t.isDark
+      ? t.scrim
+      : const Color.fromRGBO(14, 40, 30, 0.34);
   return showGeneralDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
     barrierLabel: '关闭弹窗',
-    barrierColor: t.scrim,
-    transitionDuration: const Duration(milliseconds: 220),
+    barrierColor: barrierColor,
+    transitionDuration: const Duration(milliseconds: 160),
     pageBuilder: (dialogContext, animation, secondaryAnimation) {
-      return Builder(builder: builder);
+      return RepaintBoundary(child: Builder(builder: builder));
     },
     transitionBuilder: (dialogContext, animation, secondaryAnimation, child) {
+      if (animation.status == AnimationStatus.completed) {
+        return child;
+      }
       final curved = CurvedAnimation(
         parent: animation,
-        curve: ZuoyetieTokens.emphasizedCurve,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
       );
-      return BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: 4.5 * curved.value,
-          sigmaY: 4.5 * curved.value,
-        ),
-        child: FadeTransition(
-          opacity: curved,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
-            child: child,
-          ),
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.96, end: 1.0).animate(curved),
+          child: child,
         ),
       );
     },
