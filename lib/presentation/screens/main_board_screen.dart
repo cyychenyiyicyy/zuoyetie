@@ -44,6 +44,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
   bool _setupChecked = false;
   bool _ringOpen = false;
   bool _zoomPopoverOpen = false;
+  bool _checkinEditing = false;
   Offset _fabCenter = Offset.zero;
 
   /// Smooth local preview scale during slider drag (ZERO disk writes or full-tree rebuilds!)
@@ -198,10 +199,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     final key = event.logicalKey;
 
     if (key == LogicalKeyboardKey.escape) {
-      if (_ringOpen || _zoomPopoverOpen) {
+      if (_ringOpen || _zoomPopoverOpen || _checkinEditing) {
         setState(() {
           _ringOpen = false;
           _zoomPopoverOpen = false;
+          _checkinEditing = false;
         });
         return KeyEventResult.handled;
       }
@@ -305,9 +307,15 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
               top: AppConstants.titleBarHeight,
               child: hwState.isCheckinMode
                   ? CheckinBoard(
+                      editing: _checkinEditing,
+                      onEditingChanged: (v) =>
+                          setState(() => _checkinEditing = v),
                       readOnly: _locked,
                       onOpenSeatSettings: () => _openSettings(initialTab: 8),
-                      onSwitchToBoard: () => hwCtrl.setMode(BoardMode.board),
+                      onSwitchToBoard: () {
+                        setState(() => _checkinEditing = false);
+                        hwCtrl.setMode(BoardMode.board);
+                      },
                     )
                   : GestureDetector(
                       behavior: HitTestBehavior.translucent,
@@ -445,13 +453,27 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                   builder: (context, dragScale, _) => BottomDock(
                     fabKey: _fabKey,
                     mode: hwState.mode,
+                    checkinEditing: _checkinEditing,
+                    onToggleCheckinEdit: () =>
+                        setState(() => _checkinEditing = !_checkinEditing),
+                    onCopyCheckinSummary: () {
+                      final text = buildCheckinSummaryText(
+                        hwState.db,
+                        hwState.activeDate,
+                      );
+                      Clipboard.setData(ClipboardData(text: text));
+                      showZuoyetieSnackBar(
+                        context,
+                        '已复制当日作业提交情况到剪贴板',
+                        icon: Icons.check_circle_outline_rounded,
+                      );
+                    },
                     onChangeMode: (nextMode) {
-                      if (nextMode == BoardMode.checkin) {
-                        setState(() {
-                          _ringOpen = false;
-                          _zoomPopoverOpen = false;
-                        });
-                      }
+                      setState(() {
+                        _ringOpen = false;
+                        _zoomPopoverOpen = false;
+                        _checkinEditing = false;
+                      });
                       hwCtrl.setMode(nextMode);
                     },
                     activeDate: hwState.activeDate,

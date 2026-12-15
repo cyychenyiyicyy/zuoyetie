@@ -160,6 +160,26 @@ void main() {
       expect(find.text('沿用昨天'), findsNothing);
       expect(find.text('AI 识别'), findsNothing);
 
+      // Default view is the full-screen classroom viewing overview (no lower panel yet)
+      expect(find.byKey(const ValueKey('checkin-lower-panel')), findsNothing);
+      expect(find.byKey(const ValueKey('dock-checkin-action')), findsOneWidget);
+      expect(find.text('开始登记'), findsOneWidget);
+
+      // Open reachable lower-half registration panel via bottom-right action button
+      await tester.tap(find.byKey(const ValueKey('dock-checkin-action')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('checkin-lower-panel')), findsOneWidget);
+
+      // Verify lower-half ergonomics: registration panel & bottom tabs live in lower half of 900px screen
+      final panelRect = tester.getRect(
+        find.byKey(const ValueKey('checkin-lower-panel')),
+      );
+      final leaveTabRect = tester.getRect(
+        find.byKey(const ValueKey('checkin-leave-tab')),
+      );
+      expect(panelRect.top, greaterThan(280));
+      expect(leaveTabRect.top, greaterThan(680));
+
       // Excluded seat #4 is hidden; active seat #5 is visible
       expect(find.byKey(const ValueKey('seat-tile-4')), findsNothing);
       expect(find.byKey(const ValueKey('seat-tile-5')), findsOneWidget);
@@ -172,12 +192,19 @@ void main() {
         [5],
       );
 
-      // Switch to Leave panel and mark seat #7 on leave
-      await tester.tap(find.byKey(const ValueKey('checkin-leave-card')));
+      // Switch to Leave tab at the bottom of the panel and mark seat #7 on leave
+      await tester.tap(find.byKey(const ValueKey('checkin-leave-tab')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('seat-tile-7')));
       await tester.pump(const Duration(milliseconds: 350));
       expect(repo._db.checkin.effectiveLeaveSeats(defaultCheckinDay), [7]);
+
+      // Close registration panel back to full-screen overview
+      await tester.tap(find.byKey(const ValueKey('checkin-panel-done')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('checkin-lower-panel')), findsNothing);
+      expect(find.text('5号'), findsOneWidget);
+      expect(find.text('7号'), findsOneWidget);
 
       // Switch back to board mode -> board tools restored
       await tester.tap(find.byKey(const ValueKey('dock-mode-board')));

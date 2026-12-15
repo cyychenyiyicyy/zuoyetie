@@ -588,7 +588,7 @@ void main() {
       );
       await _captureToFile(tester, k7, '07-mini-window.png');
 
-      // 8. Check-in Mode (登记模式) + Seat Settings + Multi-select Card Studio
+      // 8. Check-in Mode: Full-Screen Classroom Overview + Lower-Half Touch Registration + Seat Settings
       final k8 = await mountApp(
         sceneId: '38-checkin-mode',
         size: const Size(1440, 900),
@@ -596,7 +596,11 @@ void main() {
         home: const MainBoardScreen(),
       );
       await click(find.byKey(const ValueKey('dock-mode-checkin')));
-      await _captureToFile(tester, k8, '38-checkin-mode.png');
+      await _captureToFile(tester, k8, '38-checkin-overview.png');
+
+      await click(find.byKey(const ValueKey('dock-checkin-action')));
+      await _captureToFile(tester, k8, '38b-checkin-register.png');
+      await click(find.byKey(const ValueKey('checkin-panel-done')));
 
       await click(find.text('座位设置').first);
       await _captureToFile(tester, k8, '39-checkin-settings.png');

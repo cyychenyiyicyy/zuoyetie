@@ -19,6 +19,9 @@ class BottomDock extends StatelessWidget {
     this.showWindowTools = true,
     this.mode = BoardMode.board,
     required this.onChangeMode,
+    this.checkinEditing = false,
+    this.onToggleCheckinEdit,
+    this.onCopyCheckinSummary,
     required this.activeDate,
     required this.themeId,
     required this.zoomPreviewScale,
@@ -54,6 +57,9 @@ class BottomDock extends StatelessWidget {
   final bool showWindowTools;
   final BoardMode mode;
   final ValueChanged<BoardMode> onChangeMode;
+  final bool checkinEditing;
+  final VoidCallback? onToggleCheckinEdit;
+  final VoidCallback? onCopyCheckinSummary;
   final GlobalKey fabKey;
   final String activeDate;
   final String themeId;
@@ -340,6 +346,12 @@ class BottomDock extends StatelessWidget {
                                       label: '座位设置',
                                       onTap: onOpenSeatSettings!,
                                     ),
+                                  if (isCheckin && onCopyCheckinSummary != null)
+                                    _DockToolButton(
+                                      icon: Icons.copy_rounded,
+                                      label: '复制汇总',
+                                      onTap: onCopyCheckinSummary!,
+                                    ),
                                   if (!readOnly)
                                     _DockToolButton(
                                       icon: Icons.settings_rounded,
@@ -389,27 +401,54 @@ class BottomDock extends StatelessWidget {
                 ),
               ),
 
-              if (!isCheckin || readOnly) ...[
-                const SizedBox(width: 12),
+              const SizedBox(width: 12),
 
-                // Segment 3: Stationary FAB (locked width 152px so position NEVER moves!)
-                SizedBox(
-                  key: fabKey,
-                  width: 152,
-                  height: AppConstants.dockHeight,
-                  child: readOnly
-                      ? FilledButton.icon(
-                          onPressed: onOpenSyncSettings,
-                          icon: const Icon(Icons.lock_open_rounded),
-                          label: const Text('授权编辑'),
-                        )
-                      : VoiceAddButton(
-                          ringOpen: ringOpen,
-                          onTap: onToggleRing,
-                          openSettings: onOpenAiSettings,
+              // Segment 3: Stationary Bottom-Right Action FAB (easiest reach on classroom screen!)
+              SizedBox(
+                key: fabKey,
+                width: 152,
+                height: AppConstants.dockHeight,
+                child: readOnly
+                    ? FilledButton.icon(
+                        onPressed: onOpenSyncSettings,
+                        icon: const Icon(Icons.lock_open_rounded),
+                        label: const Text('授权编辑'),
+                      )
+                    : isCheckin
+                    ? FilledButton.icon(
+                        key: const ValueKey('dock-checkin-action'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: checkinEditing
+                              ? t.primaryContainer
+                              : t.primary,
+                          foregroundColor: checkinEditing
+                              ? t.onPrimaryContainer
+                              : Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
                         ),
-                ),
-              ],
+                        onPressed: onToggleCheckinEdit,
+                        icon: Icon(
+                          checkinEditing
+                              ? Icons.check_rounded
+                              : Icons.edit_note_rounded,
+                          size: 22,
+                        ),
+                        label: Text(
+                          checkinEditing ? '完成登记' : '开始登记',
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      )
+                    : VoiceAddButton(
+                        ringOpen: ringOpen,
+                        onTap: onToggleRing,
+                        openSettings: onOpenAiSettings,
+                      ),
+              ),
             ],
           ),
         ),
