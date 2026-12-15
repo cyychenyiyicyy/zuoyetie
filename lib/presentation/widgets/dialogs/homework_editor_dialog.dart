@@ -485,7 +485,14 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
         : choosing
         ? _subject.name
         : _pickedBook;
-    final short = MediaQuery.sizeOf(context).height < 700;
+    final screenSize = MediaQuery.sizeOf(context);
+    final short = screenSize.height < 700;
+    final showSplitRight = screenSize.width >= 860 && (!archived || editing);
+    final rightWidth = screenSize.width >= 1120 ? 332.0 : 272.0;
+    final leftMaxWidth = custom
+        ? (showSplitRight ? 660.0 : 730.0)
+        : (showSplitRight ? 590.0 : 620.0);
+    final dialogMaxHeight = custom ? 730.0 : 660.0;
     final label = editing
         ? '保存修改'
         : hw.isViewingToday
@@ -506,13 +513,19 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
       }
     }
 
-    return Dialog(
-      insetPadding: const EdgeInsets.all(14),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+    final leftCard = Material(
+      color: t.surface,
+      elevation: 16,
+      shadowColor: Colors.black.withValues(alpha: t.isDark ? 0.45 : 0.18),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(26),
+        side: BorderSide(color: t.outlineVariant.withValues(alpha: 0.7)),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: custom ? 730 : 620,
-          maxHeight: custom ? 730 : 660,
+          maxWidth: leftMaxWidth,
+          maxHeight: dialogMaxHeight,
         ),
         child: Padding(
           padding: EdgeInsets.fromLTRB(
@@ -570,7 +583,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                       ],
                     ),
                   ),
-                  if (choosing && items.isNotEmpty && !archived)
+                  if (!showSplitRight && choosing && items.isNotEmpty && !archived)
                     TextButton(
                       onPressed: () => _showAdded(t, accent),
                       child: Text('已添加 ${items.length}'),
@@ -596,7 +609,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                           value: 'cancel',
                           child: Text('取消编辑'),
                         ),
-                      if (!choosing && items.isNotEmpty)
+                      if (!showSplitRight && !choosing && items.isNotEmpty)
                         const PopupMenuItem(
                           value: 'added',
                           child: Text('查看已添加'),
@@ -766,6 +779,58 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
             ],
           ),
         ),
+      ),
+    );
+
+    if (!showSplitRight) {
+      return Dialog(
+        insetPadding: const EdgeInsets.all(14),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        child: leftCard,
+      );
+    }
+
+    final rightWindow = Material(
+      key: const ValueKey('added-homework-window'),
+      color: t.surface,
+      elevation: 16,
+      shadowColor: Colors.black.withValues(alpha: t.isDark ? 0.45 : 0.18),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(26),
+        side: BorderSide(color: t.outlineVariant.withValues(alpha: 0.7)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: rightWidth,
+        height: short ? (screenSize.height - 36).clamp(420.0, 560.0) : 600,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: _buildRightPane(
+            todayItems: items,
+            t: t,
+            accent: accent,
+            onPick: _beginEdit,
+            standaloneWindow: true,
+          ),
+        ),
+      ),
+    );
+
+    return Dialog(
+      insetPadding: const EdgeInsets.all(14),
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          Flexible(child: leftCard),
+          const SizedBox(width: 14),
+          rightWindow,
+        ],
       ),
     );
   }
@@ -2072,11 +2137,12 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     required List<HomeworkItem> todayItems,
     required ZuoyetieTokens t,
     required Color accent,
+    bool standaloneWindow = false,
   }) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: EdgeInsets.all(standaloneWindow ? 8 : 14),
       decoration: BoxDecoration(
-        color: t.surfaceContainer,
+        color: standaloneWindow ? Colors.transparent : t.surfaceContainer,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
@@ -2084,14 +2150,43 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
         children: <Widget>[
           Row(
             children: <Widget>[
-              Expanded(
-                child: Text(
-                  '已添加 · ${todayItems.length} 项',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: t.onSurface,
+              if (standaloneWindow) ...[
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
                   ),
+                  child: Icon(
+                    Icons.playlist_add_check_rounded,
+                    size: 18,
+                    color: accent,
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      '已添加作业 · ${todayItems.length} 项',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: t.onSurface,
+                      ),
+                    ),
+                    if (standaloneWindow)
+                      Text(
+                        '点击条目可直接在左侧编辑',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: t.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
                 ),
               ),
               if (todayItems.isNotEmpty)
@@ -2114,13 +2209,36 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                 ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Expanded(
             child: todayItems.isEmpty
                 ? Center(
-                    child: Text(
-                      '保存后，作业会出现在这里',
-                      style: TextStyle(color: t.onSurfaceVariant),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          Icons.inbox_outlined,
+                          size: 36,
+                          color: t.onSurfaceVariant.withValues(alpha: 0.45),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '还没有添加${_subject.name}作业',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: t.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '在左侧选好保存后，会实时显示在这里',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: t.onSurfaceVariant.withValues(alpha: 0.8),
+                          ),
+                        ),
+                      ],
                     ),
                   )
                 : ListView.separated(
@@ -2137,8 +2255,17 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                         child: InkWell(
                           onTap: () => onPick(item),
                           borderRadius: BorderRadius.circular(14),
-                          child: Padding(
+                          child: Container(
                             padding: const EdgeInsets.all(11),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: isEditingThis
+                                    ? accent
+                                    : t.outlineVariant.withValues(alpha: 0.55),
+                                width: isEditingThis ? 1.8 : 1,
+                              ),
+                            ),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: <Widget>[
@@ -2147,12 +2274,42 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: <Widget>[
-                                      Text(
-                                        '${item.book}${item.detail.isNotEmpty ? ' ${item.detail}' : ''}',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          color: t.onSurface,
-                                        ),
+                                      Row(
+                                        children: <Widget>[
+                                          Expanded(
+                                            child: Text(
+                                              '${item.book}${item.detail.isNotEmpty ? ' ${item.detail}' : ''}',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                color: t.onSurface,
+                                              ),
+                                            ),
+                                          ),
+                                          if (isEditingThis)
+                                            Container(
+                                              margin: const EdgeInsets.only(
+                                                left: 6,
+                                              ),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 2,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: accent,
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                              child: const Text(
+                                                '编辑中',
+                                                style: TextStyle(
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
                                       ),
                                       if (item.due.isNotEmpty ||
                                           item.note.isNotEmpty)
