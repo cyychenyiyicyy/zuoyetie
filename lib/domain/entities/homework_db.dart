@@ -8,6 +8,7 @@ import '../../core/utils/id_generator.dart';
 import 'homework_item.dart';
 import 'subject_profile.dart';
 import 'card_style.dart';
+import 'checkin_models.dart';
 
 enum StartupWindow { normal, maximized, fullscreen }
 
@@ -685,6 +686,7 @@ class HomeworkDb {
     this.sync = const SyncConfig(),
     this.ai = const AiConfig(),
     this.update = const UpdatePrefs(),
+    this.checkin = const CheckinData(),
   });
 
   final int version;
@@ -714,6 +716,7 @@ class HomeworkDb {
     styles: {...other.styles, ...styles},
     cardBg: {...other.cardBg, ...cardBg},
     recentPages: {...other.recentPages, ...recentPages},
+    checkin: checkin.mergeImported(other.checkin),
   );
   final Map<String, List<String>> recentPages;
   final Map<String, Map<String, AiPickEntry>> aiPick;
@@ -725,6 +728,7 @@ class HomeworkDb {
   final SyncConfig sync;
   final AiConfig ai;
   final UpdatePrefs update;
+  final CheckinData checkin;
 
   factory HomeworkDb.blank() => const HomeworkDb();
 
@@ -785,6 +789,7 @@ class HomeworkDb {
     SyncConfig? sync,
     AiConfig? ai,
     UpdatePrefs? update,
+    CheckinData? checkin,
   }) {
     return HomeworkDb(
       version: version ?? this.version,
@@ -803,6 +808,7 @@ class HomeworkDb {
       sync: sync ?? this.sync,
       ai: ai ?? this.ai,
       update: update ?? this.update,
+      checkin: checkin ?? this.checkin,
     );
   }
 
@@ -890,6 +896,7 @@ class HomeworkDb {
       'sync': sync.toJson(),
       'ai': ai.toJson(),
       'update': update.toJson(),
+      if (!checkin.isDefaultEmpty) 'checkin': checkin.toJson(),
     };
   }
 
@@ -1086,6 +1093,7 @@ class HomeworkDb {
       sync: SyncConfig.fromJson(raw['sync']),
       ai: AiConfig.fromJson(raw['ai']),
       update: UpdatePrefs.fromJson(raw['update']),
+      checkin: CheckinData.fromJson(raw['checkin']),
     );
   }
 }

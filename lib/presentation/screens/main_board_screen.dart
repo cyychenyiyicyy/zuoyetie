@@ -11,8 +11,10 @@ import '../../application/providers/desktop_shell_controller.dart';
 import '../../application/providers/homework_controller.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/zuoyetie_tokens.dart';
+import '../../core/utils/date_utils.dart';
 import '../common/modal_dialog_helper.dart';
 import '../common/zuoyetie_snackbar.dart';
+import '../widgets/board/checkin_board.dart';
 import '../widgets/board/homework_board.dart';
 
 import '../widgets/dialogs/ai_lab_dialog.dart';
@@ -192,6 +194,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
 
     final ctrl = ref.read(homeworkControllerProvider.notifier);
     final shellCtrl = ref.read(desktopShellControllerProvider.notifier);
+    final isCheckin = ref.read(homeworkControllerProvider).isCheckinMode;
     final key = event.logicalKey;
 
     if (key == LogicalKeyboardKey.escape) {
@@ -209,7 +212,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
       ctrl.shiftDate(1);
       return KeyEventResult.handled;
     } else if (key == LogicalKeyboardKey.keyT) {
-      ctrl.goToday();
+      if (isCheckin) {
+        ctrl.goDefaultCheckinDate();
+      } else {
+        ctrl.goToday();
+      }
       return KeyEventResult.handled;
     } else if (key == LogicalKeyboardKey.keyD) {
       unawaited(ctrl.cycleTheme());
@@ -218,14 +225,14 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
         key == LogicalKeyboardKey.f11) {
       unawaited(shellCtrl.toggleFullScreen());
       return KeyEventResult.handled;
-    } else if (key == LogicalKeyboardKey.keyN) {
+    } else if (!isCheckin && key == LogicalKeyboardKey.keyN) {
       _toggleRing();
       return KeyEventResult.handled;
-    } else if (key == LogicalKeyboardKey.equal ||
-        key == LogicalKeyboardKey.add) {
+    } else if (!isCheckin &&
+        (key == LogicalKeyboardKey.equal || key == LogicalKeyboardKey.add)) {
       unawaited(ctrl.stepZoom(AppConstants.scaleStep));
       return KeyEventResult.handled;
-    } else if (key == LogicalKeyboardKey.minus) {
+    } else if (!isCheckin && key == LogicalKeyboardKey.minus) {
       unawaited(ctrl.stepZoom(-AppConstants.scaleStep));
       return KeyEventResult.handled;
     }
@@ -293,33 +300,39 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
         body: Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            // Main Full-Height LPT 3-Column Board (or Empty Hero)
+            // Main Full-Height Board or Check-In Workspace
             Positioned.fill(
               top: AppConstants.titleBarHeight,
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onTap: () {
-                  if (_zoomPopoverOpen) {
-                    setState(() => _zoomPopoverOpen = false);
-                  }
-                },
-                child: RepaintBoundary(
-                  child: ValueListenableBuilder<double?>(
-                    valueListenable: _draggingScale,
-                    builder: (context, dragScale, _) => HomeworkBoard(
-                      db: hwState.db,
-                      activeDate: hwState.activeDate,
-                      previewScale: dragScale ?? committedScale,
-                      hotSubjectId: hwState.hotSubjectId,
-                      onOpenSubject: _openSubjectEditor,
-                      onOpenRingPicker: _toggleRing,
-                      onCopyYesterday: _copyYesterday,
-                      onOpenOverview: _openOverview,
-                      onHideAiOrder: hwCtrl.hideAiOrderToday,
+              child: hwState.isCheckinMode
+                  ? CheckinBoard(
+                      readOnly: _locked,
+                      onOpenSeatSettings: () => _openSettings(initialTab: 8),
+                      onSwitchToBoard: () => hwCtrl.setMode(BoardMode.board),
+                    )
+                  : GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: () {
+                        if (_zoomPopoverOpen) {
+                          setState(() => _zoomPopoverOpen = false);
+                        }
+                      },
+                      child: RepaintBoundary(
+                        child: ValueListenableBuilder<double?>(
+                          valueListenable: _draggingScale,
+                          builder: (context, dragScale, _) => HomeworkBoard(
+                            db: hwState.db,
+                            activeDate: hwState.activeDate,
+                            previewScale: dragScale ?? committedScale,
+                            hotSubjectId: hwState.hotSubjectId,
+                            onOpenSubject: _openSubjectEditor,
+                            onOpenRingPicker: _toggleRing,
+                            onCopyYesterday: _copyYesterday,
+                            onOpenOverview: _openOverview,
+                            onHideAiOrder: hwCtrl.hideAiOrderToday,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ),
             ),
 
             // Custom Frameless Top Window Bar (drag region + top-right minimize/maximize/close)
@@ -394,7 +407,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
             ),
 
             // Floating Zoom Slider Popover
-            if (_zoomPopoverOpen && !_ringOpen)
+            if (_zoomPopoverOpen && !_ringOpen && !hwState.isCheckinMode)
               Positioned(
                 bottom: AppConstants.dockHeight + 26,
                 left: 0,
@@ -431,6 +444,16 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                   valueListenable: _draggingScale,
                   builder: (context, dragScale, _) => BottomDock(
                     fabKey: _fabKey,
+                    mode: hwState.mode,
+                    onChangeMode: (nextMode) {
+                      if (nextMode == BoardMode.checkin) {
+                        setState(() {
+                          _ringOpen = false;
+                          _zoomPopoverOpen = false;
+                        });
+                      }
+                      hwCtrl.setMode(nextMode);
+                    },
                     activeDate: hwState.activeDate,
                     themeId: hwState.db.prefs.theme,
                     zoomPreviewScale: dragScale ?? committedScale,
@@ -443,7 +466,14 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                     isFullScreen: shellState.isFullScreen,
                     onPrevDay: () => hwCtrl.shiftDate(-1),
                     onTodayOrCal: () {
-                      if (hwState.isViewingToday) {
+                      if (hwState.isCheckinMode) {
+                        final def = ZuoyetieDateUtils.defaultCheckinDateKey();
+                        if (hwState.activeDate == def) {
+                          _openCalendar();
+                        } else {
+                          hwCtrl.goDefaultCheckinDate();
+                        }
+                      } else if (hwState.isViewingToday) {
                         _openCalendar();
                       } else {
                         hwCtrl.goToday();
@@ -477,6 +507,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                     },
                     onCycleTheme: hwCtrl.cycleTheme,
                     onOpenSettings: () => _openSettings(initialTab: 0),
+                    onOpenSeatSettings: () => _openSettings(initialTab: 8),
                     showWindowTools: kIsWeb || shellState.isDesktopSupported,
                     onToggleFullScreen: shellCtrl.toggleFullScreen,
                     onOpenOverview: _openOverview,

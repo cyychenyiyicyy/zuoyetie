@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../domain/entities/checkin_models.dart';
 import '../../domain/entities/homework_db.dart';
 import '../../domain/entities/homework_item.dart';
 import '../../domain/repositories/cloud_sync_repository.dart';
@@ -27,6 +28,7 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
                 .toList(),
         },
     },
+    if (!db.checkin.isDefaultEmpty) 'checkin': db.checkin.toJson(),
   };
 
   @override
@@ -80,10 +82,90 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
         if (result.isNotEmpty) (days[day] ??= {})[id] = result.values.toList();
       }
     }
+    final mergedCheckin = _mergeCheckin(
+      local.checkin,
+      remote.checkin,
+      base.checkin,
+    );
     return (
-      local.copyWith(days: days, profiles: profiles, archived: archived),
+      local.copyWith(
+        days: days,
+        profiles: profiles,
+        archived: archived,
+        checkin: mergedCheckin,
+      ),
       added,
     );
+  }
+
+  static CheckinData _mergeCheckin(
+    CheckinData local,
+    CheckinData remote,
+    CheckinData base,
+  ) {
+    final localConfigChanged =
+        jsonEncode(local.seatConfig.toJson()) !=
+        jsonEncode(base.seatConfig.toJson());
+    final seatConfig = localConfigChanged
+        ? local.seatConfig
+        : (remote.seatConfig.isDefault ? local.seatConfig : remote.seatConfig);
+
+    final mergedDays = <String, DayCheckinRecord>{};
+    final allDates = <String>{
+      ...local.days.keys,
+      ...remote.days.keys,
+      ...base.days.keys,
+    };
+    for (final day in allDates) {
+      final b = base.recordFor(day);
+      final l = local.recordFor(day);
+      final r = remote.recordFor(day);
+
+      final leave = _mergeIntSet(b.leaveSeats, l.leaveSeats, r.leaveSeats);
+      final missing = <String, List<int>>{};
+      final allItems = <String>{
+        ...b.missingByItem.keys,
+        ...l.missingByItem.keys,
+        ...r.missingByItem.keys,
+      };
+      for (final itemId in allItems) {
+        final mergedSeats = _mergeIntSet(
+          b.missingFor(itemId),
+          l.missingFor(itemId),
+          r.missingFor(itemId),
+        );
+        if (mergedSeats.isNotEmpty) {
+          missing[itemId] = mergedSeats;
+        }
+      }
+      final rec = DayCheckinRecord(leaveSeats: leave, missingByItem: missing);
+      if (!rec.isEmpty) {
+        mergedDays[day] = rec;
+      }
+    }
+    return CheckinData(seatConfig: seatConfig, days: mergedDays);
+  }
+
+  static List<int> _mergeIntSet(
+    List<int> base,
+    List<int> local,
+    List<int> remote,
+  ) {
+    final b = base.toSet();
+    final l = local.toSet();
+    final r = remote.toSet();
+    final out = <int>{...r};
+    for (final s in {...b, ...l}) {
+      if (b.contains(s) != l.contains(s)) {
+        if (l.contains(s)) {
+          out.add(s);
+        } else {
+          out.remove(s);
+        }
+      }
+    }
+    final list = out.toList()..sort();
+    return List<int>.unmodifiable(list);
   }
 
   Future<http.Response> _request(

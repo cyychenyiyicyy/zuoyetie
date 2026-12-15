@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../application/providers/desktop_shell_controller.dart';
 import '../../../application/providers/homework_controller.dart';
 import '../../../core/constants/app_constants.dart';
+import 'checkin_settings_section.dart';
 import 'cloud_ai_settings_section.dart';
 import 'subject_settings.dart';
 import 'setup_wizard.dart';
@@ -36,7 +37,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   @override
   void initState() {
     super.initState();
-    _tab = widget.initialTab.clamp(0, 7);
+    _tab = widget.initialTab.clamp(0, 8);
   }
 
   @override
@@ -107,6 +108,12 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                             selected: _tab == 1,
                             onTap: () => setState(() => _tab = 1),
                           ),
+                          _RailTab(
+                            icon: Icons.fact_check_outlined,
+                            label: '班级与登记',
+                            selected: _tab == 8,
+                            onTap: () => setState(() => _tab = 8),
+                          ),
                           if (!kIsWeb)
                             _RailTab(
                               icon: Icons.cloud_sync_rounded,
@@ -176,6 +183,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                             '引导与隐私',
                             '关于',
                             'AI 接入',
+                            '班级与登记',
                           ][_tab],
                           style: TextStyle(
                             fontSize: 22,
@@ -192,19 +200,21 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     ),
                     const SizedBox(height: 14),
                     Expanded(
-                      child: SingleChildScrollView(
-                        key: ValueKey(_tab),
-                        child: switch (_tab) {
-                          0 => _buildDisplayTab(hwState.db, t),
-                          1 => const SubjectSettings(),
-                          4 => const SubjectSettings(studio: true),
-                          5 => const UsageSettings(),
-                          6 => const AboutSection(),
-                          2 => const CloudAiSettingsSection(),
-                          7 => const CloudAiSettingsSection(aiOnly: true),
-                          _ => _buildDataTab(hwState, t),
-                        },
-                      ),
+                      child: _tab == 4
+                          ? const SubjectSettings(studio: true, scrollable: true)
+                          : SingleChildScrollView(
+                              key: ValueKey(_tab),
+                              child: switch (_tab) {
+                                0 => _buildDisplayTab(hwState.db, t),
+                                1 => const SubjectSettings(),
+                                5 => const UsageSettings(),
+                                6 => const AboutSection(),
+                                2 => const CloudAiSettingsSection(),
+                                7 => const CloudAiSettingsSection(aiOnly: true),
+                                8 => const CheckinSettingsSection(),
+                                _ => _buildDataTab(hwState, t),
+                              },
+                            ),
                     ),
                   ],
                 ),

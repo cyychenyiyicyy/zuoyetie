@@ -17,6 +17,7 @@ import '../../data/repositories/local_homework_repository.dart';
 import '../../data/repositories/signed_update_repository.dart';
 import '../../data/repositories/textbook_asset_repository.dart';
 import '../../data/repositories/tiecloud_ai_repository.dart';
+import '../../domain/entities/checkin_models.dart';
 import '../../domain/entities/homework_db.dart';
 import '../../domain/entities/homework_item.dart';
 import '../../domain/entities/subject_profile.dart';
@@ -27,6 +28,8 @@ import '../../domain/repositories/homework_repository.dart';
 import '../../domain/repositories/update_repository.dart';
 
 enum SyncIndicatorStatus { off, pending, syncing, ok, error }
+
+enum BoardMode { board, checkin }
 
 class UndoSnapshot {
   const UndoSnapshot({required this.label, required this.previousDb});
@@ -39,6 +42,7 @@ class HomeworkState {
   const HomeworkState({
     required this.db,
     required this.activeDate,
+    this.mode = BoardMode.board,
     this.loaded = false,
     this.hotSubjectId,
     this.syncStatus = SyncIndicatorStatus.off,
@@ -49,6 +53,7 @@ class HomeworkState {
 
   final HomeworkDb db;
   final String activeDate;
+  final BoardMode mode;
   final bool loaded;
   final String? hotSubjectId;
   final SyncIndicatorStatus syncStatus;
@@ -62,9 +67,12 @@ class HomeworkState {
 
   bool get isViewingToday => activeDate == ZuoyetieDateUtils.todayKey();
 
+  bool get isCheckinMode => mode == BoardMode.checkin;
+
   HomeworkState copyWith({
     HomeworkDb? db,
     String? activeDate,
+    BoardMode? mode,
     bool? loaded,
     String? hotSubjectId,
     bool clearHotSubject = false,
@@ -77,6 +85,7 @@ class HomeworkState {
     return HomeworkState(
       db: db ?? this.db,
       activeDate: activeDate ?? this.activeDate,
+      mode: mode ?? this.mode,
       loaded: loaded ?? this.loaded,
       hotSubjectId: clearHotSubject
           ? null
@@ -131,10 +140,13 @@ final homeworkControllerProvider =
 
 class HomeworkController extends Notifier<HomeworkState> {
   Timer? _autoSyncTimer;
+  Timer? _checkinSaveTimer;
   Timer? _midnightTimer;
   Timer? _hotFlashTimer;
   Timer? _aiOrderTimer;
   String _lastKnownToday = ZuoyetieDateUtils.todayKey();
+  String? _savedBoardDate;
+  String? _savedCheckinDate;
   Timer? _pollTimer;
   bool _syncing = false;
   http.Client? _feed;
@@ -168,6 +180,7 @@ class HomeworkController extends Notifier<HomeworkState> {
         days: remote.days,
         profiles: remote.profiles,
         archived: remote.archived,
+        checkin: remote.checkin,
         sync: SyncConfig(
           on: 1,
           serverUrl: _webRoot,
@@ -240,6 +253,7 @@ class HomeworkController extends Notifier<HomeworkState> {
               days: db.days,
               profiles: db.profiles,
               archived: db.archived,
+              checkin: db.checkin,
             ),
             syncStatus: SyncIndicatorStatus.ok,
             syncStatusText: '实时查看',
@@ -273,6 +287,7 @@ class HomeworkController extends Notifier<HomeworkState> {
     ref.onDispose(() {
       _feed?.close();
       _autoSyncTimer?.cancel();
+      _checkinSaveTimer?.cancel();
       _pollTimer?.cancel();
       _midnightTimer?.cancel();
       _hotFlashTimer?.cancel();
@@ -362,7 +377,75 @@ class HomeworkController extends Notifier<HomeworkState> {
 
   void setDate(String dateKey) {
     if (!ZuoyetieDateUtils.isValidDateKey(dateKey)) return;
+    if (state.isCheckinMode) {
+      _savedCheckinDate = dateKey;
+    } else {
+      _savedBoardDate = dateKey;
+    }
     state = state.copyWith(activeDate: dateKey);
+  }
+
+  void setMode(BoardMode nextMode) {
+    if (state.mode == nextMode) return;
+    if (nextMode == BoardMode.checkin) {
+      _savedBoardDate = state.activeDate;
+      final targetDate =
+          _savedCheckinDate ?? ZuoyetieDateUtils.defaultCheckinDateKey();
+      state = state.copyWith(mode: BoardMode.checkin, activeDate: targetDate);
+    } else {
+      _savedCheckinDate = state.activeDate;
+      final targetDate = _savedBoardDate ?? ZuoyetieDateUtils.todayKey();
+      state = state.copyWith(mode: BoardMode.board, activeDate: targetDate);
+    }
+  }
+
+  void goDefaultCheckinDate() {
+    setDate(ZuoyetieDateUtils.defaultCheckinDateKey());
+  }
+
+  /// Immediate in-memory update + debounced background write for ultra-smooth rapid seat tapping.
+  void _commitCheckinFast(CheckinData nextCheckin) {
+    if (readOnly) return;
+    final nextDb = state.db.copyWith(checkin: nextCheckin);
+    state = state.copyWith(db: nextDb);
+    _checkinSaveTimer?.cancel();
+    _checkinSaveTimer = Timer(const Duration(milliseconds: 280), () async {
+      if (!ref.mounted) return;
+      try {
+        await _repo.save(state.db);
+      } catch (_) {
+        ref.read(deviceUsageProvider).record(UsageEvent.writeFailed);
+      }
+      if (ref.mounted) _scheduleAutoSync();
+    });
+  }
+
+  Future<void> updateSeatConfig(ClassSeatConfig config) async {
+    final nextCheckin = state.db.checkin.copyWith(seatConfig: config);
+    await _commit(state.db.copyWith(checkin: nextCheckin));
+  }
+
+  void toggleLeaveSeat(String dateKey, int seat) {
+    _commitCheckinFast(state.db.checkin.toggleLeave(dateKey, seat));
+  }
+
+  void toggleMissingSeat(String dateKey, String itemId, int seat) {
+    _commitCheckinFast(state.db.checkin.toggleMissing(dateKey, itemId, seat));
+  }
+
+  void clearMissingForItem(String dateKey, String itemId) {
+    _commitCheckinFast(state.db.checkin.clearItemMissing(dateKey, itemId));
+  }
+
+  void clearLeaveForDay(String dateKey) {
+    final rec = state.db.checkin.recordFor(dateKey);
+    if (rec.leaveSeats.isEmpty) return;
+    _commitCheckinFast(
+      state.db.checkin.withDayRecord(
+        dateKey,
+        rec.copyWith(leaveSeats: const <int>[]),
+      ),
+    );
   }
 
   void shiftDate(int deltaDays) {
@@ -640,11 +723,24 @@ class HomeworkController extends Notifier<HomeworkState> {
   }
 
   Future<void> saveStyle(String id, CardStyle? style, String? theme) async {
+    await saveStylesBatch(<String>[id], style, theme);
+  }
+
+  Future<void> saveStylesBatch(
+    List<String> ids,
+    CardStyle? style,
+    String? theme,
+  ) async {
+    if (ids.isEmpty) return;
     final db = state.db;
-    final styles = {...db.styles}..remove(id);
-    final bg = {...db.cardBg}..remove(id);
-    if (style != null) styles[id] = style;
-    if (theme != null) bg[id] = CardBgConfig(on: 1, theme: theme);
+    final styles = {...db.styles};
+    final bg = {...db.cardBg};
+    for (final id in ids) {
+      styles.remove(id);
+      bg.remove(id);
+      if (style != null) styles[id] = style;
+      if (theme != null) bg[id] = CardBgConfig(on: 1, theme: theme);
+    }
     await _commit(db.copyWith(styles: styles, cardBg: bg));
     if (style != null) ref.read(deviceUsageProvider).record(UsageEvent.style);
   }
@@ -681,7 +777,10 @@ class HomeworkController extends Notifier<HomeworkState> {
 
   // --- Cloud Sync & AI Config ---
 
-  Future<void> flushPendingWrites() => _repo.save(state.db);
+  Future<void> flushPendingWrites() {
+    _checkinSaveTimer?.cancel();
+    return _repo.save(state.db);
+  }
 
   Future<void> updateSyncConfig(SyncConfig config) async {
     final nextDb = state.db.copyWith(sync: config);

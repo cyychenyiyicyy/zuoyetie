@@ -17,6 +17,8 @@ class BottomDock extends StatelessWidget {
     required this.fabKey,
     this.readOnly = false,
     this.showWindowTools = true,
+    this.mode = BoardMode.board,
+    required this.onChangeMode,
     required this.activeDate,
     required this.themeId,
     required this.zoomPreviewScale,
@@ -40,6 +42,7 @@ class BottomDock extends StatelessWidget {
     required this.onZoomCommitted,
     required this.onCycleTheme,
     required this.onOpenSettings,
+    this.onOpenSeatSettings,
     required this.onToggleFullScreen,
     required this.onOpenOverview,
     required this.onToggleMiniMode,
@@ -49,6 +52,8 @@ class BottomDock extends StatelessWidget {
 
   final bool readOnly;
   final bool showWindowTools;
+  final BoardMode mode;
+  final ValueChanged<BoardMode> onChangeMode;
   final GlobalKey fabKey;
   final String activeDate;
   final String themeId;
@@ -74,6 +79,7 @@ class BottomDock extends StatelessWidget {
   final ValueChanged<double> onZoomCommitted;
   final VoidCallback onCycleTheme;
   final VoidCallback onOpenSettings;
+  final VoidCallback? onOpenSeatSettings;
   final VoidCallback onToggleFullScreen;
   final VoidCallback onOpenOverview;
   final VoidCallback onToggleMiniMode;
@@ -83,8 +89,18 @@ class BottomDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
+    final isCheckin = mode == BoardMode.checkin;
     final isToday = activeDate == ZuoyetieDateUtils.todayKey();
+    final defaultCheckinKey = ZuoyetieDateUtils.defaultCheckinDateKey();
+    final defaultCheckinLabel = ZuoyetieDateUtils.defaultCheckinDateLabel();
+    final isDefaultCheckin = activeDate == defaultCheckinKey;
     final rel = ZuoyetieDateUtils.relativeBadge(activeDate);
+    final dateHeadline = isCheckin
+        ? (isDefaultCheckin
+              ? defaultCheckinLabel
+              : '$rel · 回$defaultCheckinLabel')
+        : (isToday ? '今天' : '$rel · 回今天');
+    final dateHighlighted = isCheckin ? !isDefaultCheckin : !isToday;
     final verText = ZuoyetieDateUtils.isBirthdayEasterEgg()
         ? 'v10.27HBD'
         : 'v${AppConstants.appVersion}';
@@ -131,13 +147,13 @@ class BottomDock extends StatelessWidget {
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: <Widget>[
                                       Text(
-                                        isToday ? '今天' : '$rel · 回今天',
+                                        dateHeadline,
                                         style: TextStyle(
                                           fontSize: 14,
                                           fontWeight: FontWeight.w700,
-                                          color: isToday
-                                              ? t.onSurface
-                                              : t.primary,
+                                          color: dateHighlighted
+                                              ? t.primary
+                                              : t.onSurface,
                                         ),
                                       ),
                                       Text(
@@ -169,7 +185,36 @@ class BottomDock extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const SizedBox(width: 14),
+                        const SizedBox(width: 10),
+
+                        // Mode Switcher Capsule (看板模式 / 登记模式)
+                        _DockPill(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              _ModeChipButton(
+                                key: const ValueKey('dock-mode-board'),
+                                icon: Icons.dashboard_rounded,
+                                label: '看板',
+                                active: !isCheckin,
+                                onTap: () => onChangeMode(BoardMode.board),
+                              ),
+                              const SizedBox(width: 4),
+                              _ModeChipButton(
+                                key: const ValueKey('dock-mode-checkin'),
+                                icon: Icons.fact_check_rounded,
+                                label: '登记',
+                                active: isCheckin,
+                                onTap: () => onChangeMode(BoardMode.checkin),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
 
                         // Dynamic Island Meta capsule
                         _DockPill(
@@ -247,7 +292,7 @@ class BottomDock extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const SizedBox(width: 16),
+                        const SizedBox(width: 10),
 
                         // Segment 2: Scrollable flat tools (icon top, label bottom)
                         Flexible(
@@ -258,26 +303,28 @@ class BottomDock extends StatelessWidget {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: <Widget>[
-                                  if (!readOnly)
+                                  if (!isCheckin && !readOnly)
                                     _DockToolButton(
                                       icon: Icons.content_copy_rounded,
                                       label: '沿用昨天',
                                       onTap: onCopyYesterday,
                                     ),
-                                  if (!readOnly)
+                                  if (!isCheckin && !readOnly)
                                     _DockToolButton(
                                       icon: Icons.delete_sweep_rounded,
                                       label: '清空',
                                       onTap: onClearDay,
                                     ),
-                                  const _DockSeparator(),
-                                  _DockToolButton(
-                                    icon: Icons.format_size_rounded,
-                                    label:
-                                        '${(zoomPreviewScale * 100).round()}%',
-                                    active: zoomPopoverOpen,
-                                    onTap: onToggleZoomPopover,
-                                  ),
+                                  if (!isCheckin && !readOnly)
+                                    const _DockSeparator(),
+                                  if (!isCheckin)
+                                    _DockToolButton(
+                                      icon: Icons.format_size_rounded,
+                                      label:
+                                          '${(zoomPreviewScale * 100).round()}%',
+                                      active: zoomPopoverOpen,
+                                      onTap: onToggleZoomPopover,
+                                    ),
                                   _DockToolButton(
                                     icon: themeId == 'dark'
                                         ? Icons.light_mode_rounded
@@ -285,6 +332,14 @@ class BottomDock extends StatelessWidget {
                                     label: themeId == 'dark' ? '浅色' : '深色',
                                     onTap: onCycleTheme,
                                   ),
+                                  if (isCheckin &&
+                                      !readOnly &&
+                                      onOpenSeatSettings != null)
+                                    _DockToolButton(
+                                      icon: Icons.groups_rounded,
+                                      label: '座位设置',
+                                      onTap: onOpenSeatSettings!,
+                                    ),
                                   if (!readOnly)
                                     _DockToolButton(
                                       icon: Icons.settings_rounded,
@@ -299,20 +354,22 @@ class BottomDock extends StatelessWidget {
                                       label: isFullScreen ? '退出全屏' : '全屏',
                                       onTap: onToggleFullScreen,
                                     ),
-                                  _DockToolButton(
-                                    icon: Icons.bar_chart_rounded,
-                                    label: '本周总览',
-                                    onTap: onOpenOverview,
-                                  ),
-                                  if (!kIsWeb && showWindowTools)
+                                  if (!isCheckin)
+                                    _DockToolButton(
+                                      icon: Icons.bar_chart_rounded,
+                                      label: '本周总览',
+                                      onTap: onOpenOverview,
+                                    ),
+                                  if (!isCheckin && !kIsWeb && showWindowTools)
                                     _DockToolButton(
                                       icon:
                                           Icons.picture_in_picture_alt_rounded,
                                       label: '小窗',
                                       onTap: onToggleMiniMode,
                                     ),
-                                  const _DockSeparator(),
-                                  if (!readOnly)
+                                  if (!isCheckin && !readOnly)
+                                    const _DockSeparator(),
+                                  if (!isCheckin && !readOnly)
                                     _DockToolButton(
                                       icon: aiLabError
                                           ? Icons.mic_off_rounded
@@ -332,25 +389,27 @@ class BottomDock extends StatelessWidget {
                 ),
               ),
 
-              const SizedBox(width: 16),
+              if (!isCheckin || readOnly) ...[
+                const SizedBox(width: 12),
 
-              // Segment 3: Stationary FAB (locked width 152px so position NEVER moves!)
-              SizedBox(
-                key: fabKey,
-                width: 152,
-                height: AppConstants.dockHeight,
-                child: readOnly
-                    ? FilledButton.icon(
-                        onPressed: onOpenSyncSettings,
-                        icon: const Icon(Icons.lock_open_rounded),
-                        label: const Text('授权编辑'),
-                      )
-                    : VoiceAddButton(
-                        ringOpen: ringOpen,
-                        onTap: onToggleRing,
-                        openSettings: onOpenAiSettings,
-                      ),
-              ),
+                // Segment 3: Stationary FAB (locked width 152px so position NEVER moves!)
+                SizedBox(
+                  key: fabKey,
+                  width: 152,
+                  height: AppConstants.dockHeight,
+                  child: readOnly
+                      ? FilledButton.icon(
+                          onPressed: onOpenSyncSettings,
+                          icon: const Icon(Icons.lock_open_rounded),
+                          label: const Text('授权编辑'),
+                        )
+                      : VoiceAddButton(
+                          ringOpen: ringOpen,
+                          onTap: onToggleRing,
+                          openSettings: onOpenAiSettings,
+                        ),
+                ),
+              ],
             ],
           ),
         ),
@@ -582,6 +641,56 @@ class _DockSeparator extends StatelessWidget {
       height: 28,
       margin: const EdgeInsets.symmetric(horizontal: 6),
       color: t.outlineVariant.withValues(alpha: 0.7),
+    );
+  }
+}
+
+class _ModeChipButton extends StatelessWidget {
+  const _ModeChipButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ZuoyetieTokens.of(context);
+    return Material(
+      color: active ? t.primary : Colors.transparent,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                icon,
+                size: 18,
+                color: active ? Colors.white : t.onSurfaceVariant,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: active ? Colors.white : t.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

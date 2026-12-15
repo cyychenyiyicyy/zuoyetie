@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:zuoyetie/data/repositories/server_cloud_sync_repository.dart';
+import 'package:zuoyetie/domain/entities/checkin_models.dart';
 import 'package:zuoyetie/domain/entities/homework_db.dart';
 import 'package:zuoyetie/domain/entities/homework_item.dart';
 import 'package:zuoyetie/domain/entities/subject_profile.dart';
@@ -29,12 +30,25 @@ void main() {
       sync: SyncConfig(on:1, serverUrl: origin, authCode: code),
       profiles: {subject:SubjectProfile(subject, '美术', '美', 10, 2)},
       days: {date:{subject:[HomeworkItem(id:'desktop',book:'素描本',ts:1)]}},
+      checkin: CheckinData(
+        seatConfig: ClassSeatConfig(seatCount: 48, excludedSeats: [12]),
+        days: {
+          date: DayCheckinRecord(
+            leaveSeats: [7],
+            missingByItem: {'desktop': [5, 18]},
+          ),
+        },
+      ),
     );
     final first = await desktop.synchronize(initial);
     expect(first.ok, isTrue, reason: first.message);
     final read = await phone.fetch();
     expect(read.active[subject], '美术');
     expect(read.day(day)[subject]!.single['book'], '素描本');
+    expect(read.seatCount, 48);
+    expect(read.excludedSeats, [12]);
+    expect(read.leaveSeatsFor(day), [7]);
+    expect(read.missingSeatsFor(day, 'desktop'), [5, 18]);
     final entry = {
       'subject':subject,'date':date,
       'item':{'id':Classroom.id(),'book':'画一棵树','detail':'彩铅','ts':2,'manual':true},

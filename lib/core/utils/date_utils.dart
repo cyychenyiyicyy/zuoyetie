@@ -93,6 +93,21 @@ class ZuoyetieDateUtils {
     return '${dt.month}/${dt.day}';
   }
 
+  /// Default homework date for check-in mode:
+  /// - Monday -> last Friday (3 days ago)
+  /// - Tuesday..Sunday -> yesterday (1 day ago)
+  static String defaultCheckinDateKey([DateTime? now]) {
+    final dt = now ?? DateTime.now();
+    final delta = dt.weekday == DateTime.monday ? -3 : -1;
+    return formatKey(DateTime(dt.year, dt.month, dt.day + delta));
+  }
+
+  /// Human-friendly label for the default check-in date ('上周五' on Monday, '昨天' otherwise).
+  static String defaultCheckinDateLabel([DateTime? now]) {
+    final dt = now ?? DateTime.now();
+    return dt.weekday == DateTime.monday ? '上周五' : '昨天';
+  }
+
   static bool isBirthdayEasterEgg([DateTime? now]) {
     final dt = now ?? DateTime.now();
     return dt.month == 10 && dt.day == 27;
