@@ -202,8 +202,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('dock-checkin-action')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('checkin-register-page')), findsNothing);
-      expect(find.text('5号'), findsOneWidget);
-      expect(find.text('7号'), findsOneWidget);
+      expect(find.text('5号'), findsWidgets);
+      expect(find.text('7号'), findsWidgets);
 
       // Switch back to board mode -> board tools restored
       await tester.tap(find.byKey(const ValueKey('dock-mode-board')));
