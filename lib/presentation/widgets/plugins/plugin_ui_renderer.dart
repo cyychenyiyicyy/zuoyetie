@@ -461,13 +461,17 @@ class PluginUiRenderer extends StatelessWidget {
                           width: 24,
                           height: 24,
                           decoration: BoxDecoration(
-                            color: t.subjectIconBackground(s.accent),
+                            color: t.subjectIconBackground(
+                              s.accentForTheme(t.themeId),
+                            ),
                             borderRadius: BorderRadius.circular(7),
                           ),
                           child: Icon(
                             s.icon,
                             size: 14,
-                            color: t.subjectIconForeground(s.accent),
+                            color: t.subjectIconForeground(
+                              s.accentForTheme(t.themeId),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),

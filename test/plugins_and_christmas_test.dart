@@ -61,14 +61,14 @@ class _MemPluginRepo extends PluginRepository {
 
 HomeworkDb _sampleChristmasDb() {
   const date = '2026-12-25';
-  return HomeworkDb(
-    prefs: const UserPrefs(theme: 'christmas', scale: 1.0),
+  return const HomeworkDb(
+    prefs: UserPrefs(theme: 'christmas', scale: 1.0),
     days: <String, Map<String, List<HomeworkItem>>>{
       date: <String, List<HomeworkItem>>{
-        'chinese': const <HomeworkItem>[
+        'chinese': <HomeworkItem>[
           HomeworkItem(id: 'c1', book: '背诵', detail: '古诗两首', due: '明天', ts: 1),
         ],
-        'math': const <HomeworkItem>[
+        'math': <HomeworkItem>[
           HomeworkItem(
             id: 'm1',
             book: '练习册',
@@ -84,16 +84,16 @@ HomeworkDb _sampleChristmasDb() {
             ts: 3,
           ),
         ],
-        'english': const <HomeworkItem>[
+        'english': <HomeworkItem>[
           HomeworkItem(id: 'e1', book: '默写', detail: 'Unit 5 重点词组', ts: 4),
         ],
-        'physics': const <HomeworkItem>[
+        'physics': <HomeworkItem>[
           HomeworkItem(id: 'p1', book: '导学案', detail: '电路图专项训练', ts: 5),
         ],
-        'chemistry': const <HomeworkItem>[
+        'chemistry': <HomeworkItem>[
           HomeworkItem(id: 'ch1', book: '同步练', detail: '化学方程式配平', ts: 6),
         ],
-        'history': const <HomeworkItem>[
+        'history': <HomeworkItem>[
           HomeworkItem(id: 'h1', book: '笔记', detail: '整理第三单元时间轴', ts: 7),
         ],
       },

@@ -422,10 +422,14 @@ class _ChristmasOrnamentPlaque extends StatelessWidget {
                           width: fontPx * 1.75,
                           height: fontPx * 1.75,
                           decoration: BoxDecoration(
-                            color: subject.accent.withValues(alpha: 0.24),
+                            color: subject
+                                .accentForTheme(t.themeId)
+                                .withValues(alpha: 0.24),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
-                              color: subject.accent.withValues(alpha: 0.55),
+                              color: subject
+                                  .accentForTheme(t.themeId)
+                                  .withValues(alpha: 0.55),
                             ),
                           ),
                           child: Icon(
@@ -716,9 +720,9 @@ class _ChristmasTrunkFooter extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: <Widget>[
-        _GiftBoxChip(
-          color: const Color(0xFFC7333A),
-          ribbon: const Color(0xFFF5C451),
+        const _GiftBoxChip(
+          color: Color(0xFFC7333A),
+          ribbon: Color(0xFFF5C451),
           width: 44,
           height: 36,
         ),
@@ -739,9 +743,9 @@ class _ChristmasTrunkFooter extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 12),
-        _GiftBoxChip(
-          color: const Color(0xFF1F6A4A),
-          ribbon: const Color(0xFFE95656),
+        const _GiftBoxChip(
+          color: Color(0xFF1F6A4A),
+          ribbon: Color(0xFFE95656),
           width: 52,
           height: 40,
         ),
@@ -872,7 +876,7 @@ class _ChristmasTreeSkeletonPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final cx = size.width * 0.5;
-    final treeTop = 44.0;
+    const treeTop = 44.0;
     final treeBottom = size.height - AppConstants.dockHeight - 44.0;
     if (treeBottom <= treeTop + 120) return;
 

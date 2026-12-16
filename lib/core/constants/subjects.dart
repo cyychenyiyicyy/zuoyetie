@@ -74,7 +74,7 @@ class SubjectConfig {
   final bool hideLessonTitleNotice;
 
   Color accentForTheme(String themeId) =>
-      themeId == 'dark' ? darkAccent : lightAccent;
+      (themeId == 'dark' || themeId == 'christmas') ? darkAccent : lightAccent;
 }
 
 /// Exact 10 subjects preserved verbatim from projects/yitie.

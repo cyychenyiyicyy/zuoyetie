@@ -343,6 +343,37 @@ void main() {
       );
       await _captureToFile(tester, k2, '02-board-dark.png');
 
+      // 2b. Main Board - Christmas Tree (圣诞树主题)
+      final christmasDb = _samplePopulatedDb('christmas');
+      final kChristmas = await mountApp(
+        sceneId: '33-board-christmas',
+        size: const Size(1440, 900),
+        db: christmasDb,
+        home: const MainBoardScreen(),
+      );
+      await _captureToFile(tester, kChristmas, '33-board-christmas.png');
+
+      // 2c. Plugin Dock Page (底栏胶囊切换到统一风格插件页面)
+      final kPluginPage = await mountApp(
+        sceneId: '34-plugin-page',
+        size: const Size(1440, 900),
+        db: lightDb,
+        home: const MainBoardScreen(),
+      );
+      await tester.tap(find.text('班级助手'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await _captureToFile(tester, kPluginPage, '34-plugin-page.png');
+
+      // 2d. Plugin Settings Tab (设置页 -> 插件扩展)
+      final kPluginSettings = await mountApp(
+        sceneId: '35-settings-plugins',
+        size: const Size(1440, 900),
+        db: lightDb,
+        home: const Scaffold(body: Center(child: SettingsDialog(initialTab: 9))),
+      );
+      await _captureToFile(tester, kPluginSettings, '35-settings-plugins.png');
+
       // 3. Empty State Hero (Light)
       final k3 = await mountApp(
         sceneId: '03-board-empty',
