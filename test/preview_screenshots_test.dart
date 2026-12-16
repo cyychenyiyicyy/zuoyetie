@@ -29,6 +29,7 @@ import 'package:zuoyetie/domain/entities/homework_item.dart';
 import 'package:zuoyetie/domain/repositories/homework_repository.dart';
 import 'package:zuoyetie/presentation/screens/main_board_screen.dart';
 import 'package:zuoyetie/presentation/screens/mini_window_view.dart';
+import 'package:zuoyetie/presentation/widgets/dialogs/settings_dialog.dart';
 
 class _InMemoryHomeworkRepo implements HomeworkRepository {
   _InMemoryHomeworkRepo(this._db);

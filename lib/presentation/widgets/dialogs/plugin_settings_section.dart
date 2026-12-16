@@ -345,8 +345,9 @@ class _PluginSettingRow extends StatelessWidget {
         );
 
       case PluginSettingType.slider:
-        final double current = value is num
-            ? value.toDouble().clamp(spec.min, spec.max).toDouble()
+        final rawVal = value;
+        final double current = rawVal is num
+            ? rawVal.toDouble().clamp(spec.min, spec.max).toDouble()
             : spec.min;
         final divisions = spec.step > 0
             ? ((spec.max - spec.min) / spec.step).round().clamp(1, 200)
