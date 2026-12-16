@@ -173,18 +173,19 @@ class _PluginCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: t.surfaceContainerLow,
+    return Material(
+      color: t.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(
+        side: BorderSide(
           color: enabled
               ? t.primary.withValues(alpha: 0.4)
               : t.outlineVariant.withValues(alpha: 0.65),
         ),
       ),
-      child: Column(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Row(
@@ -285,6 +286,7 @@ class _PluginCard extends StatelessWidget {
               ),
           ],
         ],
+        ),
       ),
     );
   }

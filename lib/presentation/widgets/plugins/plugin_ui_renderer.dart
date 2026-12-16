@@ -260,14 +260,15 @@ class PluginUiRenderer extends StatelessWidget {
     PluginUiNode n,
   ) {
     final badge = _txt(n.props['badge']);
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: t.surfaceContainerLow,
+    return Material(
+      color: t.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: t.outlineVariant.withValues(alpha: 0.72)),
+        side: BorderSide(color: t.outlineVariant.withValues(alpha: 0.72)),
       ),
-      child: Column(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Row(
@@ -299,6 +300,7 @@ class PluginUiRenderer extends StatelessWidget {
             ],
           ],
         ],
+        ),
       ),
     );
   }
