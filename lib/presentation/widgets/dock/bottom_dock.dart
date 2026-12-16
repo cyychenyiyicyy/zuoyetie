@@ -128,6 +128,11 @@ class BottomDock extends StatelessWidget {
         aiLabPhase != AiLabPhase.off && aiLabPhase != AiLabPhase.stopped;
     final aiLabError = aiLabPhase == AiLabPhase.error;
 
+    final showMetaPill =
+        dockNotice.isNotEmpty || MediaQuery.sizeOf(context).width >= 1120;
+    final maxModePillWidth =
+        MediaQuery.sizeOf(context).width >= 1200 ? 420.0 : 240.0;
+
     return RepaintBoundary(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
@@ -212,47 +217,60 @@ class BottomDock extends StatelessWidget {
                             horizontal: 6,
                             vertical: 6,
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              _ModeChipButton(
-                                key: const ValueKey('dock-mode-board'),
-                                icon: Icons.dashboard_rounded,
-                                label: '看板',
-                                active: !isCheckin && !isPluginPage,
-                                onTap: () {
-                                  onSelectPluginPage?.call(null);
-                                  onChangeMode(BoardMode.board);
-                                },
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: maxModePillWidth,
+                            ),
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  _ModeChipButton(
+                                    key: const ValueKey('dock-mode-board'),
+                                    icon: Icons.dashboard_rounded,
+                                    label: '看板',
+                                    active: !isCheckin && !isPluginPage,
+                                    onTap: () {
+                                      onSelectPluginPage?.call(null);
+                                      onChangeMode(BoardMode.board);
+                                    },
+                                  ),
+                                  const SizedBox(width: 4),
+                                  _ModeChipButton(
+                                    key: const ValueKey('dock-mode-checkin'),
+                                    icon: Icons.fact_check_rounded,
+                                    label: '登记',
+                                    active: isCheckin,
+                                    onTap: () {
+                                      onSelectPluginPage?.call(null);
+                                      onChangeMode(BoardMode.checkin);
+                                    },
+                                  ),
+                                  for (final pEntry in pluginPages) ...<Widget>[
+                                    const SizedBox(width: 4),
+                                    _ModeChipButton(
+                                      key: ValueKey(
+                                        'dock-plugin-page-${pEntry.pageKey}',
+                                      ),
+                                      icon: resolvePluginIcon(pEntry.page.icon),
+                                      label: pEntry.page.label,
+                                      active:
+                                          activePluginPageKey == pEntry.pageKey,
+                                      onTap: () => onSelectPluginPage?.call(
+                                        pEntry.pageKey,
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
-                              const SizedBox(width: 4),
-                              _ModeChipButton(
-                                key: const ValueKey('dock-mode-checkin'),
-                                icon: Icons.fact_check_rounded,
-                                label: '登记',
-                                active: isCheckin,
-                                onTap: () {
-                                  onSelectPluginPage?.call(null);
-                                  onChangeMode(BoardMode.checkin);
-                                },
-                              ),
-                              for (final pEntry in pluginPages) ...<Widget>[
-                                const SizedBox(width: 4),
-                                _ModeChipButton(
-                                  key: ValueKey('dock-plugin-page-${pEntry.pageKey}'),
-                                  icon: resolvePluginIcon(pEntry.page.icon),
-                                  label: pEntry.page.label,
-                                  active: activePluginPageKey == pEntry.pageKey,
-                                  onTap: () =>
-                                      onSelectPluginPage?.call(pEntry.pageKey),
-                                ),
-                              ],
-                            ],
+                            ),
                           ),
                         ),
                         const SizedBox(width: 10),
 
-                        // Dynamic Island Meta capsule
+                        // Dynamic Island Meta capsule (auto-collapses on <1120px to keep tools roomy)
+                        if (showMetaPill) ...<Widget>[
                         _DockPill(
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                           child: Row(
@@ -329,6 +347,7 @@ class BottomDock extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 10),
+                        ],
 
                         // Segment 2: Scrollable flat tools (icon top, label bottom)
                         Flexible(
