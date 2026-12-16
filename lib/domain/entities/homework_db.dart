@@ -22,7 +22,7 @@ class UserPrefs {
 
   final StartupWindow startupWindow;
   final bool hideVoiceTip;
-  final String theme; // 'light' | 'dark'
+  final String theme; // 'light' | 'dark' | 'christmas'
   final double scale; // [0.8, 1.8]
 
   UserPrefs copyWith({
@@ -52,8 +52,12 @@ class UserPrefs {
   factory UserPrefs.fromJson(dynamic raw) {
     if (raw is! Map) return const UserPrefs();
     final t = raw['theme']?.toString();
-    // Legacy 'winter' gracefully maps to 'light'; only 'light' and 'dark' are supported.
-    final validTheme = t == 'dark' ? 'dark' : 'light';
+    // Legacy 'winter' gracefully maps to 'light'; 'light', 'dark', and 'christmas' are supported.
+    final validTheme = switch (t) {
+      'dark' => 'dark',
+      'christmas' => 'christmas',
+      _ => 'light',
+    };
     final rawScale = raw['scale'];
     final scaleVal = rawScale is num
         ? rawScale.toDouble()

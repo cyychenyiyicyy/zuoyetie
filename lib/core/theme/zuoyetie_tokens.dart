@@ -194,12 +194,51 @@ class ZuoyetieTokens extends ThemeExtension<ZuoyetieTokens> {
     dueCustom: Color.fromRGBO(10, 53, 65, 1),
   );
 
+  static const ZuoyetieTokens christmas = ZuoyetieTokens(
+    themeId: 'christmas',
+    isDark: true,
+    surface: Color.fromRGBO(9, 20, 16, 1),
+    surfaceContainerLow: Color.fromRGBO(17, 35, 28, 1),
+    surfaceContainer: Color.fromRGBO(21, 43, 34, 1),
+    surfaceContainerHigh: Color.fromRGBO(28, 56, 45, 1),
+    surfaceContainerHighest: Color.fromRGBO(37, 71, 58, 1),
+    onSurface: Color.fromRGBO(246, 249, 245, 1),
+    onSurfaceVariant: Color.fromRGBO(194, 214, 203, 1),
+    primary: Color.fromRGBO(245, 196, 81, 1),
+    onPrimary: Color.fromRGBO(51, 34, 0, 1),
+    primaryContainer: Color.fromRGBO(140, 33, 40, 1),
+    onPrimaryContainer: Color.fromRGBO(255, 237, 233, 1),
+    secondaryContainer: Color.fromRGBO(31, 71, 54, 1),
+    onSecondaryContainer: Color.fromRGBO(215, 242, 227, 1),
+    tertiaryContainer: Color.fromRGBO(59, 48, 22, 1),
+    onTertiaryContainer: Color.fromRGBO(255, 234, 181, 1),
+    error: Color.fromRGBO(255, 180, 171, 1),
+    errorContainer: Color.fromRGBO(147, 0, 10, 1),
+    onErrorContainer: Color.fromRGBO(255, 218, 214, 1),
+    outline: Color.fromRGBO(107, 143, 126, 1),
+    outlineVariant: Color.fromRGBO(46, 82, 67, 1),
+    inverseSurface: Color.fromRGBO(244, 246, 242, 1),
+    inverseOnSurface: Color.fromRGBO(24, 38, 31, 1),
+    scrim: Color.fromRGBO(0, 0, 0, 0.66),
+    stateLayer: Color.fromRGBO(245, 196, 81, 0.10),
+    stateLayerStrong: Color.fromRGBO(245, 196, 81, 0.18),
+    dueToday: Color.fromRGBO(255, 138, 128, 1),
+    dueNight: Color.fromRGBO(255, 196, 87, 1),
+    dueTomorrow: Color.fromRGBO(255, 216, 120, 1),
+    dueLater: Color.fromRGBO(132, 226, 168, 1),
+    dueCustom: Color.fromRGBO(165, 220, 242, 1),
+  );
+
   static ZuoyetieTokens of(BuildContext context) {
     return Theme.of(context).extension<ZuoyetieTokens>() ?? light;
   }
 
   static ZuoyetieTokens byId(String id) {
-    return id == 'dark' ? dark : light;
+    return switch (id) {
+      'dark' => dark,
+      'christmas' => christmas,
+      _ => light,
+    };
   }
 
   @override

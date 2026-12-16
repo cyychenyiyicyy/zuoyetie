@@ -9,13 +9,17 @@ import 'package:material_ui/material_ui.dart';
 import '../../application/providers/ai_lab_controller.dart';
 import '../../application/providers/desktop_shell_controller.dart';
 import '../../application/providers/homework_controller.dart';
+import '../../application/providers/plugin_controller.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/zuoyetie_tokens.dart';
 import '../../core/utils/date_utils.dart';
+import '../../domain/entities/plugin_models.dart';
 import '../common/modal_dialog_helper.dart';
 import '../common/zuoyetie_snackbar.dart';
 import '../widgets/board/checkin_board.dart';
 import '../widgets/board/homework_board.dart';
+import '../widgets/plugins/plugin_page_view.dart';
+import '../widgets/plugins/plugin_ui_renderer.dart';
 
 import '../widgets/dialogs/ai_lab_dialog.dart';
 import '../widgets/dialogs/calendar_dialog.dart';
@@ -187,6 +191,134 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     }
   }
 
+  Future<void> _dispatchPluginAction(
+    ZuoyetiePluginManifest plugin,
+    String actionId,
+    Map<String, dynamic> params, {
+    String? modalTitle,
+    PluginUiNode? modalBody,
+  }) async {
+    if (actionId == 'openModal' && modalBody != null) {
+      await _showPluginModal(
+        plugin: plugin,
+        title: modalTitle ?? plugin.name,
+        body: modalBody,
+      );
+      return;
+    }
+    final hwState = ref.read(homeworkControllerProvider);
+    final pluginCtrl = ref.read(pluginControllerProvider.notifier);
+    final res = await pluginCtrl.runAction(
+      plugin: plugin,
+      actionId: actionId,
+      params: params,
+      db: hwState.db,
+      activeDate: hwState.activeDate,
+    );
+    if (!mounted) return;
+    if (res.copyText != null && res.copyText!.isNotEmpty) {
+      await Clipboard.setData(ClipboardData(text: res.copyText!));
+    }
+    if (res.openPageKey != null) {
+      setState(() {
+        _ringOpen = false;
+        _zoomPopoverOpen = false;
+        _checkinEditing = false;
+      });
+      pluginCtrl.openPage(res.openPageKey);
+    }
+    if (res.modalBody != null) {
+      await _showPluginModal(
+        plugin: plugin,
+        title: res.modalTitle ?? plugin.name,
+        body: res.modalBody!,
+      );
+    }
+    if (res.notice != null && res.notice!.isNotEmpty && mounted) {
+      showZuoyetieSnackBar(context, res.notice!, isError: res.isError);
+    }
+  }
+
+  Future<void> _showPluginModal({
+    required ZuoyetiePluginManifest plugin,
+    required String title,
+    required PluginUiNode body,
+  }) async {
+    await showZuoyetieDialog<void>(
+      context: context,
+      builder: (dialogCtx) => Consumer(
+        builder: (ctx, modalRef, _) {
+          final t = ZuoyetieTokens.of(ctx);
+          final hwState = modalRef.watch(homeworkControllerProvider);
+          final pluginCtrl = modalRef.read(pluginControllerProvider.notifier);
+          modalRef.watch(pluginControllerProvider);
+          return Dialog(
+            insetPadding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680, maxHeight: 620),
+              child: Padding(
+                padding: const EdgeInsets.all(22),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Icon(
+                          resolvePluginIcon(plugin.icon),
+                          color: t.primary,
+                          size: 22,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            pluginCtrl.resolveTemplate(
+                              title,
+                              plugin: plugin,
+                              db: hwState.db,
+                              activeDate: hwState.activeDate,
+                            ),
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: t.onSurface,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.of(dialogCtx).pop(),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: PluginUiRenderer(
+                          node: body,
+                          plugin: plugin,
+                          controller: pluginCtrl,
+                          db: hwState.db,
+                          activeDate: hwState.activeDate,
+                          onAction: (actionId, params) {
+                            Navigator.of(dialogCtx).pop();
+                            unawaited(
+                              _dispatchPluginAction(plugin, actionId, params),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     if (ModalRoute.of(context)?.isCurrent != true) {
@@ -245,6 +377,9 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
   Widget build(BuildContext context) {
     final hwState = ref.watch(homeworkControllerProvider);
     final shellState = ref.watch(desktopShellControllerProvider);
+    final pluginState = ref.watch(pluginControllerProvider);
+    final pluginCtrl = ref.read(pluginControllerProvider.notifier);
+    final activePluginPage = pluginState.activePage;
     final aiLabPhase = ref.watch(
       aiLabControllerProvider.select((s) => s.phase),
     );
@@ -302,10 +437,19 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
         body: Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            // Main Full-Height Board or Check-In Workspace
+            // Main Full-Height Board, Check-In Workspace, or Active Plugin Page
             Positioned.fill(
               top: AppConstants.titleBarHeight,
-              child: hwState.isCheckinMode
+              child: activePluginPage != null
+                  ? PluginPageView(
+                      entry: activePluginPage,
+                      onBackToBoard: () => pluginCtrl.openPage(null),
+                      onOpenPluginSettings: () => _openSettings(initialTab: 9),
+                      onDispatchAction: (plugin, actionId, params) => unawaited(
+                        _dispatchPluginAction(plugin, actionId, params),
+                      ),
+                    )
+                  : hwState.isCheckinMode
                   ? CheckinBoard(
                       editing: _checkinEditing,
                       onEditingChanged: (v) =>
@@ -538,6 +682,26 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                         ? _access
                         : () => _openSettings(initialTab: 7),
                     onToggleRing: _toggleRing,
+                    pluginPages: pluginState.dockPages,
+                    activePluginPageKey: pluginState.activePageKey,
+                    onSelectPluginPage: (pageKey) {
+                      setState(() {
+                        _ringOpen = false;
+                        _zoomPopoverOpen = false;
+                        _checkinEditing = false;
+                      });
+                      pluginCtrl.openPage(pageKey);
+                    },
+                    pluginButtons: pluginState.dockButtons,
+                    onTapPluginButton: (entry) => unawaited(
+                      _dispatchPluginAction(
+                        entry.plugin,
+                        entry.button.actionId,
+                        entry.button.actionParams,
+                        modalTitle: entry.button.modalTitle,
+                        modalBody: entry.button.modalBody,
+                      ),
+                    ),
                   ),
                 ),
               ),

@@ -1,0 +1,434 @@
+import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart';
+
+/// Maps a string icon token declared in plugin manifests / UI DSL to a Material
+/// [IconData]. Keeps plugin icons 100% consistent with Zuoyetie's rounded style.
+IconData resolvePluginIcon(String? name) {
+  return switch (name) {
+    'extension' || 'plugin' => Icons.extension_rounded,
+    'calendar' || 'schedule' => Icons.event_note_rounded,
+    'timer' || 'countdown' => Icons.timer_rounded,
+    'cleaning' || 'duty' => Icons.cleaning_services_rounded,
+    'checklist' || 'task' => Icons.checklist_rounded,
+    'copy' || 'export' => Icons.content_copy_rounded,
+    'share' => Icons.share_rounded,
+    'star' || 'sparkle' => Icons.auto_awesome_rounded,
+    'notifications' || 'bell' => Icons.notifications_active_rounded,
+    'book' => Icons.menu_book_rounded,
+    'school' => Icons.school_rounded,
+    'dashboard' => Icons.dashboard_rounded,
+    'analytics' || 'chart' => Icons.insights_rounded,
+    'settings' || 'tune' => Icons.tune_rounded,
+    'rocket' => Icons.rocket_launch_rounded,
+    'flag' => Icons.flag_rounded,
+    'bolt' => Icons.bolt_rounded,
+    'info' => Icons.info_outline_rounded,
+    'tree' || 'park' => Icons.park_rounded,
+    'gift' => Icons.card_giftcard_rounded,
+    'groups' => Icons.groups_rounded,
+    'edit' => Icons.edit_note_rounded,
+    'check' => Icons.check_circle_outline_rounded,
+    'refresh' => Icons.refresh_rounded,
+    _ => Icons.extension_rounded,
+  };
+}
+
+/// Supported setting control types that a plugin can register into Settings.
+enum PluginSettingType { toggle, text, number, select, slider, action }
+
+class PluginSettingOption {
+  const PluginSettingOption({required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  factory PluginSettingOption.fromJson(dynamic raw) {
+    if (raw is Map) {
+      final value = (raw['value'] ?? '').toString();
+      final label = (raw['label'] ?? value).toString();
+      return PluginSettingOption(value: value, label: label);
+    }
+    final s = raw.toString();
+    return PluginSettingOption(value: s, label: s);
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'value': value,
+    'label': label,
+  };
+}
+
+class PluginSettingSpec {
+  const PluginSettingSpec({
+    required this.key,
+    required this.type,
+    required this.label,
+    this.subtitle = '',
+    this.defaultValue,
+    this.options = const <PluginSettingOption>[],
+    this.min = 0,
+    this.max = 100,
+    this.step = 1,
+    this.actionId,
+    this.actionLabel,
+  });
+
+  final String key;
+  final PluginSettingType type;
+  final String label;
+  final String subtitle;
+  final dynamic defaultValue;
+  final List<PluginSettingOption> options;
+  final double min;
+  final double max;
+  final double step;
+  final String? actionId;
+  final String? actionLabel;
+
+  factory PluginSettingSpec.fromJson(dynamic raw) {
+    final m = raw is Map ? raw : const <String, dynamic>{};
+    final rawType = (m['type'] ?? 'toggle').toString().toLowerCase();
+    final type = switch (rawType) {
+      'text' || 'string' => PluginSettingType.text,
+      'number' || 'int' => PluginSettingType.number,
+      'select' || 'enum' => PluginSettingType.select,
+      'slider' || 'range' => PluginSettingType.slider,
+      'action' || 'button' => PluginSettingType.action,
+      _ => PluginSettingType.toggle,
+    };
+    final rawOptions = m['options'];
+    final opts = rawOptions is List
+        ? rawOptions.map(PluginSettingOption.fromJson).toList()
+        : const <PluginSettingOption>[];
+    return PluginSettingSpec(
+      key: (m['key'] ?? '').toString().trim(),
+      type: type,
+      label: (m['label'] ?? m['title'] ?? '').toString().trim(),
+      subtitle: (m['subtitle'] ?? m['description'] ?? '').toString().trim(),
+      defaultValue: m['defaultValue'] ?? m['default'],
+      options: opts,
+      min: m['min'] is num ? (m['min'] as num).toDouble() : 0,
+      max: m['max'] is num ? (m['max'] as num).toDouble() : 100,
+      step: m['step'] is num ? (m['step'] as num).toDouble() : 1,
+      actionId: m['actionId']?.toString(),
+      actionLabel: m['actionLabel']?.toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'key': key,
+    'type': type.name,
+    'label': label,
+    if (subtitle.isNotEmpty) 'subtitle': subtitle,
+    if (defaultValue != null) 'defaultValue': defaultValue,
+    if (options.isNotEmpty) 'options': options.map((e) => e.toJson()).toList(),
+    if (type == PluginSettingType.slider) ...<String, dynamic>{
+      'min': min,
+      'max': max,
+      'step': step,
+    },
+    if (actionId != null) 'actionId': actionId,
+    if (actionLabel != null) 'actionLabel': actionLabel,
+  };
+}
+
+/// Declarative UI node rendered natively with ZuoyetieTokens so every plugin
+/// page or modal automatically matches Zuoyetie's MD3 design language.
+class PluginUiNode {
+  const PluginUiNode({
+    required this.type,
+    this.props = const <String, dynamic>{},
+    this.children = const <PluginUiNode>[],
+  });
+
+  final String type;
+  final Map<String, dynamic> props;
+  final List<PluginUiNode> children;
+
+  factory PluginUiNode.fromJson(dynamic raw) {
+    if (raw is! Map) {
+      return PluginUiNode(type: 'text', props: {'text': raw?.toString() ?? ''});
+    }
+    final type = (raw['type'] ?? 'column').toString().trim();
+    final rawProps = raw['props'];
+    final props = <String, dynamic>{
+      if (rawProps is Map)
+        for (final e in rawProps.entries) e.key.toString(): e.value,
+      for (final e in raw.entries)
+        if (e.key != 'type' && e.key != 'props' && e.key != 'children')
+          e.key.toString(): e.value,
+    };
+    final rawChildren = raw['children'];
+    final children = rawChildren is List
+        ? rawChildren.map(PluginUiNode.fromJson).toList()
+        : const <PluginUiNode>[];
+    return PluginUiNode(type: type, props: props, children: children);
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'type': type,
+    if (props.isNotEmpty) 'props': props,
+    if (children.isNotEmpty)
+      'children': children.map((c) => c.toJson()).toList(),
+  };
+}
+
+/// A page registered by a plugin into the bottom dock mode-switcher capsule.
+class PluginDockPageSpec {
+  const PluginDockPageSpec({
+    required this.id,
+    required this.label,
+    required this.icon,
+    required this.title,
+    this.subtitle = '',
+    required this.body,
+  });
+
+  final String id;
+  final String label;
+  final String icon;
+  final String title;
+  final String subtitle;
+  final PluginUiNode body;
+
+  factory PluginDockPageSpec.fromJson(dynamic raw) {
+    final m = raw is Map ? raw : const <String, dynamic>{};
+    return PluginDockPageSpec(
+      id: (m['id'] ?? '').toString().trim(),
+      label: (m['label'] ?? '插件页').toString().trim(),
+      icon: (m['icon'] ?? 'extension').toString().trim(),
+      title: (m['title'] ?? m['label'] ?? '插件页面').toString().trim(),
+      subtitle: (m['subtitle'] ?? '').toString().trim(),
+      body: PluginUiNode.fromJson(m['body']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'label': label,
+    'icon': icon,
+    'title': title,
+    if (subtitle.isNotEmpty) 'subtitle': subtitle,
+    'body': body.toJson(),
+  };
+}
+
+/// An action button registered by a plugin into the bottom dock tool capsule.
+class PluginDockButtonSpec {
+  const PluginDockButtonSpec({
+    required this.id,
+    required this.label,
+    required this.icon,
+    this.tooltip = '',
+    required this.actionId,
+    this.actionParams = const <String, dynamic>{},
+    this.modalTitle,
+    this.modalBody,
+  });
+
+  final String id;
+  final String label;
+  final String icon;
+  final String tooltip;
+  final String actionId;
+  final Map<String, dynamic> actionParams;
+  final String? modalTitle;
+  final PluginUiNode? modalBody;
+
+  factory PluginDockButtonSpec.fromJson(dynamic raw) {
+    final m = raw is Map ? raw : const <String, dynamic>{};
+    final rawParams = m['actionParams'];
+    return PluginDockButtonSpec(
+      id: (m['id'] ?? '').toString().trim(),
+      label: (m['label'] ?? '扩展').toString().trim(),
+      icon: (m['icon'] ?? 'extension').toString().trim(),
+      tooltip: (m['tooltip'] ?? '').toString().trim(),
+      actionId: (m['actionId'] ?? 'openModal').toString().trim(),
+      actionParams: rawParams is Map
+          ? Map<String, dynamic>.from(rawParams)
+          : const <String, dynamic>{},
+      modalTitle: m['modalTitle']?.toString(),
+      modalBody: m['modalBody'] != null
+          ? PluginUiNode.fromJson(m['modalBody'])
+          : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'label': label,
+    'icon': icon,
+    if (tooltip.isNotEmpty) 'tooltip': tooltip,
+    'actionId': actionId,
+    if (actionParams.isNotEmpty) 'actionParams': actionParams,
+    if (modalTitle != null) 'modalTitle': modalTitle,
+    if (modalBody != null) 'modalBody': modalBody!.toJson(),
+  };
+}
+
+/// Action command returned by a declarative button or external TS/JS runtime.
+class PluginActionResult {
+  const PluginActionResult({
+    this.notice,
+    this.isError = false,
+    this.copyText,
+    this.openPageKey,
+    this.modalTitle,
+    this.modalBody,
+    this.settingPatches = const <String, dynamic>{},
+  });
+
+  final String? notice;
+  final bool isError;
+  final String? copyText;
+  final String? openPageKey;
+  final String? modalTitle;
+  final PluginUiNode? modalBody;
+  final Map<String, dynamic> settingPatches;
+
+  factory PluginActionResult.fromJson(dynamic raw) {
+    if (raw is! Map) return const PluginActionResult();
+    final patches = raw['settingPatches'];
+    return PluginActionResult(
+      notice: raw['notice']?.toString(),
+      isError: raw['isError'] == true,
+      copyText: raw['copyText']?.toString(),
+      openPageKey: raw['openPageKey']?.toString(),
+      modalTitle: raw['modalTitle']?.toString(),
+      modalBody: raw['modalBody'] != null
+          ? PluginUiNode.fromJson(raw['modalBody'])
+          : null,
+      settingPatches: patches is Map
+          ? Map<String, dynamic>.from(patches)
+          : const <String, dynamic>{},
+    );
+  }
+}
+
+/// Complete plugin manifest loaded from built-in specs or `<dataDir>/plugins/`.
+class ZuoyetiePluginManifest {
+  const ZuoyetiePluginManifest({
+    required this.id,
+    required this.name,
+    required this.version,
+    required this.author,
+    this.description = '',
+    this.icon = 'extension',
+    this.permissions = const <String>[],
+    this.dockPages = const <PluginDockPageSpec>[],
+    this.dockButtons = const <PluginDockButtonSpec>[],
+    this.settings = const <PluginSettingSpec>[],
+    this.runtimeScript,
+    this.sourceDir,
+    this.isBuiltin = false,
+    this.defaultEnabled = true,
+  });
+
+  final String id;
+  final String name;
+  final String version;
+  final String author;
+  final String description;
+  final String icon;
+  final List<String> permissions;
+  final List<PluginDockPageSpec> dockPages;
+  final List<PluginDockButtonSpec> dockButtons;
+  final List<PluginSettingSpec> settings;
+  final String? runtimeScript;
+  final String? sourceDir;
+  final bool isBuiltin;
+  final bool defaultEnabled;
+
+  String fullPageKey(String pageId) => '$id::$pageId';
+  String fullButtonKey(String buttonId) => '$id::$buttonId';
+
+  Map<String, dynamic> defaultSettingsMap() => <String, dynamic>{
+    for (final s in settings)
+      if (s.key.isNotEmpty && s.defaultValue != null) s.key: s.defaultValue,
+  };
+
+  static ZuoyetiePluginManifest? tryParseJson(
+    String rawJson, {
+    String? sourceDir,
+    bool isBuiltin = false,
+  }) {
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map) return null;
+      return fromJson(decoded, sourceDir: sourceDir, isBuiltin: isBuiltin);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static ZuoyetiePluginManifest? fromJson(
+    dynamic raw, {
+    String? sourceDir,
+    bool isBuiltin = false,
+  }) {
+    if (raw is! Map) return null;
+    final id = (raw['id'] ?? '').toString().trim();
+    final name = (raw['name'] ?? '').toString().trim();
+    if (id.isEmpty || name.isEmpty) return null;
+
+    final perms = raw['permissions'] is List
+        ? (raw['permissions'] as List)
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList()
+        : const <String>[];
+    final pages = raw['dockPages'] is List
+        ? (raw['dockPages'] as List)
+              .map(PluginDockPageSpec.fromJson)
+              .where((p) => p.id.isNotEmpty)
+              .toList()
+        : const <PluginDockPageSpec>[];
+    final buttons = raw['dockButtons'] is List
+        ? (raw['dockButtons'] as List)
+              .map(PluginDockButtonSpec.fromJson)
+              .where((b) => b.id.isNotEmpty)
+              .toList()
+        : const <PluginDockButtonSpec>[];
+    final settings = raw['settings'] is List
+        ? (raw['settings'] as List)
+              .map(PluginSettingSpec.fromJson)
+              .where((s) => s.key.isNotEmpty || s.type == PluginSettingType.action)
+              .toList()
+        : const <PluginSettingSpec>[];
+
+    return ZuoyetiePluginManifest(
+      id: id,
+      name: name,
+      version: (raw['version'] ?? '1.0.0').toString().trim(),
+      author: (raw['author'] ?? '社区开发者').toString().trim(),
+      description: (raw['description'] ?? '').toString().trim(),
+      icon: (raw['icon'] ?? 'extension').toString().trim(),
+      permissions: perms,
+      dockPages: pages,
+      dockButtons: buttons,
+      settings: settings,
+      runtimeScript: raw['runtimeScript']?.toString().trim(),
+      sourceDir: sourceDir,
+      isBuiltin: isBuiltin,
+      defaultEnabled: raw['defaultEnabled'] != false,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'schemaVersion': 1,
+    'id': id,
+    'name': name,
+    'version': version,
+    'author': author,
+    'description': description,
+    'icon': icon,
+    'permissions': permissions,
+    'dockPages': dockPages.map((p) => p.toJson()).toList(),
+    'dockButtons': dockButtons.map((b) => b.toJson()).toList(),
+    'settings': settings.map((s) => s.toJson()).toList(),
+    if (runtimeScript != null && runtimeScript!.isNotEmpty)
+      'runtimeScript': runtimeScript,
+    'defaultEnabled': defaultEnabled,
+  };
+}

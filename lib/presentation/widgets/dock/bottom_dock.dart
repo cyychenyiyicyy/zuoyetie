@@ -5,10 +5,12 @@ import 'voice_add_button.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../application/providers/homework_controller.dart';
+import '../../../application/providers/plugin_controller.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/ai_lab_models.dart';
+import '../../../domain/entities/plugin_models.dart';
 
 /// Fixed-px 68px Seewo-style 3-segment bottom dock aligned with original yitie.
 class BottomDock extends StatelessWidget {
@@ -51,12 +53,22 @@ class BottomDock extends StatelessWidget {
     required this.onToggleMiniMode,
     required this.onOpenAiSettings,
     required this.onToggleRing,
+    this.pluginPages = const <RegisteredDockPage>[],
+    this.activePluginPageKey,
+    this.onSelectPluginPage,
+    this.pluginButtons = const <RegisteredDockButton>[],
+    this.onTapPluginButton,
   });
 
   final bool readOnly;
   final bool showWindowTools;
   final BoardMode mode;
   final ValueChanged<BoardMode> onChangeMode;
+  final List<RegisteredDockPage> pluginPages;
+  final String? activePluginPageKey;
+  final ValueChanged<String?>? onSelectPluginPage;
+  final List<RegisteredDockButton> pluginButtons;
+  final ValueChanged<RegisteredDockButton>? onTapPluginButton;
   final bool checkinEditing;
   final VoidCallback? onToggleCheckinEdit;
   final VoidCallback? onCopyCheckinSummary;
@@ -95,7 +107,8 @@ class BottomDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
-    final isCheckin = mode == BoardMode.checkin;
+    final isPluginPage = activePluginPageKey != null;
+    final isCheckin = !isPluginPage && mode == BoardMode.checkin;
     final isToday = activeDate == ZuoyetieDateUtils.todayKey();
     final defaultCheckinKey = ZuoyetieDateUtils.defaultCheckinDateKey();
     final defaultCheckinLabel = ZuoyetieDateUtils.defaultCheckinDateLabel();
@@ -193,7 +206,7 @@ class BottomDock extends StatelessWidget {
                         ),
                         const SizedBox(width: 10),
 
-                        // Mode Switcher Capsule (看板模式 / 登记模式)
+                        // Mode Switcher Capsule (看板模式 / 登记模式 / 插件注册页面)
                         _DockPill(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,
@@ -206,8 +219,11 @@ class BottomDock extends StatelessWidget {
                                 key: const ValueKey('dock-mode-board'),
                                 icon: Icons.dashboard_rounded,
                                 label: '看板',
-                                active: !isCheckin,
-                                onTap: () => onChangeMode(BoardMode.board),
+                                active: !isCheckin && !isPluginPage,
+                                onTap: () {
+                                  onSelectPluginPage?.call(null);
+                                  onChangeMode(BoardMode.board);
+                                },
                               ),
                               const SizedBox(width: 4),
                               _ModeChipButton(
@@ -215,8 +231,22 @@ class BottomDock extends StatelessWidget {
                                 icon: Icons.fact_check_rounded,
                                 label: '登记',
                                 active: isCheckin,
-                                onTap: () => onChangeMode(BoardMode.checkin),
+                                onTap: () {
+                                  onSelectPluginPage?.call(null);
+                                  onChangeMode(BoardMode.checkin);
+                                },
                               ),
+                              for (final pEntry in pluginPages) ...<Widget>[
+                                const SizedBox(width: 4),
+                                _ModeChipButton(
+                                  key: ValueKey('dock-plugin-page-${pEntry.pageKey}'),
+                                  icon: resolvePluginIcon(pEntry.page.icon),
+                                  label: pEntry.page.label,
+                                  active: activePluginPageKey == pEntry.pageKey,
+                                  onTap: () =>
+                                      onSelectPluginPage?.call(pEntry.pageKey),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -332,10 +362,16 @@ class BottomDock extends StatelessWidget {
                                       onTap: onToggleZoomPopover,
                                     ),
                                   _DockToolButton(
-                                    icon: themeId == 'dark'
-                                        ? Icons.light_mode_rounded
-                                        : Icons.dark_mode_rounded,
-                                    label: themeId == 'dark' ? '浅色' : '深色',
+                                    icon: switch (themeId) {
+                                      'dark' => Icons.dark_mode_rounded,
+                                      'christmas' => Icons.park_rounded,
+                                      _ => Icons.light_mode_rounded,
+                                    },
+                                    label: switch (themeId) {
+                                      'dark' => '黑板',
+                                      'christmas' => '圣诞树',
+                                      _ => '白板',
+                                    },
                                     onTap: onCycleTheme,
                                   ),
                                   if (isCheckin &&
@@ -390,6 +426,18 @@ class BottomDock extends StatelessWidget {
                                       active: aiLabActive,
                                       onTap: onOpenAiLab,
                                     ),
+                                  if (pluginButtons.isNotEmpty) ...<Widget>[
+                                    const _DockSeparator(),
+                                    for (final bEntry in pluginButtons)
+                                      _DockToolButton(
+                                        icon: resolvePluginIcon(
+                                          bEntry.button.icon,
+                                        ),
+                                        label: bEntry.button.label,
+                                        onTap: () =>
+                                            onTapPluginButton?.call(bEntry),
+                                      ),
+                                  ],
                                 ],
                               ),
                             ),

@@ -13,6 +13,7 @@ import '../../../application/providers/homework_controller.dart';
 import '../../../core/constants/app_constants.dart';
 import 'checkin_settings_section.dart';
 import 'cloud_ai_settings_section.dart';
+import 'plugin_settings_section.dart';
 import 'subject_settings.dart';
 import 'setup_wizard.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
@@ -37,7 +38,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   @override
   void initState() {
     super.initState();
-    _tab = widget.initialTab.clamp(0, 8);
+    _tab = widget.initialTab.clamp(0, 9);
   }
 
   @override
@@ -114,6 +115,12 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                             selected: _tab == 8,
                             onTap: () => setState(() => _tab = 8),
                           ),
+                          _RailTab(
+                            icon: Icons.extension_rounded,
+                            label: '插件扩展',
+                            selected: _tab == 9,
+                            onTap: () => setState(() => _tab = 9),
+                          ),
                           if (!kIsWeb)
                             _RailTab(
                               icon: Icons.cloud_sync_rounded,
@@ -184,6 +191,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                             '关于',
                             'AI 接入',
                             '班级与登记',
+                            '插件扩展',
                           ][_tab],
                           style: TextStyle(
                             fontSize: 22,
@@ -212,6 +220,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                                 2 => const CloudAiSettingsSection(),
                                 7 => const CloudAiSettingsSection(aiOnly: true),
                                 8 => const CheckinSettingsSection(),
+                                9 => const PluginSettingsSection(),
                                 _ => _buildDataTab(hwState, t),
                               },
                             ),
@@ -268,6 +277,16 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
               accent: ZuoyetieTokens.dark.primary,
               selected: db.prefs.theme == 'dark',
               onTap: () => ctrl.setTheme('dark'),
+            ),
+            const SizedBox(width: 12),
+            _ThemePreviewCard(
+              id: 'christmas',
+              title: '圣诞树（节日）',
+              subtitle: '松枝骨架与暖金挂牌',
+              bg: ZuoyetieTokens.christmas.surface,
+              accent: ZuoyetieTokens.christmas.primary,
+              selected: db.prefs.theme == 'christmas',
+              onTap: () => ctrl.setTheme('christmas'),
             ),
           ],
         ),
@@ -618,11 +637,16 @@ class _ThemePreviewCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: id == 'dark' ? Colors.white : Colors.black87,
+                  Flexible(
+                    child: Text(
+                      title,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: id == 'dark' || id == 'christmas'
+                            ? Colors.white
+                            : Colors.black87,
+                      ),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
@@ -632,7 +656,9 @@ class _ThemePreviewCard extends StatelessWidget {
                 subtitle,
                 style: TextStyle(
                   fontSize: 12,
-                  color: id == 'dark' ? Colors.white70 : Colors.black54,
+                  color: id == 'dark' || id == 'christmas'
+                      ? Colors.white70
+                      : Colors.black54,
                 ),
               ),
             ],

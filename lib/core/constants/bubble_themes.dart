@@ -32,7 +32,8 @@ class BubbleThemeSpec {
   String get textureAsset => 'assets/bg-tex/tex-$id.webp';
   String get stickerAsset => 'assets/bg-tex/sticker-$id.webp';
 
-  Color bgForTheme(String themeId) => themeId == 'dark' ? darkBg : lightBg;
+  Color bgForTheme(String themeId) =>
+      (themeId == 'dark' || themeId == 'christmas') ? darkBg : lightBg;
 }
 
 /// Exact 20 card bubble themes migrated from projects/yitie.

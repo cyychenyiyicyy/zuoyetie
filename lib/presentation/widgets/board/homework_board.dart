@@ -7,6 +7,7 @@ import '../../../core/constants/subjects.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/homework_db.dart';
+import 'christmas_tree_board.dart';
 import 'subject_card.dart';
 
 /// Main full-bleed 3-column LPT balanced board + Empty State Hero + AI Order card.
@@ -36,6 +37,18 @@ class HomeworkBoard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (db.prefs.theme == 'christmas') {
+      return ChristmasTreeBoard(
+        db: db,
+        activeDate: activeDate,
+        previewScale: previewScale,
+        hotSubjectId: hotSubjectId,
+        onOpenSubject: onOpenSubject,
+        onOpenRingPicker: onOpenRingPicker,
+        onCopyYesterday: onCopyYesterday,
+      );
+    }
+
     final dayMap = db.dayMap(activeDate);
     if (dayMap.isEmpty) {
       return _EmptyBoardHero(

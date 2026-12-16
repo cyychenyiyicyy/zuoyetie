@@ -457,12 +457,18 @@ class HomeworkController extends Notifier<HomeworkState> {
   }
 
   Future<void> cycleTheme() async {
-    final next = state.db.prefs.theme == 'dark' ? 'light' : 'dark';
+    final next = switch (state.db.prefs.theme) {
+      'light' => 'dark',
+      'dark' => 'christmas',
+      _ => 'light',
+    };
     await setTheme(next);
   }
 
   Future<void> setTheme(String themeId) async {
-    if (themeId != 'light' && themeId != 'dark') return;
+    if (themeId != 'light' && themeId != 'dark' && themeId != 'christmas') {
+      return;
+    }
     await _commit(
       state.db.copyWith(prefs: state.db.prefs.copyWith(theme: themeId)),
       triggerSync: false,
