@@ -394,9 +394,7 @@ class BottomDock extends StatelessWidget {
                         // Segment 2: Scrollable flat tools (icon top, label bottom)
                         Flexible(
                           child: _DockPill(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: t.isChristmas ? 14 : 10,
-                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
                             child: SingleChildScrollView(
                               scrollDirection: Axis.horizontal,
                               child: Row(
@@ -922,10 +920,10 @@ class _DockToolButton extends StatelessWidget {
       final bg = active ? comicActiveBg : comicBg;
       final fg = active ? comicActiveFg : comicFg;
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 2),
         child: ComicChristmasSurface(
           height: 54,
-          constraints: const BoxConstraints(minWidth: 56),
+          constraints: const BoxConstraints(minWidth: 52),
           borderRadius: 13,
           borderWidth: 1.8,
           shadowOffset: const Offset(0, 2.5),
@@ -933,7 +931,7 @@ class _DockToolButton extends StatelessWidget {
           showGloss: true,
           showGoldStar: comicGoldStar,
           onTap: onTap,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 3),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: <Widget>[
