@@ -7,6 +7,7 @@ import 'package:zuoyetie/core/theme/app_theme.dart';
 import 'package:zuoyetie/core/theme/zuoyetie_tokens.dart';
 import 'package:zuoyetie/data/plugins/builtin_plugins.dart';
 import 'package:zuoyetie/data/plugins/plugin_repository.dart';
+import 'package:zuoyetie/domain/entities/checkin_models.dart';
 import 'package:zuoyetie/domain/entities/homework_db.dart';
 import 'package:zuoyetie/domain/entities/homework_item.dart';
 import 'package:zuoyetie/domain/entities/plugin_models.dart';
@@ -271,7 +272,28 @@ void main() {
 
       expect(find.text('TypeScript 插件扩展中心'), findsOneWidget);
       expect(find.text('班级倒计时与值日'), findsOneWidget);
+      expect(find.text('今日天气胶囊'), findsOneWidget);
       expect(find.text('倒计时目标名称'), findsOneWidget);
+      expect(pluginState.dockCapsules, isNotEmpty);
+    });
+
+    test('CheckinData requires explicit registration before showing cards', () {
+      const day = '2026-12-16';
+      const initial = CheckinData();
+      expect(initial.isItemRegistered(day, 'hw-1'), isFalse);
+
+      // Explicit confirmation registers item even with 0 missing seats
+      final confirmed = initial.registerItem(day, 'hw-1');
+      expect(confirmed.isItemRegistered(day, 'hw-1'), isTrue);
+      expect(confirmed.effectiveMissingSeats(day, 'hw-1'), isEmpty);
+
+      // JSON round-trip preserves registered items
+      final roundTrip = CheckinData.fromJson(confirmed.toJson());
+      expect(roundTrip.isItemRegistered(day, 'hw-1'), isTrue);
+
+      // Unregistering removes it cleanly from overview
+      final removed = roundTrip.unregisterItem(day, 'hw-1');
+      expect(removed.isItemRegistered(day, 'hw-1'), isFalse);
     });
   });
 }

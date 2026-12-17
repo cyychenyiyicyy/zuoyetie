@@ -138,7 +138,16 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
           missing[itemId] = mergedSeats;
         }
       }
-      final rec = DayCheckinRecord(leaveSeats: leave, missingByItem: missing);
+      final registered = _mergeStringSet(
+        b.registeredItems,
+        l.registeredItems,
+        r.registeredItems,
+      );
+      final rec = DayCheckinRecord(
+        leaveSeats: leave,
+        missingByItem: missing,
+        registeredItems: registered,
+      );
       if (!rec.isEmpty) {
         mergedDays[day] = rec;
       }
@@ -166,6 +175,28 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
     }
     final list = out.toList()..sort();
     return List<int>.unmodifiable(list);
+  }
+
+  static List<String> _mergeStringSet(
+    List<String> base,
+    List<String> local,
+    List<String> remote,
+  ) {
+    final b = base.toSet();
+    final l = local.toSet();
+    final r = remote.toSet();
+    final out = <String>{...r};
+    for (final s in {...b, ...l}) {
+      if (b.contains(s) != l.contains(s)) {
+        if (l.contains(s)) {
+          out.add(s);
+        } else {
+          out.remove(s);
+        }
+      }
+    }
+    final list = out.toList()..sort();
+    return List<String>.unmodifiable(list);
   }
 
   Future<http.Response> _request(

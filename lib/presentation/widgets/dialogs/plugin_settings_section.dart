@@ -9,15 +9,33 @@ import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../domain/entities/plugin_models.dart';
 import '../../common/zuoyetie_snackbar.dart';
 
-/// Settings tab for managing installed TypeScript plugins and rendering every
-/// plugin's registered settings in Zuoyetie's unified MD3 style.
-class PluginSettingsSection extends ConsumerWidget {
+enum _PluginFilter { all, enabled, disabled }
+
+/// Material Design 3 Plugin Management & Settings Console.
+/// Follows MD3 surface tonal hierarchy, SegmentedButton filtering, clean tonal
+/// cards, semantic capability chips, and collapsible per-plugin settings sheets.
+class PluginSettingsSection extends ConsumerStatefulWidget {
   const PluginSettingsSection({super.key});
 
-  Future<void> _importPlugin(BuildContext context, WidgetRef ref) async {
+  @override
+  ConsumerState<PluginSettingsSection> createState() =>
+      _PluginSettingsSectionState();
+}
+
+class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
+  _PluginFilter _filter = _PluginFilter.all;
+  final Set<String> _expandedIds = <String>{
+    'official.class-countdown',
+    'official.classroom-weather',
+  };
+
+  Future<void> _importPlugin(BuildContext context) async {
     final file = await openFile(
       acceptedTypeGroups: const <XTypeGroup>[
-        XTypeGroup(label: '作业帖插件清单 (manifest.json)', extensions: <String>['json']),
+        XTypeGroup(
+          label: '作业帖插件清单 (manifest.json)',
+          extensions: <String>['json'],
+        ),
       ],
     );
     if (file == null || !context.mounted) return;
@@ -28,6 +46,7 @@ class PluginSettingsSection extends ConsumerWidget {
     if (imported == null) {
       showZuoyetieSnackBar(context, '导入失败：manifest.json 格式无效', isError: true);
     } else {
+      setState(() => _expandedIds.add(imported.id));
       showZuoyetieSnackBar(
         context,
         '已导入插件「${imported.name}」v${imported.version}',
@@ -37,125 +56,303 @@ class PluginSettingsSection extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     final state = ref.watch(pluginControllerProvider);
     final ctrl = ref.read(pluginControllerProvider.notifier);
     final hwState = ref.watch(homeworkControllerProvider);
 
+    final filtered = state.plugins.where((plugin) {
+      final isOn = state.isEnabled(plugin);
+      return switch (_filter) {
+        _PluginFilter.all => true,
+        _PluginFilter.enabled => isOn,
+        _PluginFilter.disabled => !isOn,
+      };
+    }).toList();
+
+    final enabledCount = state.enabledPlugins.length;
+    final capsuleCount = state.dockCapsules.length;
+    final pageCount = state.dockPages.length;
+    final btnCount = state.dockButtons.length;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        // Header banner
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: t.surfaceContainer,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: t.outlineVariant.withValues(alpha: 0.7)),
+        // MD3 Tonal Hero Card
+        Card(
+          elevation: 0,
+          margin: EdgeInsets.zero,
+          color: cs.surfaceContainerHigh,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
           ),
-          child: Row(
-            children: <Widget>[
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: t.primaryContainer,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.extension_rounded,
-                  color: t.onPrimaryContainer,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(
-                      'TypeScript 插件扩展中心',
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w800,
-                        color: t.onSurface,
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: cs.primaryContainer,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Icon(
+                        Icons.extension_rounded,
+                        size: 26,
+                        color: cs.onPrimaryContainer,
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '支持注册底栏胶囊切页、底栏快捷按钮与统一风格设置项；已启用 ${state.enabledPlugins.length}/${state.plugins.length} 个插件。',
-                      style: TextStyle(fontSize: 12.5, color: t.onSurfaceVariant),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            'TypeScript 插件扩展中心',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              color: cs.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '插件可注册底栏信息胶囊（如天气/倒计时）、底栏切页、快捷按钮与统一风格设置项。',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: cs.onSurfaceVariant,
+                              height: 1.4,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (!kIsWeb) ...<Widget>[
+                      const SizedBox(width: 12),
+                      IconButton.filledTonal(
+                        tooltip: '重新扫描插件目录',
+                        onPressed: () async {
+                          await ctrl.reload();
+                          if (context.mounted) {
+                            showZuoyetieSnackBar(context, '已重新扫描插件目录');
+                          }
+                        },
+                        icon: const Icon(Icons.refresh_rounded, size: 20),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: () => _importPlugin(context),
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('导入插件'),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 16),
+                // MD3 Tonal Metric Strip
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    _MetricChip(
+                      icon: Icons.check_circle_outline_rounded,
+                      label: '已启用 $enabledCount / ${state.plugins.length}',
+                      bg: cs.primaryContainer.withValues(alpha: 0.65),
+                      fg: cs.onPrimaryContainer,
+                    ),
+                    _MetricChip(
+                      icon: Icons.wb_sunny_outlined,
+                      label: '信息胶囊 $capsuleCount',
+                      bg: cs.tertiaryContainer.withValues(alpha: 0.75),
+                      fg: cs.onTertiaryContainer,
+                    ),
+                    _MetricChip(
+                      icon: Icons.view_carousel_outlined,
+                      label: '胶囊页面 $pageCount',
+                      bg: cs.secondaryContainer.withValues(alpha: 0.75),
+                      fg: cs.onSecondaryContainer,
+                    ),
+                    _MetricChip(
+                      icon: Icons.smart_button_rounded,
+                      label: '底栏按钮 $btnCount',
+                      bg: cs.surfaceContainerHighest,
+                      fg: cs.onSurfaceVariant,
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 10),
-              if (!kIsWeb) ...<Widget>[
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    await ctrl.reload();
-                    if (context.mounted) {
-                      showZuoyetieSnackBar(context, '已重新扫描插件目录');
-                    }
-                  },
-                  icon: const Icon(Icons.refresh_rounded, size: 17),
-                  label: const Text('刷新'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: () => _importPlugin(context, ref),
-                  icon: const Icon(Icons.file_upload_outlined, size: 17),
-                  label: const Text('导入插件'),
-                ),
               ],
-            ],
+            ),
           ),
         ),
         const SizedBox(height: 16),
 
-        for (final plugin in state.plugins) ...<Widget>[
-          _PluginCard(
-            plugin: plugin,
-            enabled: state.isEnabled(plugin),
-            values: state.settingsFor(plugin),
-            onToggle: (v) => ctrl.setPluginEnabled(plugin.id, v),
-            onUpdateSetting: (k, v) => ctrl.updatePluginSetting(plugin.id, k, v),
-            onRemove: plugin.isBuiltin
-                ? null
-                : () async {
-                    final ok = await ctrl.removePlugin(plugin.id);
-                    if (ok && context.mounted) {
-                      showZuoyetieSnackBar(context, '已移除插件「${plugin.name}」');
-                    }
-                  },
-            onTriggerAction: (actionId) async {
-              final res = await ctrl.runAction(
-                plugin: plugin,
-                actionId: actionId,
-                db: hwState.db,
-                activeDate: hwState.activeDate,
-              );
-              if (res.notice != null && context.mounted) {
-                showZuoyetieSnackBar(
-                  context,
-                  res.notice!,
-                  isError: res.isError,
+        // MD3 Segmented Filter Bar
+        Row(
+          children: <Widget>[
+            SegmentedButton<_PluginFilter>(
+              showSelectedIcon: false,
+              segments: <ButtonSegment<_PluginFilter>>[
+                ButtonSegment<_PluginFilter>(
+                  value: _PluginFilter.all,
+                  label: Text('全部 (${state.plugins.length})'),
+                ),
+                ButtonSegment<_PluginFilter>(
+                  value: _PluginFilter.enabled,
+                  label: Text('已启用 ($enabledCount)'),
+                ),
+                ButtonSegment<_PluginFilter>(
+                  value: _PluginFilter.disabled,
+                  label: Text('未启用 (${state.plugins.length - enabledCount})'),
+                ),
+              ],
+              selected: <_PluginFilter>{_filter},
+              onSelectionChanged: (next) {
+                if (next.isNotEmpty) setState(() => _filter = next.first);
+              },
+            ),
+            const Spacer(),
+            Text(
+              '展开卡片即可调整对应插件设置',
+              style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        if (filtered.isEmpty)
+          Card(
+            elevation: 0,
+            margin: EdgeInsets.zero,
+            color: cs.surfaceContainerLow,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 20),
+              child: Column(
+                children: <Widget>[
+                  Icon(
+                    Icons.extension_off_rounded,
+                    size: 36,
+                    color: cs.onSurfaceVariant,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '当前筛选下没有插件',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          for (final plugin in filtered) ...<Widget>[
+            _Md3PluginCard(
+              plugin: plugin,
+              enabled: state.isEnabled(plugin),
+              expanded: _expandedIds.contains(plugin.id),
+              values: state.settingsFor(plugin),
+              onToggleExpand: () => setState(() {
+                if (!_expandedIds.remove(plugin.id)) {
+                  _expandedIds.add(plugin.id);
+                }
+              }),
+              onToggle: (v) {
+                ctrl.setPluginEnabled(plugin.id, v);
+                if (v) setState(() => _expandedIds.add(plugin.id));
+              },
+              onUpdateSetting: (k, v) =>
+                  ctrl.updatePluginSetting(plugin.id, k, v),
+              onRemove: plugin.isBuiltin
+                  ? null
+                  : () async {
+                      final ok = await ctrl.removePlugin(plugin.id);
+                      if (ok && context.mounted) {
+                        showZuoyetieSnackBar(context, '已卸载插件「${plugin.name}」');
+                      }
+                    },
+              onTriggerAction: (actionId) async {
+                final res = await ctrl.runAction(
+                  plugin: plugin,
+                  actionId: actionId,
+                  db: hwState.db,
+                  activeDate: hwState.activeDate,
                 );
-              }
-            },
-          ),
-          const SizedBox(height: 14),
-        ],
+                if (res.notice != null && context.mounted) {
+                  showZuoyetieSnackBar(
+                    context,
+                    res.notice!,
+                    isError: res.isError,
+                  );
+                }
+              },
+            ),
+            const SizedBox(height: 12),
+          ],
       ],
     );
   }
 }
 
-class _PluginCard extends StatelessWidget {
-  const _PluginCard({
+class _MetricChip extends StatelessWidget {
+  const _MetricChip({
+    required this.icon,
+    required this.label,
+    required this.bg,
+    required this.fg,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color bg;
+  final Color fg;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(icon, size: 15, color: fg),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: fg,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Md3PluginCard extends StatelessWidget {
+  const _Md3PluginCard({
     required this.plugin,
     required this.enabled,
+    required this.expanded,
     required this.values,
+    required this.onToggleExpand,
     required this.onToggle,
     required this.onUpdateSetting,
     required this.onTriggerAction,
@@ -164,7 +361,9 @@ class _PluginCard extends StatelessWidget {
 
   final ZuoyetiePluginManifest plugin;
   final bool enabled;
+  final bool expanded;
   final Map<String, dynamic> values;
+  final VoidCallback onToggleExpand;
   final ValueChanged<bool> onToggle;
   final void Function(String key, dynamic value) onUpdateSetting;
   final ValueChanged<String> onTriggerAction;
@@ -172,154 +371,232 @@ class _PluginCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = ZuoyetieTokens.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final hasSettings = plugin.settings.isNotEmpty;
+
     return Material(
-      color: t.surfaceContainerLow,
+      color: enabled ? cs.surfaceContainerLow : cs.surfaceContainer,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         side: BorderSide(
           color: enabled
-              ? t.primary.withValues(alpha: 0.4)
-              : t.outlineVariant.withValues(alpha: 0.65),
+              ? cs.outlineVariant.withValues(alpha: 0.7)
+              : cs.outlineVariant.withValues(alpha: 0.35),
         ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: enabled ? t.primaryContainer : t.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: Icon(
-                  resolvePluginIcon(plugin.icon),
-                  size: 20,
-                  color: enabled ? t.onPrimaryContainer : t.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Wrap(
-                      spacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+          // Top header tile
+          InkWell(
+            onTap: enabled && hasSettings ? onToggleExpand : null,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: enabled
+                          ? cs.primaryContainer
+                          : cs.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(
+                      resolvePluginIcon(plugin.icon),
+                      size: 22,
+                      color: enabled
+                          ? cs.onPrimaryContainer
+                          : cs.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Text(
-                          plugin.name,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: t.onSurface,
-                          ),
+                        Row(
+                          children: <Widget>[
+                            Flexible(
+                              child: Text(
+                                plugin.name,
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: cs.onSurface,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'v${plugin.version}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
-                        Text(
-                          'v${plugin.version}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: t.onSurfaceVariant,
+                        if (plugin.description.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 3),
+                          Text(
+                            plugin.description,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: cs.onSurfaceVariant,
+                              height: 1.35,
+                            ),
                           ),
+                        ],
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: <Widget>[
+                            if (plugin.isBuiltin)
+                              _CapabilityPill(
+                                label: '官方内置',
+                                bg: cs.surfaceContainerHighest,
+                                fg: cs.onSurfaceVariant,
+                              ),
+                            if (plugin.dockCapsules.isNotEmpty)
+                              _CapabilityPill(
+                                label: '${plugin.dockCapsules.length} 信息胶囊',
+                                bg: cs.tertiaryContainer,
+                                fg: cs.onTertiaryContainer,
+                              ),
+                            if (plugin.dockPages.isNotEmpty)
+                              _CapabilityPill(
+                                label: '${plugin.dockPages.length} 胶囊切页',
+                                bg: cs.secondaryContainer,
+                                fg: cs.onSecondaryContainer,
+                              ),
+                            if (plugin.dockButtons.isNotEmpty)
+                              _CapabilityPill(
+                                label: '${plugin.dockButtons.length} 底栏按钮',
+                                bg: cs.primaryContainer.withValues(alpha: 0.7),
+                                fg: cs.onPrimaryContainer,
+                              ),
+                          ],
                         ),
-                        if (plugin.isBuiltin)
-                          _MiniTag(label: '内置示范', t: t),
-                        if (plugin.dockPages.isNotEmpty)
-                          _MiniTag(
-                            label: '${plugin.dockPages.length} 个胶囊页面',
-                            t: t,
-                          ),
-                        if (plugin.dockButtons.isNotEmpty)
-                          _MiniTag(
-                            label: '${plugin.dockButtons.length} 个底栏按钮',
-                            t: t,
-                          ),
                       ],
                     ),
-                    if (plugin.description.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: 3),
+                  ),
+                  const SizedBox(width: 8),
+                  if (onRemove != null)
+                    IconButton(
+                      tooltip: '卸载插件',
+                      onPressed: onRemove,
+                      icon: Icon(Icons.delete_outline_rounded, color: cs.error),
+                    ),
+                  if (enabled && hasSettings)
+                    IconButton(
+                      tooltip: expanded ? '收起设置' : '展开设置',
+                      onPressed: onToggleExpand,
+                      icon: Icon(
+                        expanded
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  Switch(value: enabled, onChanged: onToggle),
+                ],
+              ),
+            ),
+          ),
+
+          // Collapsible MD3 Settings Body
+          if (enabled && hasSettings && expanded)
+            Container(
+              decoration: BoxDecoration(
+                color: cs.surfaceContainer.withValues(alpha: 0.55),
+                border: Border(
+                  top: BorderSide(
+                    color: cs.outlineVariant.withValues(alpha: 0.45),
+                  ),
+                ),
+              ),
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Icon(Icons.tune_rounded, size: 15, color: cs.primary),
+                      const SizedBox(width: 6),
                       Text(
-                        plugin.description,
+                        '插件配置项',
                         style: TextStyle(
                           fontSize: 12.5,
-                          color: t.onSurfaceVariant,
+                          fontWeight: FontWeight.w700,
+                          color: cs.primary,
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 8),
+                  for (var i = 0; i < plugin.settings.length; i++) ...<Widget>[
+                    _Md3SettingItem(
+                      spec: plugin.settings[i],
+                      value:
+                          values[plugin.settings[i].key] ??
+                          plugin.settings[i].defaultValue,
+                      onChanged: (v) =>
+                          onUpdateSetting(plugin.settings[i].key, v),
+                      onAction: plugin.settings[i].actionId != null
+                          ? () => onTriggerAction(plugin.settings[i].actionId!)
+                          : null,
+                    ),
+                    if (i < plugin.settings.length - 1)
+                      Divider(
+                        height: 12,
+                        color: cs.outlineVariant.withValues(alpha: 0.35),
+                      ),
                   ],
-                ),
-              ),
-              if (onRemove != null)
-                IconButton(
-                  tooltip: '卸载插件',
-                  onPressed: onRemove,
-                  icon: Icon(Icons.delete_outline_rounded, color: t.error),
-                ),
-              Switch(value: enabled, onChanged: onToggle),
-            ],
-          ),
-
-          if (enabled && plugin.settings.isNotEmpty) ...<Widget>[
-            const Divider(height: 22),
-            Text(
-              '插件设置项',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: t.primary,
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            for (final spec in plugin.settings)
-              _PluginSettingRow(
-                spec: spec,
-                value: values[spec.key] ?? spec.defaultValue,
-                onChanged: (v) => onUpdateSetting(spec.key, v),
-                onAction: spec.actionId != null
-                    ? () => onTriggerAction(spec.actionId!)
-                    : null,
-              ),
-          ],
         ],
-        ),
       ),
     );
   }
 }
 
-class _MiniTag extends StatelessWidget {
-  const _MiniTag({required this.label, required this.t});
+class _CapabilityPill extends StatelessWidget {
+  const _CapabilityPill({
+    required this.label,
+    required this.bg,
+    required this.fg,
+  });
 
   final String label;
-  final ZuoyetieTokens t;
+  final Color bg;
+  final Color fg;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: t.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(999),
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
         label,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: t.onSurfaceVariant,
-        ),
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg),
       ),
     );
   }
 }
 
-class _PluginSettingRow extends StatelessWidget {
-  const _PluginSettingRow({
+class _Md3SettingItem extends StatelessWidget {
+  const _Md3SettingItem({
     required this.spec,
     required this.value,
     required this.onChanged,
@@ -333,14 +610,24 @@ class _PluginSettingRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = ZuoyetieTokens.of(context);
+    final cs = Theme.of(context).colorScheme;
     switch (spec.type) {
       case PluginSettingType.toggle:
         return SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: Text(spec.label, style: const TextStyle(fontSize: 14)),
+          title: Text(
+            spec.label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: cs.onSurface,
+            ),
+          ),
           subtitle: spec.subtitle.isNotEmpty
-              ? Text(spec.subtitle, style: const TextStyle(fontSize: 12))
+              ? Text(
+                  spec.subtitle,
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                )
               : null,
           value: value == true,
           onChanged: onChanged,
@@ -355,37 +642,79 @@ class _PluginSettingRow extends StatelessWidget {
             ? ((spec.max - spec.min) / spec.step).round().clamp(1, 200)
             : null;
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  Text(
-                    spec.label,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: t.onSurface,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          spec.label,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: cs.onSurface,
+                          ),
+                        ),
+                        if (spec.subtitle.isNotEmpty)
+                          Text(
+                            spec.subtitle,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                  const Spacer(),
-                  Text(
-                    '${current.round()}',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: t.primary,
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cs.primaryContainer,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '${current.round()}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: cs.onPrimaryContainer,
+                        fontFeatures: const <FontFeature>[
+                          FontFeature.tabularFigures(),
+                        ],
+                      ),
                     ),
                   ),
                 ],
               ),
-              Slider(
-                value: current,
-                min: spec.min,
-                max: spec.max,
-                divisions: divisions,
-                onChanged: (v) => onChanged(v.round()),
+              const SizedBox(height: 4),
+              Row(
+                children: <Widget>[
+                  Text(
+                    '${spec.min.round()}',
+                    style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                  ),
+                  Expanded(
+                    child: Slider(
+                      value: current,
+                      min: spec.min,
+                      max: spec.max,
+                      divisions: divisions,
+                      onChanged: (v) => onChanged(v.round()),
+                    ),
+                  ),
+                  Text(
+                    '${spec.max.round()}',
+                    style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                  ),
+                ],
               ),
             ],
           ),
@@ -396,35 +725,80 @@ class _PluginSettingRow extends StatelessWidget {
         final valid = spec.options.any((o) => o.value == current)
             ? current
             : (spec.options.isNotEmpty ? spec.options.first.value : null);
-        return ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(spec.label, style: const TextStyle(fontSize: 14)),
-          subtitle: spec.subtitle.isNotEmpty
-              ? Text(spec.subtitle, style: const TextStyle(fontSize: 12))
-              : null,
-          trailing: DropdownButton<String>(
-            value: valid,
-            underline: const SizedBox.shrink(),
-            borderRadius: BorderRadius.circular(12),
-            items: <DropdownMenuItem<String>>[
-              for (final opt in spec.options)
-                DropdownMenuItem<String>(
-                  value: opt.value,
-                  child: Text(opt.label),
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                flex: 3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      spec.label,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                    if (spec.subtitle.isNotEmpty)
+                      Text(
+                        spec.subtitle,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
                 ),
+              ),
+              const SizedBox(width: 14),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: cs.outlineVariant.withValues(alpha: 0.8),
+                  ),
+                ),
+                child: DropdownButton<String>(
+                  value: valid,
+                  underline: const SizedBox.shrink(),
+                  borderRadius: BorderRadius.circular(14),
+                  items: <DropdownMenuItem<String>>[
+                    for (final opt in spec.options)
+                      DropdownMenuItem<String>(
+                        value: opt.value,
+                        child: Text(opt.label),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) onChanged(v);
+                  },
+                ),
+              ),
             ],
-            onChanged: (v) {
-              if (v != null) onChanged(v);
-            },
           ),
         );
 
       case PluginSettingType.action:
         return ListTile(
           contentPadding: EdgeInsets.zero,
-          title: Text(spec.label, style: const TextStyle(fontSize: 14)),
+          title: Text(
+            spec.label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: cs.onSurface,
+            ),
+          ),
           subtitle: spec.subtitle.isNotEmpty
-              ? Text(spec.subtitle, style: const TextStyle(fontSize: 12))
+              ? Text(
+                  spec.subtitle,
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                )
               : null,
           trailing: FilledButton.tonal(
             onPressed: onAction,
@@ -443,19 +817,26 @@ class _PluginSettingRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(spec.label, style: const TextStyle(fontSize: 14)),
+                    Text(
+                      spec.label,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurface,
+                      ),
+                    ),
                     if (spec.subtitle.isNotEmpty)
                       Text(
                         spec.subtitle,
                         style: TextStyle(
                           fontSize: 12,
-                          color: t.onSurfaceVariant,
+                          color: cs.onSurfaceVariant,
                         ),
                       ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               Expanded(
                 flex: 3,
                 child: _InlineTextSettingField(
@@ -522,12 +903,18 @@ class _InlineTextSettingFieldState extends State<_InlineTextSettingField> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return TextField(
       controller: _ctrl,
       keyboardType: widget.isNumber ? TextInputType.number : TextInputType.text,
-      decoration: const InputDecoration(
+      decoration: InputDecoration(
         isDense: true,
-        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        filled: true,
+        fillColor: cs.surfaceContainerLow,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 11,
+        ),
       ),
       onChanged: _commit,
       onSubmitted: _commit,

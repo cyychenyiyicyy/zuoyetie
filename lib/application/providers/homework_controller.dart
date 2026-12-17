@@ -437,6 +437,14 @@ class HomeworkController extends Notifier<HomeworkState> {
     _commitCheckinFast(state.db.checkin.clearItemMissing(dateKey, itemId));
   }
 
+  void registerCheckinItem(String dateKey, String itemId) {
+    _commitCheckinFast(state.db.checkin.registerItem(dateKey, itemId));
+  }
+
+  void unregisterCheckinItem(String dateKey, String itemId) {
+    _commitCheckinFast(state.db.checkin.unregisterItem(dateKey, itemId));
+  }
+
   void clearLeaveForDay(String dateKey) {
     final rec = state.db.checkin.recordFor(dateKey);
     if (rec.leaveSeats.isEmpty) return;

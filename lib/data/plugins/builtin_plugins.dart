@@ -243,6 +243,118 @@ final List<ZuoyetiePluginManifest> kBuiltinPlugins = <ZuoyetiePluginManifest>[
     ],
   ),
   const ZuoyetiePluginManifest(
+    id: 'official.classroom-weather',
+    name: '今日天气胶囊',
+    version: '1.0.0',
+    author: 'Zuoyetie Official (TypeScript SDK)',
+    description: '在底栏注册实时信息胶囊，展示今日天气、气温与穿衣提示，点击可查看天气详情。',
+    icon: 'sun',
+    isBuiltin: true,
+    defaultEnabled: true,
+    permissions: <String>[
+      'dock:capsule',
+      'settings:register',
+      'ui:notify',
+    ],
+    dockCapsules: <PluginDockCapsuleSpec>[
+      PluginDockCapsuleSpec(
+        id: 'today-weather',
+        icon: 'sun',
+        title: '{{settings.weatherText}} {{settings.temperature}}°C',
+        subtitle: '{{settings.city}} · {{settings.airQuality}}',
+        tooltip: '点击查看今日教室天气详情',
+        tone: 'tertiary',
+        actionId: 'openModal',
+        modalTitle: '{{settings.city}} · 今日天气与穿衣提示',
+        modalBody: PluginUiNode(
+          type: 'column',
+          props: <String, dynamic>{'gap': 14},
+          children: <PluginUiNode>[
+            PluginUiNode(
+              type: 'statGrid',
+              children: <PluginUiNode>[
+                PluginUiNode(
+                  type: 'statCard',
+                  props: <String, dynamic>{
+                    'icon': 'sun',
+                    'label': '今日天气',
+                    'value': '{{settings.weatherText}}',
+                    'hint': '城市：{{settings.city}}',
+                    'tone': 'primary',
+                  },
+                ),
+                PluginUiNode(
+                  type: 'statCard',
+                  props: <String, dynamic>{
+                    'icon': 'thermometer',
+                    'label': '当前气温',
+                    'value': '{{settings.temperature}}°C',
+                    'hint': '空气质量：{{settings.airQuality}}',
+                    'tone': 'tertiary',
+                  },
+                ),
+              ],
+            ),
+            PluginUiNode(
+              type: 'notice',
+              props: <String, dynamic>{
+                'icon': 'air',
+                'title': '校园穿衣与通风建议',
+                'body': '{{settings.tip}}',
+              },
+            ),
+          ],
+        ),
+      ),
+    ],
+    settings: <PluginSettingSpec>[
+      PluginSettingSpec(
+        key: 'city',
+        type: PluginSettingType.text,
+        label: '所在城市',
+        subtitle: '显示在底栏天气胶囊副标题中',
+        defaultValue: '厦门',
+      ),
+      PluginSettingSpec(
+        key: 'weatherText',
+        type: PluginSettingType.select,
+        label: '天气状况',
+        subtitle: '可配合外部天气脚本自动更新',
+        defaultValue: '晴',
+        options: <PluginSettingOption>[
+          PluginSettingOption(value: '晴', label: '晴'),
+          PluginSettingOption(value: '多云', label: '多云'),
+          PluginSettingOption(value: '小雨', label: '小雨'),
+          PluginSettingOption(value: '小雪', label: '小雪'),
+        ],
+      ),
+      PluginSettingSpec(
+        key: 'temperature',
+        type: PluginSettingType.slider,
+        label: '当前气温 (°C)',
+        subtitle: '实时反映在底栏天气胶囊上',
+        defaultValue: 18,
+        min: -10,
+        max: 40,
+        step: 1,
+      ),
+      PluginSettingSpec(
+        key: 'airQuality',
+        type: PluginSettingType.text,
+        label: '空气质量标签',
+        subtitle: '显示在城市旁',
+        defaultValue: '空气优',
+      ),
+      PluginSettingSpec(
+        key: 'tip',
+        type: PluginSettingType.text,
+        label: '穿衣与通风提示',
+        subtitle: '点击天气胶囊后在详情弹窗中显示',
+        defaultValue: '白天温暖舒适，早晚微凉，建议课间开窗通风并备一件薄外套。',
+      ),
+    ],
+  ),
+  const ZuoyetiePluginManifest(
     id: 'official.homework-exporter',
     name: '作业文本一键导出',
     version: '1.0.0',

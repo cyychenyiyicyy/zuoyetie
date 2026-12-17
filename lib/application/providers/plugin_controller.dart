@@ -34,6 +34,18 @@ class RegisteredDockButton {
   final String buttonKey;
 }
 
+class RegisteredDockCapsule {
+  const RegisteredDockCapsule({
+    required this.plugin,
+    required this.capsule,
+    required this.capsuleKey,
+  });
+
+  final ZuoyetiePluginManifest plugin;
+  final PluginDockCapsuleSpec capsule;
+  final String capsuleKey;
+}
+
 class PluginRegistryState {
   const PluginRegistryState({
     this.loaded = false,
@@ -82,6 +94,16 @@ class PluginRegistryState {
             button: btn,
             buttonKey: plugin.fullButtonKey(btn.id),
           ),
+  ];
+
+  List<RegisteredDockCapsule> get dockCapsules => <RegisteredDockCapsule>[
+    for (final plugin in enabledPlugins)
+      for (final cap in plugin.dockCapsules)
+        RegisteredDockCapsule(
+          plugin: plugin,
+          capsule: cap,
+          capsuleKey: plugin.fullCapsuleKey(cap.id),
+        ),
   ];
 
   RegisteredDockPage? get activePage {

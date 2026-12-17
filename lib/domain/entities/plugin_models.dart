@@ -30,6 +30,14 @@ IconData resolvePluginIcon(String? name) {
     'edit' => Icons.edit_note_rounded,
     'check' => Icons.check_circle_outline_rounded,
     'refresh' => Icons.refresh_rounded,
+    'sun' || 'sunny' || 'weather' => Icons.wb_sunny_rounded,
+    'cloud' || 'cloudy' => Icons.cloud_rounded,
+    'rain' => Icons.water_drop_rounded,
+    'snow' => Icons.ac_unit_rounded,
+    'thermometer' || 'temp' => Icons.thermostat_rounded,
+    'air' || 'wind' => Icons.air_rounded,
+    'clock' || 'time' => Icons.schedule_rounded,
+    'pin' || 'location' => Icons.location_on_rounded,
     _ => Icons.extension_rounded,
   };
 }
@@ -267,6 +275,68 @@ class PluginDockButtonSpec {
   };
 }
 
+/// A compact live-info pill registered by a plugin into the bottom dock bar
+/// (for example: today's weather, class countdown, or duty reminder).
+class PluginDockCapsuleSpec {
+  const PluginDockCapsuleSpec({
+    required this.id,
+    required this.icon,
+    required this.title,
+    this.subtitle = '',
+    this.tooltip = '',
+    this.tone = 'neutral',
+    this.actionId,
+    this.actionParams = const <String, dynamic>{},
+    this.modalTitle,
+    this.modalBody,
+  });
+
+  final String id;
+  final String icon;
+  final String title;
+  final String subtitle;
+  final String tooltip;
+  final String tone; // 'neutral' | 'primary' | 'secondary' | 'tertiary'
+  final String? actionId;
+  final Map<String, dynamic> actionParams;
+  final String? modalTitle;
+  final PluginUiNode? modalBody;
+
+  factory PluginDockCapsuleSpec.fromJson(dynamic raw) {
+    final m = raw is Map ? raw : const <String, dynamic>{};
+    final rawParams = m['actionParams'];
+    return PluginDockCapsuleSpec(
+      id: (m['id'] ?? '').toString().trim(),
+      icon: (m['icon'] ?? 'info').toString().trim(),
+      title: (m['title'] ?? m['label'] ?? '').toString().trim(),
+      subtitle: (m['subtitle'] ?? '').toString().trim(),
+      tooltip: (m['tooltip'] ?? '').toString().trim(),
+      tone: (m['tone'] ?? 'neutral').toString().trim(),
+      actionId: m['actionId']?.toString().trim(),
+      actionParams: rawParams is Map
+          ? Map<String, dynamic>.from(rawParams)
+          : const <String, dynamic>{},
+      modalTitle: m['modalTitle']?.toString(),
+      modalBody: m['modalBody'] != null
+          ? PluginUiNode.fromJson(m['modalBody'])
+          : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'icon': icon,
+    'title': title,
+    if (subtitle.isNotEmpty) 'subtitle': subtitle,
+    if (tooltip.isNotEmpty) 'tooltip': tooltip,
+    'tone': tone,
+    if (actionId != null && actionId!.isNotEmpty) 'actionId': actionId,
+    if (actionParams.isNotEmpty) 'actionParams': actionParams,
+    if (modalTitle != null) 'modalTitle': modalTitle,
+    if (modalBody != null) 'modalBody': modalBody!.toJson(),
+  };
+}
+
 /// Action command returned by a declarative button or external TS/JS runtime.
 class PluginActionResult {
   const PluginActionResult({
@@ -318,6 +388,7 @@ class ZuoyetiePluginManifest {
     this.permissions = const <String>[],
     this.dockPages = const <PluginDockPageSpec>[],
     this.dockButtons = const <PluginDockButtonSpec>[],
+    this.dockCapsules = const <PluginDockCapsuleSpec>[],
     this.settings = const <PluginSettingSpec>[],
     this.runtimeScript,
     this.sourceDir,
@@ -334,6 +405,7 @@ class ZuoyetiePluginManifest {
   final List<String> permissions;
   final List<PluginDockPageSpec> dockPages;
   final List<PluginDockButtonSpec> dockButtons;
+  final List<PluginDockCapsuleSpec> dockCapsules;
   final List<PluginSettingSpec> settings;
   final String? runtimeScript;
   final String? sourceDir;
@@ -342,6 +414,7 @@ class ZuoyetiePluginManifest {
 
   String fullPageKey(String pageId) => '$id::$pageId';
   String fullButtonKey(String buttonId) => '$id::$buttonId';
+  String fullCapsuleKey(String capsuleId) => '$id::$capsuleId';
 
   Map<String, dynamic> defaultSettingsMap() => <String, dynamic>{
     for (final s in settings)
@@ -390,6 +463,12 @@ class ZuoyetiePluginManifest {
               .where((b) => b.id.isNotEmpty)
               .toList()
         : const <PluginDockButtonSpec>[];
+    final capsules = raw['dockCapsules'] is List
+        ? (raw['dockCapsules'] as List)
+              .map(PluginDockCapsuleSpec.fromJson)
+              .where((c) => c.id.isNotEmpty && c.title.isNotEmpty)
+              .toList()
+        : const <PluginDockCapsuleSpec>[];
     final settings = raw['settings'] is List
         ? (raw['settings'] as List)
               .map(PluginSettingSpec.fromJson)
@@ -407,6 +486,7 @@ class ZuoyetiePluginManifest {
       permissions: perms,
       dockPages: pages,
       dockButtons: buttons,
+      dockCapsules: capsules,
       settings: settings,
       runtimeScript: raw['runtimeScript']?.toString().trim(),
       sourceDir: sourceDir,
@@ -426,6 +506,7 @@ class ZuoyetiePluginManifest {
     'permissions': permissions,
     'dockPages': dockPages.map((p) => p.toJson()).toList(),
     'dockButtons': dockButtons.map((b) => b.toJson()).toList(),
+    'dockCapsules': dockCapsules.map((c) => c.toJson()).toList(),
     'settings': settings.map((s) => s.toJson()).toList(),
     if (runtimeScript != null && runtimeScript!.isNotEmpty)
       'runtimeScript': runtimeScript,

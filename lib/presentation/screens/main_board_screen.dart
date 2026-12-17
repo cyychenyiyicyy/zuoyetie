@@ -362,11 +362,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     } else if (!isCheckin && key == LogicalKeyboardKey.keyN) {
       _toggleRing();
       return KeyEventResult.handled;
-    } else if (!isCheckin &&
-        (key == LogicalKeyboardKey.equal || key == LogicalKeyboardKey.add)) {
+    } else if (key == LogicalKeyboardKey.equal ||
+        key == LogicalKeyboardKey.add) {
       unawaited(ctrl.stepZoom(AppConstants.scaleStep));
       return KeyEventResult.handled;
-    } else if (!isCheckin && key == LogicalKeyboardKey.minus) {
+    } else if (key == LogicalKeyboardKey.minus) {
       unawaited(ctrl.stepZoom(-AppConstants.scaleStep));
       return KeyEventResult.handled;
     }
@@ -450,16 +450,20 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                       ),
                     )
                   : hwState.isCheckinMode
-                  ? CheckinBoard(
-                      editing: _checkinEditing,
-                      onEditingChanged: (v) =>
-                          setState(() => _checkinEditing = v),
-                      readOnly: _locked,
-                      onOpenSeatSettings: () => _openSettings(initialTab: 8),
-                      onSwitchToBoard: () {
-                        setState(() => _checkinEditing = false);
-                        hwCtrl.setMode(BoardMode.board);
-                      },
+                  ? ValueListenableBuilder<double?>(
+                      valueListenable: _draggingScale,
+                      builder: (context, dragScale, _) => CheckinBoard(
+                        editing: _checkinEditing,
+                        previewScale: dragScale ?? committedScale,
+                        onEditingChanged: (v) =>
+                            setState(() => _checkinEditing = v),
+                        readOnly: _locked,
+                        onOpenSeatSettings: () => _openSettings(initialTab: 8),
+                        onSwitchToBoard: () {
+                          setState(() => _checkinEditing = false);
+                          hwCtrl.setMode(BoardMode.board);
+                        },
+                      ),
                     )
                   : GestureDetector(
                       behavior: HitTestBehavior.translucent,
@@ -558,8 +562,8 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
               ),
             ),
 
-            // Floating Zoom Slider Popover
-            if (_zoomPopoverOpen && !_ringOpen && !hwState.isCheckinMode)
+            // Floating Zoom Slider Popover (available in both board & check-in modes)
+            if (_zoomPopoverOpen && !_ringOpen && activePluginPage == null)
               Positioned(
                 bottom: AppConstants.dockHeight + 26,
                 left: 0,
@@ -702,6 +706,38 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                         modalBody: entry.button.modalBody,
                       ),
                     ),
+                    pluginCapsules: <ResolvedDockCapsule>[
+                      for (final cap in pluginState.dockCapsules)
+                        ResolvedDockCapsule(
+                          entry: cap,
+                          title: pluginCtrl.resolveTemplate(
+                            cap.capsule.title,
+                            plugin: cap.plugin,
+                            db: hwState.db,
+                            activeDate: hwState.activeDate,
+                          ),
+                          subtitle: pluginCtrl.resolveTemplate(
+                            cap.capsule.subtitle,
+                            plugin: cap.plugin,
+                            db: hwState.db,
+                            activeDate: hwState.activeDate,
+                          ),
+                        ),
+                    ],
+                    onTapPluginCapsule: (cap) {
+                      final spec = cap.entry.capsule;
+                      final action = spec.actionId;
+                      if (action == null || action.isEmpty) return;
+                      unawaited(
+                        _dispatchPluginAction(
+                          cap.entry.plugin,
+                          action,
+                          spec.actionParams,
+                          modalTitle: spec.modalTitle,
+                          modalBody: spec.modalBody,
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),

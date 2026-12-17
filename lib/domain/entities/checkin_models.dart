@@ -63,11 +63,13 @@ class ClassSeatConfig {
   }
 }
 
-/// Per-date check-in record: students on leave + per-homework missing seat lists.
+/// Per-date check-in record: students on leave + explicitly registered items +
+/// per-homework missing seat lists.
 class DayCheckinRecord {
   const DayCheckinRecord({
     this.leaveSeats = const <int>[],
     this.missingByItem = const <String, List<int>>{},
+    this.registeredItems = const <String>[],
   });
 
   /// Sorted unique seat numbers marked on leave for this date.
@@ -76,7 +78,15 @@ class DayCheckinRecord {
   /// Homework itemId -> sorted unique seat numbers missing this assignment.
   final Map<String, List<int>> missingByItem;
 
-  bool get isEmpty => leaveSeats.isEmpty && missingByItem.isEmpty;
+  /// Sorted unique homework itemIds explicitly confirmed for check-in display.
+  final List<String> registeredItems;
+
+  bool get isEmpty =>
+      leaveSeats.isEmpty && missingByItem.isEmpty && registeredItems.isEmpty;
+
+  bool isItemRegistered(String itemId) =>
+      registeredItems.contains(itemId) ||
+      (missingByItem[itemId]?.isNotEmpty ?? false);
 
   List<int> missingFor(String itemId) =>
       missingByItem[itemId] ?? const <int>[];
@@ -84,14 +94,19 @@ class DayCheckinRecord {
   DayCheckinRecord copyWith({
     Iterable<int>? leaveSeats,
     Map<String, List<int>>? missingByItem,
+    Iterable<String>? registeredItems,
   }) {
     final cleanLeave = leaveSeats != null
         ? _cleanSeatList(leaveSeats)
         : this.leaveSeats;
     final cleanMissing = missingByItem ?? this.missingByItem;
+    final cleanReg = registeredItems != null
+        ? _cleanItemIds(registeredItems)
+        : this.registeredItems;
     return DayCheckinRecord(
       leaveSeats: cleanLeave,
       missingByItem: cleanMissing,
+      registeredItems: cleanReg,
     );
   }
 
@@ -104,9 +119,11 @@ class DayCheckinRecord {
         missingJson[k] = list;
       }
     }
+    final reg = _cleanItemIds(registeredItems);
     return <String, dynamic>{
       'leaveSeats': _cleanSeatList(leaveSeats),
       'missing': missingJson,
+      if (reg.isNotEmpty) 'registered': reg,
     };
   }
 
@@ -125,7 +142,15 @@ class DayCheckinRecord {
         }
       }
     }
-    return DayCheckinRecord(leaveSeats: leave, missingByItem: missing);
+    final rawReg = raw['registered'];
+    final reg = rawReg is List
+        ? _cleanItemIds(rawReg.map((e) => e.toString()))
+        : const <String>[];
+    return DayCheckinRecord(
+      leaveSeats: leave,
+      missingByItem: missing,
+      registeredItems: reg,
+    );
   }
 }
 
@@ -201,6 +226,32 @@ class CheckinData {
     );
   }
 
+  bool isItemRegistered(String dateKey, String itemId) =>
+      recordFor(dateKey).isItemRegistered(itemId);
+
+  CheckinData registerItem(String dateKey, String itemId) {
+    final id = itemId.trim();
+    if (id.isEmpty) return this;
+    final rec = recordFor(dateKey);
+    if (rec.registeredItems.contains(id)) return this;
+    return withDayRecord(
+      dateKey,
+      rec.copyWith(registeredItems: <String>[...rec.registeredItems, id]),
+    );
+  }
+
+  CheckinData unregisterItem(String dateKey, String itemId) {
+    final id = itemId.trim();
+    if (id.isEmpty) return this;
+    final rec = recordFor(dateKey);
+    final nextReg = rec.registeredItems.where((e) => e != id).toList();
+    final nextMap = Map<String, List<int>>.from(rec.missingByItem)..remove(id);
+    return withDayRecord(
+      dateKey,
+      rec.copyWith(missingByItem: nextMap, registeredItems: nextReg),
+    );
+  }
+
   CheckinData toggleMissing(String dateKey, String itemId, int seat) {
     if (seat < 1 || seat > seatConfig.seatCount || itemId.trim().isEmpty) {
       return this;
@@ -208,7 +259,8 @@ class CheckinData {
     final rec = recordFor(dateKey);
     final nextMap = Map<String, List<int>>.from(rec.missingByItem);
     final current = (nextMap[itemId] ?? const <int>[]).toSet();
-    if (!current.remove(seat)) {
+    final added = !current.remove(seat);
+    if (added) {
       current.add(seat);
     }
     if (current.isEmpty) {
@@ -216,15 +268,24 @@ class CheckinData {
     } else {
       nextMap[itemId] = _cleanSeatList(current);
     }
-    return withDayRecord(dateKey, rec.copyWith(missingByItem: nextMap));
+    final nextReg = added
+        ? <String>[...rec.registeredItems, itemId]
+        : rec.registeredItems;
+    return withDayRecord(
+      dateKey,
+      rec.copyWith(missingByItem: nextMap, registeredItems: nextReg),
+    );
   }
 
   CheckinData clearItemMissing(String dateKey, String itemId) {
     final rec = recordFor(dateKey);
-    if (!rec.missingByItem.containsKey(itemId)) return this;
     final nextMap = Map<String, List<int>>.from(rec.missingByItem)
       ..remove(itemId);
-    return withDayRecord(dateKey, rec.copyWith(missingByItem: nextMap));
+    final nextReg = <String>[...rec.registeredItems, itemId];
+    return withDayRecord(
+      dateKey,
+      rec.copyWith(missingByItem: nextMap, registeredItems: nextReg),
+    );
   }
 
   /// Additive merge used by JSON backup import.
@@ -256,6 +317,10 @@ class CheckinData {
         mergedDays[entry.key] = DayCheckinRecord(
           leaveSeats: mergedLeave,
           missingByItem: mergedMissing,
+          registeredItems: _cleanItemIds(<String>[
+            ...existing.registeredItems,
+            ...entry.value.registeredItems,
+          ]),
         );
       }
     }
@@ -323,4 +388,13 @@ List<int> _cleanSeatList(
   };
   final out = set.toList()..sort();
   return List<int>.unmodifiable(out);
+}
+
+List<String> _cleanItemIds(Iterable<String> ids) {
+  final set = <String>{
+    for (final raw in ids)
+      if (raw.trim().isNotEmpty && raw.trim().length <= 128) raw.trim(),
+  };
+  final out = set.toList()..sort();
+  return List<String>.unmodifiable(out);
 }

@@ -58,6 +58,8 @@ class BottomDock extends StatelessWidget {
     this.onSelectPluginPage,
     this.pluginButtons = const <RegisteredDockButton>[],
     this.onTapPluginButton,
+    this.pluginCapsules = const <ResolvedDockCapsule>[],
+    this.onTapPluginCapsule,
   });
 
   final bool readOnly;
@@ -69,6 +71,8 @@ class BottomDock extends StatelessWidget {
   final ValueChanged<String?>? onSelectPluginPage;
   final List<RegisteredDockButton> pluginButtons;
   final ValueChanged<RegisteredDockButton>? onTapPluginButton;
+  final List<ResolvedDockCapsule> pluginCapsules;
+  final ValueChanged<ResolvedDockCapsule>? onTapPluginCapsule;
   final bool checkinEditing;
   final VoidCallback? onToggleCheckinEdit;
   final VoidCallback? onCopyCheckinSummary;
@@ -128,10 +132,12 @@ class BottomDock extends StatelessWidget {
         aiLabPhase != AiLabPhase.off && aiLabPhase != AiLabPhase.stopped;
     final aiLabError = aiLabPhase == AiLabPhase.error;
 
-    final showMetaPill =
-        dockNotice.isNotEmpty || MediaQuery.sizeOf(context).width >= 1120;
-    final maxModePillWidth =
-        MediaQuery.sizeOf(context).width >= 1200 ? 420.0 : 240.0;
+    final viewportW = MediaQuery.sizeOf(context).width;
+    final showMetaPill = dockNotice.isNotEmpty || viewportW >= 1120;
+    final showPluginCapsules = pluginCapsules.isNotEmpty && viewportW >= 1260;
+    final compactMetaPill =
+        dockNotice.isEmpty && showPluginCapsules && viewportW < 1580;
+    final maxModePillWidth = viewportW >= 1200 ? 420.0 : 240.0;
 
     return RepaintBoundary(
       child: Padding(
@@ -301,24 +307,27 @@ class BottomDock extends StatelessWidget {
                                               width: 25,
                                               height: 25,
                                             ),
-                                            const SizedBox(width: 7),
-                                            Text(
-                                              verText,
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w600,
-                                                color: t.onSurfaceVariant,
+                                            if (!compactMetaPill) ...<Widget>[
+                                              const SizedBox(width: 7),
+                                              Text(
+                                                verText,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: t.onSurfaceVariant,
+                                                ),
                                               ),
-                                            ),
-                                            Container(
-                                              width: 1,
-                                              height: 14,
-                                              margin:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 8,
-                                                  ),
-                                              color: t.outlineVariant,
-                                            ),
+                                              Container(
+                                                width: 1,
+                                                height: 14,
+                                                margin:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                    ),
+                                                color: t.outlineVariant,
+                                              ),
+                                            ] else
+                                              const SizedBox(width: 7),
                                             Container(
                                               width: 8,
                                               height: 8,
@@ -330,15 +339,17 @@ class BottomDock extends StatelessWidget {
                                                 ),
                                               ),
                                             ),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              syncStatusText,
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w600,
-                                                color: t.onSurface,
+                                            if (!compactMetaPill) ...<Widget>[
+                                              const SizedBox(width: 6),
+                                              Text(
+                                                syncStatusText,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: t.onSurface,
+                                                ),
                                               ),
-                                            ),
+                                            ],
                                           ],
                                         ),
                                 ),
@@ -348,6 +359,16 @@ class BottomDock extends StatelessWidget {
                         ),
                         const SizedBox(width: 10),
                         ],
+
+                        // Plugin Live Info Capsules (e.g. weather, countdown)
+                        if (showPluginCapsules)
+                          for (final cap in pluginCapsules) ...<Widget>[
+                            _PluginInfoCapsulePill(
+                              capsule: cap,
+                              onTap: () => onTapPluginCapsule?.call(cap),
+                            ),
+                            const SizedBox(width: 10),
+                          ],
 
                         // Segment 2: Scrollable flat tools (icon top, label bottom)
                         Flexible(
@@ -372,7 +393,7 @@ class BottomDock extends StatelessWidget {
                                     ),
                                   if (!isCheckin && !readOnly)
                                     const _DockSeparator(),
-                                  if (!isCheckin)
+                                  if (!isPluginPage)
                                     _DockToolButton(
                                       icon: Icons.format_size_rounded,
                                       label:
@@ -782,7 +803,7 @@ class _ModeChipButton extends StatelessWidget {
               Icon(
                 icon,
                 size: 18,
-                color: active ? Colors.white : t.onSurfaceVariant,
+                color: active ? t.onPrimary : t.onSurfaceVariant,
               ),
               const SizedBox(width: 5),
               Text(
@@ -790,10 +811,104 @@ class _ModeChipButton extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w800,
-                  color: active ? Colors.white : t.onSurfaceVariant,
+                  color: active ? t.onPrimary : t.onSurfaceVariant,
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Resolved live info capsule rendered in the bottom dock (e.g. weather).
+class ResolvedDockCapsule {
+  const ResolvedDockCapsule({
+    required this.entry,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final RegisteredDockCapsule entry;
+  final String title;
+  final String subtitle;
+}
+
+class _PluginInfoCapsulePill extends StatelessWidget {
+  const _PluginInfoCapsulePill({required this.capsule, required this.onTap});
+
+  final ResolvedDockCapsule capsule;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ZuoyetieTokens.of(context);
+    final spec = capsule.entry.capsule;
+    final (Color badgeBg, Color badgeFg) = switch (spec.tone) {
+      'primary' => (t.primaryContainer, t.onPrimaryContainer),
+      'secondary' => (t.secondaryContainer, t.onSecondaryContainer),
+      'tertiary' => (t.tertiaryContainer, t.onTertiaryContainer),
+      _ => (t.surfaceContainerHigh, t.onSurfaceVariant),
+    };
+
+    return Tooltip(
+      message: spec.tooltip.isNotEmpty ? spec.tooltip : capsule.title,
+      child: _DockPill(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: ValueKey('dock-plugin-capsule-${capsule.entry.capsuleKey}'),
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(999),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: badgeBg,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      resolvePluginIcon(spec.icon),
+                      size: 18,
+                      color: badgeFg,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        capsule.title,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: t.onSurface,
+                          height: 1.15,
+                        ),
+                      ),
+                      if (capsule.subtitle.isNotEmpty)
+                        Text(
+                          capsule.subtitle,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: t.onSurfaceVariant,
+                            height: 1.15,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),

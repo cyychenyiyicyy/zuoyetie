@@ -22,12 +22,22 @@ export type PluginIconName =
   | 'groups'
   | 'edit'
   | 'check'
-  | 'refresh';
+  | 'refresh'
+  | 'sun'
+  | 'weather'
+  | 'cloud'
+  | 'rain'
+  | 'snow'
+  | 'thermometer'
+  | 'air'
+  | 'clock'
+  | 'pin';
 
 export type PluginPermission =
   | 'homework:read'
   | 'dock:page'
   | 'dock:button'
+  | 'dock:capsule'
   | 'settings:register'
   | 'ui:notify'
   | 'runtime:node';
@@ -91,6 +101,19 @@ export interface PluginDockButtonSpec {
   modalBody?: PluginUiNode;
 }
 
+export interface PluginDockCapsuleSpec {
+  id: string;
+  icon: PluginIconName;
+  title: string;
+  subtitle?: string;
+  tooltip?: string;
+  tone?: 'neutral' | 'primary' | 'secondary' | 'tertiary';
+  actionId?: string;
+  actionParams?: Record<string, unknown>;
+  modalTitle?: string;
+  modalBody?: PluginUiNode;
+}
+
 export interface ZuoyetiePluginManifest {
   schemaVersion: 1;
   id: string;
@@ -102,6 +125,7 @@ export interface ZuoyetiePluginManifest {
   permissions: PluginPermission[];
   dockPages?: PluginDockPageSpec[];
   dockButtons?: PluginDockButtonSpec[];
+  dockCapsules?: PluginDockCapsuleSpec[];
   settings?: PluginSettingSpec[];
   runtimeScript?: string;
   defaultEnabled?: boolean;

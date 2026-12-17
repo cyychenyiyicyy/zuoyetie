@@ -37,5 +37,6 @@ flutter:
     - assets/books/
     - assets/bg-tex/
     - assets/icons/
+    - assets/themes/
     - assets/update/
     - LICENSE

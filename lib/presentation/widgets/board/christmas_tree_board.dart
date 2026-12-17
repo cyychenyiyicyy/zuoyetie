@@ -27,7 +27,7 @@ class ChristmasTreeNode {
 
 /// Arranges subjects into a balanced Christmas tree pyramid (narrow crown at
 /// top, wider branches below) while keeping lighter subjects near the top and
-/// heavier subjects on the wider lower tiers so classroom readability stays high.
+/// heavier subjects on the wider lower tiers.
 List<List<ChristmasTreeNode>> buildChristmasTreeTiers(
   List<ChristmasTreeNode> nodes, {
   required double viewportWidth,
@@ -85,12 +85,44 @@ List<List<ChristmasTreeNode>> buildChristmasTreeTiers(
   return tiers;
 }
 
-/// Festive Christmas-tree homework board:
-/// - Starry winter night sky + layered bokeh snow backdrop
-/// - Evergreen Christmas tree skeleton with glowing topper star, golden fairy
-///   light garlands, ornaments, trunk, and gift boxes
-/// - All subjects arranged into a pyramid tree silhouette using high-contrast
-///   ornament homework plaques so classroom legibility always comes first.
+/// Splits subjects cleanly into balanced Left and Right wings hugging the
+/// comic Christmas tree silhouette (lighter subjects near the narrow upper
+/// crown, heavier subjects toward the wide lower boughs) so the centerpiece
+/// comic tree remains 100% unobstructed from topper star to gift boxes.
+(List<ChristmasTreeNode>, List<ChristmasTreeNode>) splitChristmasTreeWings(
+  List<ChristmasTreeNode> nodes,
+) {
+  if (nodes.isEmpty) {
+    return (const <ChristmasTreeNode>[], const <ChristmasTreeNode>[]);
+  }
+  final sorted = List<ChristmasTreeNode>.from(nodes)
+    ..sort((a, b) => a.contentWeight.compareTo(b.contentWeight));
+
+  final left = <ChristmasTreeNode>[];
+  final right = <ChristmasTreeNode>[];
+  var leftWeight = 0.0;
+  var rightWeight = 0.0;
+
+  // Greedily assign from lightest (top) to heaviest (bottom) so both wings
+  // keep balanced vertical height and mirror the tree's triangular contour.
+  for (final node in sorted) {
+    if (leftWeight <= rightWeight) {
+      left.add(node);
+      leftWeight += node.contentWeight;
+    } else {
+      right.add(node);
+      rightWeight += node.contentWeight;
+    }
+  }
+  return (left, right);
+}
+
+/// Comic-illustration Christmas Tree Homework Board:
+/// - Full-bleed Studio-Ghibli/comic-style Christmas tree & winter night artwork
+///   centered cleanly from glowing topper star down to wrapped gifts.
+/// - Homework items hang as crisp, ultra-readable warm-ivory comic wish-tag
+///   cards hugging the left and right contours of the Christmas tree with
+///   golden ribbon ties connecting each card to the pine branches.
 class ChristmasTreeBoard extends StatelessWidget {
   const ChristmasTreeBoard({
     super.key,
@@ -119,147 +151,250 @@ class ChristmasTreeBoard extends StatelessWidget {
         if ((dayMap[s.id]?.isNotEmpty ?? false))
           ChristmasTreeNode(subject: s, items: dayMap[s.id]!),
     ];
+    final totalCount = db.totalCountForDate(activeDate);
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final screenScale = ZuoyetieTokens.screenScaleForWidth(width);
-        final fontPx = (15.5 * screenScale * previewScale).clamp(13.0, 34.0);
-        final tiers = buildChristmasTreeTiers(nodes, viewportWidth: width);
-        final totalCount = db.totalCountForDate(activeDate);
+        final fontPx = (15.5 * screenScale * previewScale).clamp(13.0, 32.0);
+        final wideWingLayout = width >= 940;
+        final (leftWing, rightWing) = splitChristmasTreeWings(nodes);
+        final centerGap = (width * 0.25).clamp(250.0, 410.0);
 
         return Stack(
           key: const ValueKey('christmas-tree-board'),
           fit: StackFit.expand,
           children: <Widget>[
-            // Layer 1: Starry Christmas night sky + snow hill + crisp snow bokeh
-            const RepaintBoundary(
-              child: CustomPaint(
-                painter: _ChristmasBackdropPainter(),
-                size: Size.infinite,
+            // Layer 1: Crisp comic-style Christmas tree winter night illustration
+            RepaintBoundary(
+              child: Image.asset(
+                'assets/themes/christmas_tree_bg.jpg',
+                fit: BoxFit.cover,
+                alignment: const Alignment(0, -0.08),
+                errorBuilder: (_, _, _) => const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: <Color>[Color(0xFF0A1D2B), Color(0xFF102A24)],
+                    ),
+                  ),
+                ),
               ),
             ),
 
-            // Layer 2: Centered evergreen Christmas tree skeleton & garlands
-            const RepaintBoundary(
-              child: CustomPaint(
-                painter: _ChristmasTreeSkeletonPainter(),
-                size: Size.infinite,
+            // Subtle top/bottom vignette so title bar and dock stay crisp
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: <Color>[
+                      const Color(0xFF07131D).withValues(alpha: 0.34),
+                      Colors.transparent,
+                      Colors.transparent,
+                      const Color(0xFF06111A).withValues(alpha: 0.42),
+                    ],
+                    stops: const <double>[0.0, 0.14, 0.80, 1.0],
+                  ),
+                ),
               ),
             ),
 
-            // Layer 3: Scrollable pyramid tree of high-contrast homework plaques
-            SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(
-                24,
-                16,
-                24,
-                AppConstants.dockHeight + 36,
+            // Layer 2: Golden comic ribbon connectors linking wings to tree boughs
+            if (wideWingLayout && nodes.isNotEmpty)
+              IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _TreeWingConnectorPainter(
+                      leftCount: leftWing.length,
+                      rightCount: rightWing.length,
+                      centerGap: centerGap,
+                    ),
+                    size: Size.infinite,
+                  ),
+                ),
               ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1440),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.center,
+
+            // Layer 3: Date Ribbon + Homework Wish-Tag Wings hugging the tree
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                // Compact top-left comic date & homework summary badge
+                // (positioned off-center so the glowing star topper stays 100% uncovered!)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(26, 10, 26, 4),
+                  child: Row(
                     children: <Widget>[
-                      // Glowing Topper Star & Date Crown
-                      _TreeTopperBadge(
+                      _ComicHeaderRibbon(
                         activeDate: activeDate,
                         subjectCount: nodes.length,
                         totalCount: totalCount,
                       ),
-                      const SizedBox(height: 18),
-
-                      if (nodes.isEmpty)
-                        _ChristmasEmptyNotice(
-                          activeDate: activeDate,
-                          hasYesterday:
-                              db.totalCountForDate(
-                                ZuoyetieDateUtils.shiftKey(activeDate, -1),
-                              ) >
-                              0,
-                          onOpenRingPicker: onOpenRingPicker,
-                          onCopyYesterday: onCopyYesterday,
-                        )
-                      else ...<Widget>[
-                        for (
-                          var tierIdx = 0;
-                          tierIdx < tiers.length;
-                          tierIdx++
-                        ) ...<Widget>[
-                          _buildTierRow(
-                            context: context,
-                            tier: tiers[tierIdx],
-                            tierIndex: tierIdx,
-                            totalTiers: tiers.length,
-                            maxWidth: math.min(width - 48, 1440),
-                            fontPx: fontPx,
-                          ),
-                          if (tierIdx < tiers.length - 1)
-                            const SizedBox(height: 16),
-                        ],
-                      ],
-
-                      const SizedBox(height: 22),
-                      // Grounded tree trunk + gift accent footer
-                      const _ChristmasTrunkFooter(),
+                      const Spacer(),
                     ],
                   ),
                 ),
-              ),
+
+                Expanded(
+                  child: nodes.isEmpty
+                      ? Align(
+                          alignment: const Alignment(0, 0.72),
+                          child: Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: AppConstants.dockHeight + 26,
+                            ),
+                            child: _ChristmasEmptyNotice(
+                              activeDate: activeDate,
+                              hasYesterday:
+                                  db.totalCountForDate(
+                                    ZuoyetieDateUtils.shiftKey(activeDate, -1),
+                                  ) >
+                                  0,
+                              onOpenRingPicker: onOpenRingPicker,
+                              onCopyYesterday: onCopyYesterday,
+                            ),
+                          ),
+                        )
+                      : SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(
+                            24,
+                            6,
+                            24,
+                            AppConstants.dockHeight + 34,
+                          ),
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 1520),
+                              child: wideWingLayout
+                                  ? Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: <Widget>[
+                                        // Left stepped wing hugging left pine slope
+                                        Expanded(
+                                          child: _TreeWingColumn(
+                                            nodes: leftWing,
+                                            isLeft: true,
+                                            fontPx: fontPx,
+                                            hotSubjectId: hotSubjectId,
+                                            onOpenSubject: onOpenSubject,
+                                          ),
+                                        ),
+
+                                        // Clear central corridor showcasing the full comic Christmas tree!
+                                        SizedBox(width: centerGap),
+
+                                        // Right stepped wing hugging right pine slope
+                                        Expanded(
+                                          child: _TreeWingColumn(
+                                            nodes: rightWing,
+                                            isLeft: false,
+                                            fontPx: fontPx,
+                                            hotSubjectId: hotSubjectId,
+                                            onOpenSubject: onOpenSubject,
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: <Widget>[
+                                        for (
+                                          var i = 0;
+                                          i < nodes.length;
+                                          i++
+                                        ) ...<Widget>[
+                                          _ComicWishTagCard(
+                                            node: nodes[i],
+                                            fontPx: fontPx,
+                                            isHot:
+                                                hotSubjectId ==
+                                                nodes[i].subject.id,
+                                            accentRibbon: i.isEven
+                                                ? const Color(0xFFD63B3B)
+                                                : const Color(0xFF1F7A4C),
+                                            onTap: () => onOpenSubject(
+                                              nodes[i].subject.id,
+                                            ),
+                                          ),
+                                          if (i < nodes.length - 1)
+                                            const SizedBox(height: 14),
+                                        ],
+                                      ],
+                                    ),
+                            ),
+                          ),
+                        ),
+                ),
+              ],
             ),
           ],
         );
       },
     );
   }
+}
 
-  Widget _buildTierRow({
-    required BuildContext context,
-    required List<ChristmasTreeNode> tier,
-    required int tierIndex,
-    required int totalTiers,
-    required double maxWidth,
-    required double fontPx,
-  }) {
-    // Progressive pyramid width factor: narrow at crown, wider toward base.
-    final progress = totalTiers <= 1 ? 0.65 : tierIndex / (totalTiers - 1);
-    final baseFraction = tier.length == 1
-        ? (0.44 + progress * 0.16)
-        : (0.62 + progress * 0.36);
-    final tierWidth = (maxWidth * baseFraction.clamp(0.42, 0.98)).clamp(
-      320.0,
-      maxWidth,
-    );
+class _TreeWingColumn extends StatelessWidget {
+  const _TreeWingColumn({
+    required this.nodes,
+    required this.isLeft,
+    required this.fontPx,
+    required this.hotSubjectId,
+    required this.onOpenSubject,
+  });
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: tierWidth),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: <Widget>[
-          for (var i = 0; i < tier.length; i++) ...<Widget>[
-            Expanded(
-              child: _ChristmasOrnamentPlaque(
-                node: tier[i],
-                fontPx: fontPx,
-                isHot: hotSubjectId == tier[i].subject.id,
-                ribbonColor: (tierIndex + i).isEven
-                    ? const Color(0xFFD9383A)
-                    : const Color(0xFFF5C451),
-                onTap: () => onOpenSubject(tier[i].subject.id),
-              ),
-            ),
-            if (i < tier.length - 1) const SizedBox(width: 16),
-          ],
+  final List<ChristmasTreeNode> nodes;
+  final bool isLeft;
+  final double fontPx;
+  final String? hotSubjectId;
+  final ValueChanged<String> onOpenSubject;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = nodes.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // Offset top card slightly downward so the crescent moon & star breathe
+        SizedBox(height: count <= 2 ? 42 : 12),
+        for (var i = 0; i < count; i++) ...<Widget>[
+          Builder(
+            builder: (_) {
+              // Stepped contour hugging the tree: upper cards indent closer to
+              // the upper pine crown; lower cards expand outward with the boughs.
+              final step = count <= 1 ? 0.0 : (1.0 - i / (count - 1));
+              final outerIndent = (step * 54.0).clamp(0.0, 56.0);
+              return Padding(
+                padding: EdgeInsets.only(
+                  left: isLeft ? outerIndent : 0,
+                  right: isLeft ? 0 : outerIndent,
+                ),
+                child: _ComicWishTagCard(
+                  node: nodes[i],
+                  fontPx: fontPx,
+                  isHot: hotSubjectId == nodes[i].subject.id,
+                  accentRibbon: (i + (isLeft ? 0 : 1)).isEven
+                      ? const Color(0xFFD63B3B)
+                      : const Color(0xFF1E7B4E),
+                  onTap: () => onOpenSubject(nodes[i].subject.id),
+                ),
+              );
+            },
+          ),
+          if (i < count - 1) const SizedBox(height: 16),
         ],
-      ),
+      ],
     );
   }
 }
 
-class _TreeTopperBadge extends StatelessWidget {
-  const _TreeTopperBadge({
+class _ComicHeaderRibbon extends StatelessWidget {
+  const _ComicHeaderRibbon({
     required this.activeDate,
     required this.subjectCount,
     required this.totalCount,
@@ -271,171 +406,137 @@ class _TreeTopperBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Container(
-          width: 54,
-          height: 54,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: const RadialGradient(
-              colors: <Color>[
-                Color(0xFFFFF0A8),
-                Color(0xFFF5C451),
-                Color(0x00F5C451),
-              ],
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      decoration: BoxDecoration(
+        color: const Color(0xF5FFFDF5),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: const Color(0xFF1B352A), width: 2.0),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x45000000),
+            blurRadius: 8,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            width: 24,
+            height: 24,
+            decoration: const BoxDecoration(
+              color: Color(0xFFD63B3B),
+              shape: BoxShape.circle,
             ),
-            boxShadow: <BoxShadow>[
-              BoxShadow(
-                color: const Color(0xFFF5C451).withValues(alpha: 0.48),
-                blurRadius: 24,
-                spreadRadius: 4,
-              ),
-            ],
-          ),
-          child: const Icon(
-            Icons.star_rounded,
-            size: 36,
-            color: Color(0xFFFFF7D1),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          decoration: BoxDecoration(
-            color: const Color(0xE8132B22),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: const Color(0xFFF5C451).withValues(alpha: 0.65),
-              width: 1.2,
+            child: const Icon(
+              Icons.park_rounded,
+              size: 15,
+              color: Color(0xFFFFF4D2),
             ),
           ),
-          child: Text(
+          const SizedBox(width: 8),
+          Text(
             totalCount > 0
                 ? '${ZuoyetieDateUtils.formatDisplay(activeDate)}  ·  $subjectCount 科共 $totalCount 项作业'
                 : '${ZuoyetieDateUtils.formatDisplay(activeDate)}  ·  圣诞作业树',
             style: const TextStyle(
               fontSize: 13.5,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFFFFF2C6),
-              letterSpacing: 0.3,
+              fontWeight: FontWeight.w900,
+              color: Color(0xFF142820),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-/// High-contrast ornament homework plaque hanging from the Christmas tree.
-class _ChristmasOrnamentPlaque extends StatelessWidget {
-  const _ChristmasOrnamentPlaque({
+/// High-contrast warm-ivory comic wish-tag homework plaque.
+/// Pairs crisp ink borders and dark-forest text on snow-cream paper so every
+/// character pops effortlessly against the lush illustrated Christmas tree.
+class _ComicWishTagCard extends StatelessWidget {
+  const _ComicWishTagCard({
     required this.node,
     required this.fontPx,
     required this.isHot,
-    required this.ribbonColor,
+    required this.accentRibbon,
     required this.onTap,
   });
 
   final ChristmasTreeNode node;
   final double fontPx;
   final bool isHot;
-  final Color ribbonColor;
+  final Color accentRibbon;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final t = ZuoyetieTokens.of(context);
     final subject = node.subject;
-    final borderColor = isHot
-        ? const Color(0xFFFFDF7A)
-        : const Color(0xFFF5C451).withValues(alpha: 0.55);
+    final subjectColor = subject.lightAccent;
 
     return RepaintBoundary(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          // Golden ornament hanging ring + cap
-          Container(
-            width: 14,
-            height: 9,
-            decoration: BoxDecoration(
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(8),
-              ),
-              border: Border.all(color: const Color(0xFFF5C451), width: 1.8),
-            ),
+      child: Material(
+        color: const Color(0xF6FFFDF7),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(
+            color: isHot ? const Color(0xFFE5A41F) : const Color(0xFF1A352A),
+            width: isHot ? 3.0 : 2.2,
           ),
-          Container(
-            width: 26,
-            height: 6,
-            decoration: BoxDecoration(
-              color: ribbonColor,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(4),
-              ),
-            ),
-          ),
-          // High-legibility deep pine glass plaque
-          Material(
-            color: const Color(0xEF0E221B),
-            borderRadius: BorderRadius.circular(20),
-            child: InkWell(
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(20),
-              child: Container(
-                width: double.infinity,
-                padding: EdgeInsets.fromLTRB(
-                  fontPx * 0.9,
-                  fontPx * 0.72,
-                  fontPx * 0.9,
-                  fontPx * 0.8,
-                ),
+        ),
+        elevation: 6,
+        shadowColor: Colors.black.withValues(alpha: 0.38),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              // Crisp festive ribbon top bar
+              Container(
+                height: 6,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: borderColor,
-                    width: isHot ? 2.2 : 1.35,
+                  gradient: LinearGradient(
+                    colors: <Color>[
+                      accentRibbon,
+                      const Color(0xFFF2B93B),
+                      accentRibbon,
+                    ],
                   ),
-                  boxShadow: <BoxShadow>[
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.42),
-                      blurRadius: 16,
-                      offset: const Offset(0, 6),
-                    ),
-                    if (isHot)
-                      BoxShadow(
-                        color: const Color(0xFFF5C451).withValues(alpha: 0.32),
-                        blurRadius: 18,
-                      ),
-                  ],
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  fontPx * 0.92,
+                  fontPx * 0.68,
+                  fontPx * 0.92,
+                  fontPx * 0.82,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    // Header row: subject icon + crisp white title + count pill
+                    // Subject header
                     Row(
                       children: <Widget>[
                         Container(
-                          width: fontPx * 1.75,
-                          height: fontPx * 1.75,
+                          width: fontPx * 1.85,
+                          height: fontPx * 1.85,
                           decoration: BoxDecoration(
-                            color: subject
-                                .accentForTheme(t.themeId)
-                                .withValues(alpha: 0.24),
-                            borderRadius: BorderRadius.circular(10),
+                            color: subjectColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(11),
                             border: Border.all(
-                              color: subject
-                                  .accentForTheme(t.themeId)
-                                  .withValues(alpha: 0.55),
+                              color: subjectColor.withValues(alpha: 0.45),
+                              width: 1.4,
                             ),
                           ),
                           child: Icon(
                             subject.icon,
-                            size: fontPx * 1.05,
-                            color: const Color(0xFFFFFAF0),
+                            size: fontPx * 1.1,
+                            color: subjectColor,
                           ),
                         ),
                         SizedBox(width: fontPx * 0.55),
@@ -443,10 +544,10 @@ class _ChristmasOrnamentPlaque extends StatelessWidget {
                           child: Text(
                             subject.name,
                             style: TextStyle(
-                              fontSize: fontPx * 1.18,
-                              fontWeight: FontWeight.w800,
-                              color: const Color(0xFFFFFFFF),
-                              height: 1.2,
+                              fontSize: fontPx * 1.22,
+                              fontWeight: FontWeight.w900,
+                              color: const Color(0xFF11231C),
+                              height: 1.18,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -454,22 +555,19 @@ class _ChristmasOrnamentPlaque extends StatelessWidget {
                         ),
                         Container(
                           padding: EdgeInsets.symmetric(
-                            horizontal: fontPx * 0.5,
+                            horizontal: fontPx * 0.52,
                             vertical: fontPx * 0.16,
                           ),
                           decoration: BoxDecoration(
-                            color: ribbonColor.withValues(alpha: 0.24),
+                            color: accentRibbon,
                             borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: ribbonColor.withValues(alpha: 0.6),
-                            ),
                           ),
                           child: Text(
-                            '${node.items.length}',
+                            '${node.items.length} 项',
                             style: TextStyle(
-                              fontSize: fontPx * 0.78,
+                              fontSize: fontPx * 0.74,
                               fontWeight: FontWeight.w800,
-                              color: const Color(0xFFFFF4D6),
+                              color: Colors.white,
                               fontFeatures: const <FontFeature>[
                                 FontFeature.tabularFigures(),
                               ],
@@ -480,73 +578,74 @@ class _ChristmasOrnamentPlaque extends StatelessWidget {
                     ),
                     SizedBox(height: fontPx * 0.48),
                     Container(
-                      height: 1,
-                      color: const Color(0xFFF5C451).withValues(alpha: 0.22),
+                      height: 1.2,
+                      color: const Color(0xFF1A352A).withValues(alpha: 0.12),
                     ),
                     SizedBox(height: fontPx * 0.5),
 
-                    // Clear, high-contrast homework rows
+                    // High-contrast ink-on-cream homework lines
                     for (var i = 0; i < node.items.length; i++) ...<Widget>[
-                      _ChristmasHomeworkLine(
+                      _ComicHomeworkRow(
                         index: i + 1,
                         item: node.items[i],
                         fontPx: fontPx,
-                        tokens: t,
+                        badgeColor: accentRibbon,
                       ),
                       if (i < node.items.length - 1)
-                        SizedBox(height: fontPx * 0.45),
+                        SizedBox(height: fontPx * 0.48),
                     ],
                   ],
                 ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _ChristmasHomeworkLine extends StatelessWidget {
-  const _ChristmasHomeworkLine({
+class _ComicHomeworkRow extends StatelessWidget {
+  const _ComicHomeworkRow({
     required this.index,
     required this.item,
     required this.fontPx,
-    required this.tokens,
+    required this.badgeColor,
   });
 
   final int index;
   final HomeworkItem item;
   final double fontPx;
-  final ZuoyetieTokens tokens;
+  final Color badgeColor;
 
   @override
   Widget build(BuildContext context) {
     final urgency = DetailParser.classifyDue(item.due);
-    final dueColor = tokens.dueColor(urgency);
+    final dueColor = ZuoyetieTokens.light.dueColor(urgency);
     final hasDue = item.due.trim().isNotEmpty;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Container(
-          width: fontPx * 1.25,
-          height: fontPx * 1.25,
+          width: fontPx * 1.28,
+          height: fontPx * 1.28,
           margin: EdgeInsets.only(top: fontPx * 0.14),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: const Color(0xFFF5C451).withValues(alpha: 0.22),
+            color: badgeColor.withValues(alpha: 0.14),
             shape: BoxShape.circle,
             border: Border.all(
-              color: const Color(0xFFF5C451).withValues(alpha: 0.55),
+              color: badgeColor.withValues(alpha: 0.55),
+              width: 1.3,
             ),
           ),
           child: Text(
             '$index',
             style: TextStyle(
               fontSize: fontPx * 0.72,
-              fontWeight: FontWeight.w800,
-              color: const Color(0xFFFFEAB0),
+              fontWeight: FontWeight.w900,
+              color: badgeColor,
             ),
           ),
         ),
@@ -562,17 +661,17 @@ class _ChristmasHomeworkLine extends StatelessWidget {
                       TextSpan(
                         text: '${item.book.trim()} ',
                         style: TextStyle(
-                          fontSize: fontPx * 0.98,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFFFFE49E),
+                          fontSize: fontPx * 1.0,
+                          fontWeight: FontWeight.w900,
+                          color: const Color(0xFF0E3D2A),
                         ),
                       ),
                     TextSpan(
                       text: item.detail.trim(),
                       style: TextStyle(
-                        fontSize: fontPx * 0.98,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFFFFFFFF),
+                        fontSize: fontPx * 1.0,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF141E19),
                       ),
                     ),
                   ],
@@ -582,7 +681,7 @@ class _ChristmasHomeworkLine extends StatelessWidget {
               if (item.lessonTitle.trim().isNotEmpty ||
                   item.note.trim().isNotEmpty ||
                   hasDue) ...<Widget>[
-                SizedBox(height: fontPx * 0.2),
+                SizedBox(height: fontPx * 0.22),
                 Wrap(
                   spacing: fontPx * 0.4,
                   runSpacing: fontPx * 0.2,
@@ -593,17 +692,18 @@ class _ChristmasHomeworkLine extends StatelessWidget {
                         item.lessonTitle.trim(),
                         style: TextStyle(
                           fontSize: fontPx * 0.78,
-                          color: const Color(0xFFC8DED2),
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF3E5248),
                         ),
                       ),
                     if (hasDue)
                       Container(
                         padding: EdgeInsets.symmetric(
-                          horizontal: fontPx * 0.42,
-                          vertical: fontPx * 0.08,
+                          horizontal: fontPx * 0.46,
+                          vertical: fontPx * 0.09,
                         ),
                         decoration: BoxDecoration(
-                          color: dueColor.withValues(alpha: 0.22),
+                          color: dueColor.withValues(alpha: 0.14),
                           borderRadius: BorderRadius.circular(999),
                           border: Border.all(
                             color: dueColor.withValues(alpha: 0.65),
@@ -613,9 +713,9 @@ class _ChristmasHomeworkLine extends StatelessWidget {
                           item.due.trim(),
                           style: TextStyle(
                             fontSize: fontPx * 0.72,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w800,
                             color: dueColor == Colors.transparent
-                                ? const Color(0xFFEAF3EE)
+                                ? const Color(0xFF2B3D34)
                                 : dueColor,
                           ),
                         ),
@@ -625,7 +725,8 @@ class _ChristmasHomeworkLine extends StatelessWidget {
                         item.note.trim(),
                         style: TextStyle(
                           fontSize: fontPx * 0.76,
-                          color: const Color(0xFFB5CEC0),
+                          fontWeight: FontWeight.w500,
+                          color: const Color(0xFF4B5E54),
                         ),
                       ),
                   ],
@@ -655,38 +756,43 @@ class _ChristmasEmptyNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      constraints: const BoxConstraints(maxWidth: 480),
-      margin: const EdgeInsets.symmetric(vertical: 28),
-      padding: const EdgeInsets.all(24),
+      constraints: const BoxConstraints(maxWidth: 460),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
       decoration: BoxDecoration(
-        color: const Color(0xEC0F221B),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: const Color(0xFFF5C451).withValues(alpha: 0.55),
-          width: 1.4,
-        ),
+        color: const Color(0xF2FFFDF7),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFF1A352A), width: 2.2),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x40000000),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+        ],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          const Icon(Icons.park_rounded, size: 42, color: Color(0xFFF5C451)),
-          const SizedBox(height: 10),
           Text(
             activeDate == ZuoyetieDateUtils.todayKey()
                 ? '今天还没有布置作业'
                 : '这一天还没有布置作业',
             style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
+              fontSize: 19,
+              fontWeight: FontWeight.w900,
+              color: Color(0xFF13261E),
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           const Text(
-            '添加各科作业后，它们将自动挂满这棵圣诞树',
-            style: TextStyle(fontSize: 13.5, color: Color(0xFFC4D8CD)),
+            '添加作业后，心愿挂牌将沿着圣诞树两侧挂起',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF4A6055),
+            ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Wrap(
             spacing: 10,
             runSpacing: 10,
@@ -711,255 +817,55 @@ class _ChristmasEmptyNotice extends StatelessWidget {
   }
 }
 
-class _ChristmasTrunkFooter extends StatelessWidget {
-  const _ChristmasTrunkFooter();
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: <Widget>[
-        const _GiftBoxChip(
-          color: Color(0xFFC7333A),
-          ribbon: Color(0xFFF5C451),
-          width: 44,
-          height: 36,
-        ),
-        const SizedBox(width: 12),
-        Container(
-          width: 72,
-          height: 46,
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: <Color>[Color(0xFF6B4226), Color(0xFF472916)],
-            ),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: const Color(0xFFF5C451).withValues(alpha: 0.35),
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        const _GiftBoxChip(
-          color: Color(0xFF1F6A4A),
-          ribbon: Color(0xFFE95656),
-          width: 52,
-          height: 40,
-        ),
-      ],
-    );
-  }
-}
-
-class _GiftBoxChip extends StatelessWidget {
-  const _GiftBoxChip({
-    required this.color,
-    required this.ribbon,
-    required this.width,
-    required this.height,
+/// Draws warm golden hanging ribbons visually connecting the Left and Right
+/// homework wings onto the comic Christmas tree's branches.
+class _TreeWingConnectorPainter extends CustomPainter {
+  const _TreeWingConnectorPainter({
+    required this.leftCount,
+    required this.rightCount,
+    required this.centerGap,
   });
 
-  final Color color;
-  final Color ribbon;
-  final double width;
-  final double height;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
-      ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: <Widget>[
-          Container(width: 6, height: height, color: ribbon),
-          Container(width: width, height: 6, color: ribbon),
-        ],
-      ),
-    );
-  }
-}
-
-/// Paints the deep winter night sky, subtle aurora glow, snow horizon, and
-/// crisp layered snowfall bokeh.
-class _ChristmasBackdropPainter extends CustomPainter {
-  const _ChristmasBackdropPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final skyPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: <Color>[
-          Color(0xFF061114),
-          Color(0xFF0A1D1B),
-          Color(0xFF102A22),
-          Color(0xFF0D201A),
-        ],
-        stops: <double>[0.0, 0.35, 0.78, 1.0],
-      ).createShader(rect);
-    canvas.drawRect(rect, skyPaint);
-
-    // Warm golden crown glow behind the tree star
-    final crownGlow = Paint()
-      ..shader = RadialGradient(
-        center: const Alignment(0, -0.78),
-        radius: 0.62,
-        colors: <Color>[
-          const Color(0xFFF5C451).withValues(alpha: 0.18),
-          const Color(0xFF1D5C46).withValues(alpha: 0.12),
-          Colors.transparent,
-        ],
-      ).createShader(rect);
-    canvas.drawRect(rect, crownGlow);
-
-    // Soft snow hill at the bottom
-    final hillPath = Path()
-      ..moveTo(0, size.height * 0.88)
-      ..quadraticBezierTo(
-        size.width * 0.28,
-        size.height * 0.82,
-        size.width * 0.52,
-        size.height * 0.87,
-      )
-      ..quadraticBezierTo(
-        size.width * 0.80,
-        size.height * 0.92,
-        size.width,
-        size.height * 0.84,
-      )
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-    canvas.drawPath(
-      hillPath,
-      Paint()..color = const Color(0xFFDFF2EC).withValues(alpha: 0.08),
-    );
-
-    // Deterministic subtle snow & stars (zero CPU spin, never obscures text)
-    final snowPaint = Paint()..style = PaintingStyle.fill;
-    for (var i = 0; i < 64; i++) {
-      final fx = ((i * 73 + 19) % 1000) / 1000.0;
-      final fy = ((i * 137 + 41) % 920) / 1000.0;
-      final radius = (i % 5 == 0) ? 2.6 : ((i % 3 == 0) ? 1.8 : 1.1);
-      final alpha = (i % 4 == 0) ? 0.36 : 0.18;
-      snowPaint.color = (i % 9 == 0)
-          ? const Color(0xFFFFEAB0).withValues(alpha: alpha)
-          : Colors.white.withValues(alpha: alpha);
-      canvas.drawCircle(
-        Offset(fx * size.width, fy * size.height),
-        radius,
-        snowPaint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-/// Paints the layered evergreen Christmas tree silhouette, warm golden fairy
-/// light garlands, and subtle ornament dots behind the homework plaques.
-class _ChristmasTreeSkeletonPainter extends CustomPainter {
-  const _ChristmasTreeSkeletonPainter();
+  final int leftCount;
+  final int rightCount;
+  final double centerGap;
 
   @override
   void paint(Canvas canvas, Size size) {
     final cx = size.width * 0.5;
-    const treeTop = 44.0;
-    final treeBottom = size.height - AppConstants.dockHeight - 44.0;
-    if (treeBottom <= treeTop + 120) return;
+    final leftEdge = cx - centerGap * 0.52;
+    final rightEdge = cx + centerGap * 0.52;
+    final ribbonPaint = Paint()
+      ..color = const Color(0xFFF5C451).withValues(alpha: 0.78)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2
+      ..strokeCap = StrokeCap.round;
+    final dotPaint = Paint()..color = const Color(0xFFFFE9A3);
 
-    final treeHeight = treeBottom - treeTop;
-    final maxHalfWidth = math.min(size.width * 0.45, 620.0);
-
-    // 4 layered evergreen foliage tiers forming a clear Christmas tree skeleton
-    const tierCount = 4;
-    for (var i = 0; i < tierCount; i++) {
-      final t0 = i / tierCount;
-      final t1 = (i + 1) / tierCount;
-      final topY = treeTop + treeHeight * (t0 * 0.82);
-      final botY = treeTop + treeHeight * (t1 * 0.96 + 0.04);
-      final topHalf = maxHalfWidth * (t0 * 0.46);
-      final botHalf = maxHalfWidth * (0.30 + t1 * 0.70);
-
-      final path = Path()
-        ..moveTo(cx - topHalf, topY)
-        ..lineTo(cx + topHalf, topY)
-        ..lineTo(cx + botHalf, botY)
-        ..quadraticBezierTo(cx, botY + 26, cx - botHalf, botY)
-        ..close();
-
-      final foliagePaint = Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: <Color>[
-            const Color(0xFF1B573F).withValues(alpha: 0.46 - i * 0.04),
-            const Color(0xFF103828).withValues(alpha: 0.58 - i * 0.04),
-          ],
-        ).createShader(Rect.fromLTRB(cx - botHalf, topY, cx + botHalf, botY));
-      canvas.drawPath(path, foliagePaint);
-
-      // Subtle snow-frosted pine edge outline
-      canvas.drawPath(
-        path,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4
-          ..color = const Color(0xFF7FD1AE).withValues(alpha: 0.22),
-      );
-
-      // Draped golden fairy-light garland across each tier
-      final garlandY = topY + (botY - topY) * 0.68;
-      final garlandHalf = topHalf + (botHalf - topHalf) * 0.72;
-      final garlandPath = Path()
-        ..moveTo(cx - garlandHalf, garlandY - 8)
-        ..quadraticBezierTo(cx, garlandY + 28, cx + garlandHalf, garlandY - 8);
-      canvas.drawPath(
-        garlandPath,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..color = const Color(0xFFF5C451).withValues(alpha: 0.42),
-      );
-
-      // Glowing fairy light bulbs along the garland curve
-      const bulbs = 7;
-      for (var b = 1; b < bulbs; b++) {
-        final u = b / bulbs;
-        final x = (cx - garlandHalf) + (garlandHalf * 2) * u;
-        final sag = 4 * u * (1 - u);
-        final y = (garlandY - 8) + 36 * sag;
-        final bulbColor = (b + i) % 3 == 0
-            ? const Color(0xFFFF6B6B)
-            : ((b + i) % 3 == 1
-                  ? const Color(0xFFF5C451)
-                  : const Color(0xFF7EE8FA));
-        canvas.drawCircle(
-          Offset(x, y),
-          7.5,
-          Paint()..color = bulbColor.withValues(alpha: 0.16),
-        );
-        canvas.drawCircle(
-          Offset(x, y),
-          2.6,
-          Paint()..color = bulbColor.withValues(alpha: 0.85),
-        );
+    void drawForWing(int count, {required bool isLeft}) {
+      if (count <= 0) return;
+      for (var i = 0; i < count; i++) {
+        final t = (i + 0.5) / math.max(count, 2);
+        final y = size.height * (0.20 + t * 0.54);
+        final cardAnchorX = isLeft ? leftEdge : rightEdge;
+        final treeReach = centerGap * (0.14 + t * 0.24);
+        final branchAnchorX = isLeft ? (cx - treeReach) : (cx + treeReach);
+        final midX = (cardAnchorX + branchAnchorX) * 0.5;
+        final path = Path()
+          ..moveTo(cardAnchorX, y)
+          ..quadraticBezierTo(midX, y + 18, branchAnchorX, y - 6);
+        canvas.drawPath(path, ribbonPaint);
+        canvas.drawCircle(Offset(branchAnchorX, y - 6), 4.0, dotPaint);
       }
     }
+
+    drawForWing(leftCount, isLeft: true);
+    drawForWing(rightCount, isLeft: false);
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _TreeWingConnectorPainter oldDelegate) =>
+      oldDelegate.leftCount != leftCount ||
+      oldDelegate.rightCount != rightCount ||
+      oldDelegate.centerGap != centerGap;
 }
