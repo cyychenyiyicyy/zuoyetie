@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/subjects.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
+import '../christmas/christmas_comic_ui.dart';
 
 class RingButtonPlacement {
   const RingButtonPlacement({
@@ -342,9 +343,17 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
                 top: widget.onHideVoiceTip != null ? 48 : null,
                 bottom: widget.onHideVoiceTip == null ? 103 : null,
                 child: Material(
-                  elevation: 3,
+                  elevation: t.isChristmas ? 0 : 3,
                   color: t.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(24),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(24),
+                    side: t.isChristmas
+                        ? const BorderSide(
+                            color: ChristmasComicPalette.ink,
+                            width: 2.0,
+                          )
+                        : BorderSide.none,
+                  ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -373,9 +382,16 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
                 height: 52,
                 child: Material(
                   elevation: 0,
-                  color: t.surfaceContainerLow,
+                  color: t.isChristmas
+                      ? ChristmasComicPalette.goldSoft
+                      : t.surfaceContainerLow,
                   shape: StadiumBorder(
-                    side: BorderSide(color: t.outlineVariant),
+                    side: BorderSide(
+                      color: t.isChristmas
+                          ? ChristmasComicPalette.ink
+                          : t.outlineVariant,
+                      width: t.isChristmas ? 2.0 : 1.0,
+                    ),
                   ),
                   child: Row(
                     children: [
@@ -436,6 +452,7 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
     final accent = placement.subject.accentForTheme(t.themeId);
     final count = widget.activeCounts[placement.subject.id] ?? 0;
 
+    final isChristmas = t.isChristmas;
     Widget button = RepaintBoundary(
       child: Container(
         decoration: BoxDecoration(
@@ -443,24 +460,41 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              t.surfaceContainerHighest,
-              Color.alphaBlend(
-                accent.withValues(alpha: t.isDark ? .12 : .08),
-                t.surfaceContainerHighest,
-              ),
-            ],
+            colors: isChristmas
+                ? [
+                    ChristmasComicPalette.snowWhite,
+                    Color.alphaBlend(
+                      accent.withValues(alpha: 0.16),
+                      ChristmasComicPalette.snowCream,
+                    ),
+                  ]
+                : [
+                    t.surfaceContainerHighest,
+                    Color.alphaBlend(
+                      accent.withValues(alpha: t.isDark ? .12 : .08),
+                      t.surfaceContainerHighest,
+                    ),
+                  ],
           ),
           border: Border.all(
-            color: accent.withValues(alpha: count > 0 ? .46 : .18),
-            width: 1.0,
+            color: isChristmas
+                ? ChristmasComicPalette.ink
+                : accent.withValues(alpha: count > 0 ? .46 : .18),
+            width: isChristmas ? 2.1 : 1.0,
           ),
           boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: t.isDark ? .26 : .10),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
+            if (isChristmas)
+              const BoxShadow(
+                color: ChristmasComicPalette.ink,
+                blurRadius: 0,
+                offset: Offset(0, 3.5),
+              )
+            else
+              BoxShadow(
+                color: Colors.black.withValues(alpha: t.isDark ? .26 : .10),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
           ],
         ),
         child: Material(
@@ -474,6 +508,14 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
             child: Stack(
               alignment: Alignment.center,
               children: <Widget>[
+                if (isChristmas)
+                  const Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(
+                        painter: ChristmasBaubleOverlayPainter(),
+                      ),
+                    ),
+                  ),
                 Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: <Widget>[
@@ -483,6 +525,12 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
                       decoration: BoxDecoration(
                         color: t.subjectIconBackground(accent),
                         borderRadius: BorderRadius.circular(11),
+                        border: isChristmas
+                            ? Border.all(
+                                color: ChristmasComicPalette.ink,
+                                width: 1.4,
+                              )
+                            : null,
                       ),
                       child: Icon(
                         placement.subject.icon,
@@ -500,7 +548,9 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: isChristmas
+                              ? FontWeight.w800
+                              : FontWeight.w600,
                           color: t.onSurface,
                         ),
                       ),

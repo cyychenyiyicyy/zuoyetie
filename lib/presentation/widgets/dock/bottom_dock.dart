@@ -11,6 +11,7 @@ import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/ai_lab_models.dart';
 import '../../../domain/entities/plugin_models.dart';
+import '../christmas/christmas_comic_ui.dart';
 
 /// Fixed-px 68px Seewo-style 3-segment bottom dock aligned with original yitie.
 class BottomDock extends StatelessWidget {
@@ -163,6 +164,8 @@ class BottomDock extends StatelessWidget {
                               _DockIconOnlyBtn(
                                 icon: Icons.chevron_left_rounded,
                                 tooltip: '前一天 (←)',
+                                comicBg: ChristmasComicPalette.keySkyBg,
+                                comicFg: ChristmasComicPalette.keySkyFg,
                                 onTap: onPrevDay,
                               ),
                               InkWell(
@@ -180,7 +183,9 @@ class BottomDock extends StatelessWidget {
                                         dateHeadline,
                                         style: TextStyle(
                                           fontSize: 14,
-                                          fontWeight: FontWeight.w700,
+                                          fontWeight: t.isChristmas
+                                              ? FontWeight.w900
+                                              : FontWeight.w700,
                                           color: dateHighlighted
                                               ? t.primary
                                               : t.onSurface,
@@ -192,6 +197,9 @@ class BottomDock extends StatelessWidget {
                                         ),
                                         style: TextStyle(
                                           fontSize: 11,
+                                          fontWeight: t.isChristmas
+                                              ? FontWeight.w700
+                                              : FontWeight.w400,
                                           color: t.onSurfaceVariant,
                                           fontFeatures: const <FontFeature>[
                                             FontFeature.tabularFigures(),
@@ -205,11 +213,15 @@ class BottomDock extends StatelessWidget {
                               _DockIconOnlyBtn(
                                 icon: Icons.chevron_right_rounded,
                                 tooltip: '后一天 (→)',
+                                comicBg: ChristmasComicPalette.keySkyBg,
+                                comicFg: ChristmasComicPalette.keySkyFg,
                                 onTap: onNextDay,
                               ),
                               _DockIconOnlyBtn(
                                 icon: Icons.calendar_month_rounded,
                                 tooltip: '日历',
+                                comicBg: ChristmasComicPalette.keyGoldBg,
+                                comicFg: ChristmasComicPalette.keyGoldFg,
                                 onTap: onOpenCalendar,
                               ),
                             ],
@@ -237,6 +249,9 @@ class BottomDock extends StatelessWidget {
                                     icon: Icons.dashboard_rounded,
                                     label: '看板',
                                     active: !isCheckin && !isPluginPage,
+                                    comicActiveBg:
+                                        ChristmasComicPalette.hollyGreen,
+                                    comicActiveFg: Colors.white,
                                     onTap: () {
                                       onSelectPluginPage?.call(null);
                                       onChangeMode(BoardMode.board);
@@ -248,6 +263,9 @@ class BottomDock extends StatelessWidget {
                                     icon: Icons.fact_check_rounded,
                                     label: '登记',
                                     active: isCheckin,
+                                    comicActiveBg:
+                                        ChristmasComicPalette.crimson,
+                                    comicActiveFg: Colors.white,
                                     onTap: () {
                                       onSelectPluginPage?.call(null);
                                       onChangeMode(BoardMode.checkin);
@@ -263,6 +281,9 @@ class BottomDock extends StatelessWidget {
                                       label: pEntry.page.label,
                                       active:
                                           activePluginPageKey == pEntry.pageKey,
+                                      comicActiveBg:
+                                          ChristmasComicPalette.starGold,
+                                      comicActiveFg: ChristmasComicPalette.ink,
                                       onTap: () => onSelectPluginPage?.call(
                                         pEntry.pageKey,
                                       ),
@@ -383,12 +404,16 @@ class BottomDock extends StatelessWidget {
                                     _DockToolButton(
                                       icon: Icons.content_copy_rounded,
                                       label: '沿用昨天',
+                                      comicBg: ChristmasComicPalette.keySkyBg,
+                                      comicFg: ChristmasComicPalette.keySkyFg,
                                       onTap: onCopyYesterday,
                                     ),
                                   if (!isCheckin && !readOnly)
                                     _DockToolButton(
                                       icon: Icons.delete_sweep_rounded,
                                       label: '清空',
+                                      comicBg: ChristmasComicPalette.keyCoralBg,
+                                      comicFg: ChristmasComicPalette.keyCoralFg,
                                       onTap: onClearDay,
                                     ),
                                   if (!isCheckin && !readOnly)
@@ -399,6 +424,11 @@ class BottomDock extends StatelessWidget {
                                       label:
                                           '${(zoomPreviewScale * 100).round()}%',
                                       active: zoomPopoverOpen,
+                                      comicBg: ChristmasComicPalette.keyGoldBg,
+                                      comicFg: ChristmasComicPalette.keyGoldFg,
+                                      comicActiveBg:
+                                          ChristmasComicPalette.starGold,
+                                      comicActiveFg: ChristmasComicPalette.ink,
                                       onTap: onToggleZoomPopover,
                                     ),
                                   _DockToolButton(
@@ -412,6 +442,9 @@ class BottomDock extends StatelessWidget {
                                       'christmas' => '圣诞',
                                       _ => '白板',
                                     },
+                                    comicBg: ChristmasComicPalette.keyMintBg,
+                                    comicFg: ChristmasComicPalette.keyMintFg,
+                                    comicGoldStar: true,
                                     onTap: onCycleTheme,
                                   ),
                                   if (isCheckin &&
@@ -420,18 +453,26 @@ class BottomDock extends StatelessWidget {
                                     _DockToolButton(
                                       icon: Icons.groups_rounded,
                                       label: '座位设置',
+                                      comicBg: ChristmasComicPalette.keyMintBg,
+                                      comicFg: ChristmasComicPalette.keyMintFg,
                                       onTap: onOpenSeatSettings!,
                                     ),
                                   if (isCheckin && onCopyCheckinSummary != null)
                                     _DockToolButton(
                                       icon: Icons.copy_rounded,
                                       label: '复制汇总',
+                                      comicBg: ChristmasComicPalette.keySkyBg,
+                                      comicFg: ChristmasComicPalette.keySkyFg,
                                       onTap: onCopyCheckinSummary!,
                                     ),
                                   if (!readOnly)
                                     _DockToolButton(
                                       icon: Icons.settings_rounded,
                                       label: '设置',
+                                      comicBg:
+                                          ChristmasComicPalette.keyLavenderBg,
+                                      comicFg:
+                                          ChristmasComicPalette.keyLavenderFg,
                                       onTap: onOpenSettings,
                                     ),
                                   if (showWindowTools)
@@ -440,12 +481,18 @@ class BottomDock extends StatelessWidget {
                                           ? Icons.fullscreen_exit_rounded
                                           : Icons.fullscreen_rounded,
                                       label: isFullScreen ? '退出全屏' : '全屏',
+                                      comicBg: ChristmasComicPalette.keyAquaBg,
+                                      comicFg: ChristmasComicPalette.keyAquaFg,
                                       onTap: onToggleFullScreen,
                                     ),
                                   if (!isCheckin)
                                     _DockToolButton(
                                       icon: Icons.bar_chart_rounded,
                                       label: '本周总览',
+                                      comicBg:
+                                          ChristmasComicPalette.keyApricotBg,
+                                      comicFg:
+                                          ChristmasComicPalette.keyApricotFg,
                                       onTap: onOpenOverview,
                                     ),
                                   if (!isCheckin && !kIsWeb && showWindowTools)
@@ -453,6 +500,10 @@ class BottomDock extends StatelessWidget {
                                       icon:
                                           Icons.picture_in_picture_alt_rounded,
                                       label: '小窗',
+                                      comicBg:
+                                          ChristmasComicPalette.keyPeriwinkleBg,
+                                      comicFg:
+                                          ChristmasComicPalette.keyPeriwinkleFg,
                                       onTap: onToggleMiniMode,
                                     ),
                                   if (!isCheckin && !readOnly)
@@ -464,6 +515,11 @@ class BottomDock extends StatelessWidget {
                                           : Icons.graphic_eq_rounded,
                                       label: 'AI 识别',
                                       active: aiLabActive,
+                                      comicBg: ChristmasComicPalette.keyRoseBg,
+                                      comicFg: ChristmasComicPalette.keyRoseFg,
+                                      comicActiveBg:
+                                          ChristmasComicPalette.crimson,
+                                      comicActiveFg: Colors.white,
                                       onTap: onOpenAiLab,
                                     ),
                                   if (pluginButtons.isNotEmpty) ...<Widget>[
@@ -474,6 +530,10 @@ class BottomDock extends StatelessWidget {
                                           bEntry.button.icon,
                                         ),
                                         label: bEntry.button.label,
+                                        comicBg:
+                                            ChristmasComicPalette.keyMintBg,
+                                        comicFg:
+                                            ChristmasComicPalette.keyMintFg,
                                         onTap: () =>
                                             onTapPluginButton?.call(bEntry),
                                       ),
@@ -497,40 +557,106 @@ class BottomDock extends StatelessWidget {
                 width: 152,
                 height: AppConstants.dockHeight,
                 child: readOnly
-                    ? FilledButton.icon(
-                        onPressed: onOpenSyncSettings,
-                        icon: const Icon(Icons.lock_open_rounded),
-                        label: const Text('授权编辑'),
-                      )
+                    ? (t.isChristmas
+                          ? ComicChristmasSurface(
+                              backgroundColor: ChristmasComicPalette.crimson,
+                              borderRadius: 999,
+                              borderWidth: 2.3,
+                              shadowOffset: const Offset(0, 4),
+                              shadowColor: ChristmasComicPalette.crimsonDark,
+                              showSnowCap: true,
+                              showCandyRibbon: true,
+                              onTap: onOpenSyncSettings,
+                              child: const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: <Widget>[
+                                  Icon(
+                                    Icons.lock_open_rounded,
+                                    color: Colors.white,
+                                    size: 20,
+                                  ),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    '授权编辑',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : FilledButton.icon(
+                              onPressed: onOpenSyncSettings,
+                              icon: const Icon(Icons.lock_open_rounded),
+                              label: const Text('授权编辑'),
+                            ))
                     : isCheckin
-                    ? FilledButton.icon(
-                        key: const ValueKey('dock-checkin-action'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: checkinEditing
-                              ? t.primaryContainer
-                              : t.primary,
-                          foregroundColor: checkinEditing
-                              ? t.onPrimaryContainer
-                              : Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                        ),
-                        onPressed: onToggleCheckinEdit,
-                        icon: Icon(
-                          checkinEditing
-                              ? Icons.check_rounded
-                              : Icons.edit_note_rounded,
-                          size: 22,
-                        ),
-                        label: Text(
-                          checkinEditing ? '完成登记' : '开始登记',
-                          style: const TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      )
+                    ? (t.isChristmas
+                          ? ComicChristmasSurface(
+                              key: const ValueKey('dock-checkin-action'),
+                              backgroundColor: checkinEditing
+                                  ? ChristmasComicPalette.hollyGreen
+                                  : ChristmasComicPalette.crimson,
+                              borderRadius: 999,
+                              borderWidth: 2.3,
+                              shadowOffset: const Offset(0, 4),
+                              shadowColor: ChristmasComicPalette.ink,
+                              showSnowCap: true,
+                              showCandyRibbon: true,
+                              showHolly: !checkinEditing,
+                              onTap: onToggleCheckinEdit,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: <Widget>[
+                                  Icon(
+                                    checkinEditing
+                                        ? Icons.check_rounded
+                                        : Icons.edit_note_rounded,
+                                    size: 22,
+                                    color: Colors.white,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    checkinEditing ? '完成登记' : '开始登记',
+                                    style: const TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : FilledButton.icon(
+                              key: const ValueKey('dock-checkin-action'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: checkinEditing
+                                    ? t.primaryContainer
+                                    : t.primary,
+                                foregroundColor: checkinEditing
+                                    ? t.onPrimaryContainer
+                                    : t.onPrimary,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                              ),
+                              onPressed: onToggleCheckinEdit,
+                              icon: Icon(
+                                checkinEditing
+                                    ? Icons.check_rounded
+                                    : Icons.edit_note_rounded,
+                                size: 22,
+                              ),
+                              label: Text(
+                                checkinEditing ? '完成登记' : '开始登记',
+                                style: const TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ))
                     : VoiceAddButton(
                         ringOpen: ringOpen,
                         onTap: onToggleRing,
@@ -575,16 +701,32 @@ class ZoomSliderPopover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
+    final isChristmas = t.isChristmas;
     return Material(
-      color: t.surfaceContainerHigh,
-      elevation: 12,
+      color: isChristmas
+          ? ChristmasComicPalette.snowCream
+          : t.surfaceContainerHigh,
+      elevation: isChristmas ? 0 : 12,
       borderRadius: BorderRadius.circular(20),
       child: Container(
         width: 280,
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         decoration: BoxDecoration(
+          color: isChristmas ? ChristmasComicPalette.snowCream : null,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: t.outlineVariant),
+          border: Border.all(
+            color: isChristmas ? ChristmasComicPalette.ink : t.outlineVariant,
+            width: isChristmas ? 2.2 : 1.0,
+          ),
+          boxShadow: isChristmas
+              ? const <BoxShadow>[
+                  BoxShadow(
+                    color: ChristmasComicPalette.ink,
+                    offset: Offset(3, 4),
+                    blurRadius: 0,
+                  ),
+                ]
+              : null,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -652,22 +794,47 @@ class _DockPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
+    final isChristmas = t.isChristmas;
     return Container(
       height: AppConstants.dockHeight,
-      padding: padding,
       decoration: BoxDecoration(
-        color: t.surfaceContainer,
+        color: isChristmas
+            ? ChristmasComicPalette.snowCream
+            : t.surfaceContainer,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: t.outlineVariant),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: Colors.black.withValues(alpha: t.isDark ? 0.32 : 0.10),
-            blurRadius: 12,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: Border.all(
+          color: isChristmas ? ChristmasComicPalette.ink : t.outlineVariant,
+          width: isChristmas ? 2.2 : 1.0,
+        ),
+        boxShadow: isChristmas
+            ? <BoxShadow>[
+                const BoxShadow(
+                  color: ChristmasComicPalette.ink,
+                  blurRadius: 0,
+                  offset: Offset(0, 3.8),
+                ),
+                BoxShadow(
+                  color: ChristmasComicPalette.snowShade.withValues(
+                    alpha: 0.65,
+                  ),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : <BoxShadow>[
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: t.isDark ? 0.32 : 0.10),
+                  blurRadius: 12,
+                  offset: const Offset(0, 2),
+                ),
+              ],
       ),
-      child: child,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(999),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(padding: padding, child: child),
+      ),
     );
   }
 }
@@ -677,15 +844,37 @@ class _DockIconOnlyBtn extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onTap,
+    this.comicBg = ChristmasComicPalette.keySkyBg,
+    this.comicFg = ChristmasComicPalette.keySkyFg,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
+  final Color comicBg;
+  final Color comicFg;
 
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
+    if (t.isChristmas) {
+      return Tooltip(
+        message: tooltip,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2.5),
+          child: ComicChristmasSurface(
+            width: 36,
+            height: 40,
+            borderRadius: 12,
+            borderWidth: 1.7,
+            shadowOffset: const Offset(0, 2.2),
+            backgroundColor: comicBg,
+            onTap: onTap,
+            child: Center(child: Icon(icon, size: 20, color: comicFg)),
+          ),
+        ),
+      );
+    }
     return Tooltip(
       message: tooltip,
       child: InkWell(
@@ -707,16 +896,61 @@ class _DockToolButton extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.active = false,
+    this.comicBg = ChristmasComicPalette.keySkyBg,
+    this.comicFg = ChristmasComicPalette.keySkyFg,
+    this.comicActiveBg = ChristmasComicPalette.starGold,
+    this.comicActiveFg = ChristmasComicPalette.ink,
+    this.comicGoldStar = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool active;
+  final Color comicBg;
+  final Color comicFg;
+  final Color comicActiveBg;
+  final Color comicActiveFg;
+  final bool comicGoldStar;
 
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
+    if (t.isChristmas) {
+      final bg = active ? comicActiveBg : comicBg;
+      final fg = active ? comicActiveFg : comicFg;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: ComicChristmasSurface(
+          height: 54,
+          constraints: const BoxConstraints(minWidth: 56),
+          borderRadius: 13,
+          borderWidth: 1.8,
+          shadowOffset: const Offset(0, 2.5),
+          backgroundColor: bg,
+          showGloss: true,
+          showGoldStar: comicGoldStar,
+          onTap: onTap,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              Icon(icon, size: 18, color: fg),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.15,
+                  fontWeight: FontWeight.w800,
+                  color: active ? comicActiveFg : ChristmasComicPalette.ink,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
       child: InkWell(
@@ -764,10 +998,15 @@ class _DockSeparator extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
     return Container(
-      width: 1,
-      height: 28,
-      margin: const EdgeInsets.symmetric(horizontal: 6),
-      color: t.outlineVariant.withValues(alpha: 0.7),
+      width: t.isChristmas ? 2.0 : 1,
+      height: 26,
+      margin: const EdgeInsets.symmetric(horizontal: 5),
+      decoration: BoxDecoration(
+        color: t.isChristmas
+            ? ChristmasComicPalette.ink.withValues(alpha: 0.22)
+            : t.outlineVariant.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(99),
+      ),
     );
   }
 }
@@ -779,16 +1018,56 @@ class _ModeChipButton extends StatelessWidget {
     required this.label,
     required this.active,
     required this.onTap,
+    this.comicActiveBg = ChristmasComicPalette.hollyGreen,
+    this.comicActiveFg = Colors.white,
   });
 
   final IconData icon;
   final String label;
   final bool active;
   final VoidCallback onTap;
+  final Color comicActiveBg;
+  final Color comicActiveFg;
 
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
+    if (t.isChristmas) {
+      return ComicChristmasSurface(
+        height: 46,
+        borderRadius: 999,
+        borderWidth: 1.8,
+        shadowOffset: active ? const Offset(0, 2.5) : const Offset(0, 1.5),
+        shadowColor: active
+            ? ChristmasComicPalette.ink
+            : ChristmasComicPalette.ink.withValues(alpha: 0.25),
+        backgroundColor: active
+            ? comicActiveBg
+            : ChristmasComicPalette.snowWhite,
+        showGloss: active,
+        onTap: onTap,
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              icon,
+              size: 17,
+              color: active ? comicActiveFg : ChristmasComicPalette.ink,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w900,
+                color: active ? comicActiveFg : ChristmasComicPalette.ink,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return Material(
       color: active ? t.primary : Colors.transparent,
       borderRadius: BorderRadius.circular(999),
@@ -873,6 +1152,12 @@ class _PluginInfoCapsulePill extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: badgeBg,
                       shape: BoxShape.circle,
+                      border: t.isChristmas
+                          ? Border.all(
+                              color: ChristmasComicPalette.ink,
+                              width: 1.6,
+                            )
+                          : null,
                     ),
                     child: Icon(
                       resolvePluginIcon(spec.icon),

@@ -193,8 +193,12 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
         ),
         const SizedBox(height: 16),
 
-        // MD3 Segmented Filter Bar
-        Row(
+        // MD3 Segmented Filter Bar (wraps gracefully on narrow 900px viewports)
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 8,
           children: <Widget>[
             SegmentedButton<_PluginFilter>(
               showSelectedIcon: false,
@@ -217,7 +221,6 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                 if (next.isNotEmpty) setState(() => _filter = next.first);
               },
             ),
-            const Spacer(),
             Text(
               '展开卡片即可调整对应插件设置',
               style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
@@ -638,13 +641,19 @@ class _Md3SettingItem extends StatelessWidget {
         );
 
       case PluginSettingType.slider:
+        final safeMin = spec.min;
+        final safeMax = spec.max > safeMin ? spec.max : safeMin + 1.0;
         final rawVal = value;
         final double current = rawVal is num
-            ? rawVal.toDouble().clamp(spec.min, spec.max).toDouble()
-            : spec.min;
+            ? rawVal.toDouble().clamp(safeMin, safeMax).toDouble()
+            : safeMin;
+        final isFractional = spec.step > 0 && spec.step < 1;
         final divisions = spec.step > 0
-            ? ((spec.max - spec.min) / spec.step).round().clamp(1, 200)
+            ? ((safeMax - safeMin) / spec.step).round().clamp(1, 200)
             : null;
+        final formattedVal = isFractional
+            ? current.toStringAsFixed(1)
+            : '${current.round()}';
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(
@@ -685,7 +694,7 @@ class _Md3SettingItem extends StatelessWidget {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
-                      '${current.round()}',
+                      formattedVal,
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w800,
@@ -702,20 +711,28 @@ class _Md3SettingItem extends StatelessWidget {
               Row(
                 children: <Widget>[
                   Text(
-                    '${spec.min.round()}',
+                    isFractional
+                        ? safeMin.toStringAsFixed(1)
+                        : '${safeMin.round()}',
                     style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
                   ),
                   Expanded(
                     child: Slider(
                       value: current,
-                      min: spec.min,
-                      max: spec.max,
+                      min: safeMin,
+                      max: safeMax,
                       divisions: divisions,
-                      onChanged: (v) => onChanged(v.round()),
+                      onChanged: (v) => onChanged(
+                        isFractional
+                            ? double.parse(v.toStringAsFixed(2))
+                            : v.round(),
+                      ),
                     ),
                   ),
                   Text(
-                    '${spec.max.round()}',
+                    isFractional
+                        ? safeMax.toStringAsFixed(1)
+                        : '${safeMax.round()}',
                     style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
                   ),
                 ],

@@ -79,9 +79,9 @@ class PluginRepository {
   }
 
   /// Removes a user-installed plugin directory.
-  Future<bool> removeDiskPlugin(String pluginId) async {
+  Future<bool> removeDiskPlugin(String pluginId, {String? sourceDir}) async {
     final dir = await pluginsDirProvider();
-    return storage_impl.deleteDiskPlugin(dir, pluginId);
+    return storage_impl.deleteDiskPlugin(dir, pluginId, sourceDir: sourceDir);
   }
 
   /// Invokes a TypeScript/JS plugin's compiled `runtime.js` via Node when

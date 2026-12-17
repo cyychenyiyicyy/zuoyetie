@@ -31,12 +31,19 @@ fs.writeFileSync(
 );
 
 if (manifest.runtimeScript) {
-  const runtimeSrc = path.join(srcDir, manifest.runtimeScript);
+  const runtimeSrc = path.resolve(srcDir, manifest.runtimeScript);
+  const rel = path.relative(srcDir, runtimeSrc);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    console.error(`runtimeScript escapes plugin directory: ${manifest.runtimeScript}`);
+    process.exit(1);
+  }
   if (!fs.existsSync(runtimeSrc)) {
     console.error(`Missing declared runtimeScript: ${runtimeSrc}`);
     process.exit(1);
   }
-  fs.copyFileSync(runtimeSrc, path.join(outDir, path.basename(runtimeSrc)));
+  const runtimeDst = path.join(outDir, rel);
+  fs.mkdirSync(path.dirname(runtimeDst), { recursive: true });
+  fs.copyFileSync(runtimeSrc, runtimeDst);
 }
 
 console.log(`Packed plugin ${manifest.id} v${manifest.version || '1.0.0'} -> ${outDir}`);

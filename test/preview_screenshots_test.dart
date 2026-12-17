@@ -367,7 +367,7 @@ void main() {
       );
       await _captureToFile(tester, k2, '02-board-dark.png');
 
-      // 2b. Main Board - Christmas Atmosphere (圣诞夜氛围 + 原生三列卡片)
+      // 2b. Main Board - Light Comic Christmas Theme (浅色漫画风冬日圣诞 + 定制漫画按钮)
       final christmasDb = _samplePopulatedDb('christmas');
       final kChristmas = await mountApp(
         sceneId: '33-board-christmas',
@@ -376,6 +376,33 @@ void main() {
         home: const MainBoardScreen(),
       );
       await _captureToFile(tester, kChristmas, '33-board-christmas.png');
+
+      // 2b-2. Christmas Dual-Ring Bauble Menu
+      await tester.tap(find.text('添加作业'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 550));
+      await _captureToFile(tester, kChristmas, '33c-christmas-dual-ring.png');
+
+      // 2b-3. Christmas Empty Hero Board
+      final christmasEmptyDb = HomeworkDb.blank().copyWith(
+        prefs: const UserPrefs(theme: 'christmas', scale: 1.0),
+      );
+      final kChristmasEmpty = await mountApp(
+        sceneId: '33b-board-christmas-empty',
+        size: const Size(1440, 900),
+        db: christmasEmptyDb,
+        home: const MainBoardScreen(),
+      );
+      await _captureToFile(tester, kChristmasEmpty, '33b-board-christmas-empty.png');
+
+      // 2b-4. Christmas Settings Dialog
+      final kChristmasSettings = await mountApp(
+        sceneId: '33d-christmas-settings',
+        size: const Size(1440, 900),
+        db: christmasDb,
+        home: const Scaffold(body: Center(child: SettingsDialog(initialTab: 0))),
+      );
+      await _captureToFile(tester, kChristmasSettings, '33d-christmas-settings.png');
 
       // 2c. Plugin Dock Page & Weather Capsule (手动启用演示插件后切换底栏胶囊)
       final kPluginPage = await mountApp(

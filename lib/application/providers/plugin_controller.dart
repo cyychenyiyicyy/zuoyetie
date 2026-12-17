@@ -154,7 +154,9 @@ final pluginControllerProvider =
     );
 
 class PluginController extends Notifier<PluginRegistryState> {
-  int _mutationEpoch = 0;
+  final Set<String> _dirtyEnabledIds = <String>{};
+  final Map<String, Set<String>> _dirtySettingKeys = <String, Set<String>>{};
+  Future<void> _persistChain = Future<void>.value();
 
   @override
   PluginRegistryState build() {
@@ -169,7 +171,6 @@ class PluginController extends Notifier<PluginRegistryState> {
   }
 
   Future<void> reload() async {
-    final startEpoch = _mutationEpoch;
     final repo = ref.read(pluginRepositoryProvider);
     final diskPlugins = await repo.loadDiskPlugins();
     final persisted = await repo.loadState();
@@ -180,21 +181,40 @@ class PluginController extends Notifier<PluginRegistryState> {
       for (final d in diskPlugins) d.id: d,
     };
     final merged = byId.values.toList();
-    final keepLocalEdits = _mutationEpoch != startEpoch;
+
     final enabled = <String, bool>{
       for (final plugin in merged)
-        plugin.id: keepLocalEdits
+        plugin.id: _dirtyEnabledIds.contains(plugin.id)
             ? (state.enabledMap[plugin.id] ??
                   persisted.enabledMap[plugin.id] ??
                   plugin.defaultEnabled)
             : (persisted.enabledMap[plugin.id] ?? plugin.defaultEnabled),
     };
-    final settings = keepLocalEdits
-        ? <String, Map<String, dynamic>>{
-            ...persisted.settingsMap,
-            ...state.settingsMap,
+
+    final allSettingPluginIds = <String>{
+      ...persisted.settingsMap.keys,
+      ...state.settingsMap.keys,
+    };
+    final settings = <String, Map<String, dynamic>>{};
+    for (final id in allSettingPluginIds) {
+      final mergedPluginSettings = <String, dynamic>{
+        ...?persisted.settingsMap[id],
+      };
+      final dirtyKeys = _dirtySettingKeys[id];
+      final localMap = state.settingsMap[id];
+      if (dirtyKeys != null && localMap != null) {
+        for (final k in dirtyKeys) {
+          if (localMap.containsKey(k)) {
+            mergedPluginSettings[k] = localMap[k];
           }
-        : persisted.settingsMap;
+        }
+      }
+      if (mergedPluginSettings.isNotEmpty) {
+        settings[id] = mergedPluginSettings;
+      }
+    }
+
+    final hadDirty = _dirtyEnabledIds.isNotEmpty || _dirtySettingKeys.isNotEmpty;
 
     var nextActive = state.activePageKey;
     if (nextActive != null) {
@@ -217,6 +237,10 @@ class PluginController extends Notifier<PluginRegistryState> {
       clearActivePage: nextActive == null,
       clearError: true,
     );
+
+    if (hadDirty) {
+      await _persist();
+    }
   }
 
   void openPage(String? pageKey) {
@@ -228,7 +252,7 @@ class PluginController extends Notifier<PluginRegistryState> {
   }
 
   Future<void> setPluginEnabled(String pluginId, bool enabled) async {
-    _mutationEpoch++;
+    _dirtyEnabledIds.add(pluginId);
     final nextEnabled = <String, bool>{...state.enabledMap, pluginId: enabled};
     final activeKey = state.activePageKey;
     final clearActive =
@@ -238,7 +262,9 @@ class PluginController extends Notifier<PluginRegistryState> {
       enabledMap: nextEnabled,
       clearActivePage: clearActive,
     );
-    await _persist();
+    if (state.loaded) {
+      await _persist();
+    }
   }
 
   Future<void> updatePluginSetting(
@@ -246,7 +272,7 @@ class PluginController extends Notifier<PluginRegistryState> {
     String key,
     dynamic value,
   ) async {
-    _mutationEpoch++;
+    _dirtySettingKeys.putIfAbsent(pluginId, () => <String>{}).add(key);
     final nextSettings = <String, Map<String, dynamic>>{
       for (final e in state.settingsMap.entries)
         e.key: Map<String, dynamic>.from(e.value),
@@ -257,7 +283,9 @@ class PluginController extends Notifier<PluginRegistryState> {
     );
     current[key] = value;
     state = state.copyWith(settingsMap: nextSettings);
-    await _persist();
+    if (state.loaded) {
+      await _persist();
+    }
   }
 
   Future<ZuoyetiePluginManifest?> importFromManifest(
@@ -273,8 +301,32 @@ class PluginController extends Notifier<PluginRegistryState> {
 
   Future<bool> removePlugin(String pluginId) async {
     final repo = ref.read(pluginRepositoryProvider);
-    final removed = await repo.removeDiskPlugin(pluginId);
+    String? sourceDir;
+    for (final plugin in state.plugins) {
+      if (plugin.id == pluginId) {
+        sourceDir = plugin.sourceDir;
+        break;
+      }
+    }
+    final removed = await repo.removeDiskPlugin(pluginId, sourceDir: sourceDir);
     if (removed) {
+      _dirtyEnabledIds.remove(pluginId);
+      _dirtySettingKeys.remove(pluginId);
+      final nextEnabled = Map<String, bool>.from(state.enabledMap)
+        ..remove(pluginId);
+      final nextSettings = <String, Map<String, dynamic>>{
+        for (final e in state.settingsMap.entries)
+          if (e.key != pluginId) e.key: Map<String, dynamic>.from(e.value),
+      };
+      final activeKey = state.activePageKey;
+      final clearActive =
+          activeKey != null && activeKey.startsWith('$pluginId::');
+      state = state.copyWith(
+        enabledMap: nextEnabled,
+        settingsMap: nextSettings,
+        clearActivePage: clearActive,
+      );
+      await _persist();
       await reload();
     }
     return removed;
@@ -403,13 +455,18 @@ class PluginController extends Notifier<PluginRegistryState> {
     }
   }
 
-  Future<void> _persist() async {
-    final repo = ref.read(pluginRepositoryProvider);
-    await repo.saveState(
-      PersistedPluginState(
-        enabledMap: state.enabledMap,
-        settingsMap: state.settingsMap,
-      ),
+  Future<void> _persist() {
+    final snapshot = PersistedPluginState(
+      enabledMap: Map<String, bool>.from(state.enabledMap),
+      settingsMap: <String, Map<String, dynamic>>{
+        for (final e in state.settingsMap.entries)
+          e.key: Map<String, dynamic>.from(e.value),
+      },
     );
+    final repo = ref.read(pluginRepositoryProvider);
+    _persistChain = _persistChain.catchError((_) {}).then((_) async {
+      await repo.saveState(snapshot);
+    });
+    return _persistChain;
   }
 }

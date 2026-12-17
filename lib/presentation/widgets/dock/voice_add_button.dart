@@ -11,6 +11,7 @@ import '../../../domain/entities/homework_db.dart';
 import '../../../domain/entities/ai_lab_models.dart';
 import '../../common/modal_dialog_helper.dart';
 import '../../common/zuoyetie_snackbar.dart';
+import '../christmas/christmas_comic_ui.dart';
 import '../dialogs/ai_add_dialog.dart';
 
 /// Keep the pointer on the dock. Opening a route while pressed cancels the
@@ -179,6 +180,7 @@ class _VoiceAddButtonState extends ConsumerState<VoiceAddButton>
       _Phase.recording => '松开识别',
       _Phase.recognizing => '识别中…',
     };
+    final isChristmas = t.isChristmas;
     return Listener(
       onPointerCancel: (_) => _cancel(),
       child: GestureDetector(
@@ -190,43 +192,85 @@ class _VoiceAddButtonState extends ConsumerState<VoiceAddButton>
             : () {
                 if (_held) _cancel();
               },
-        child: Material(
-          color: ring
-              ? t.surfaceContainerHighest
-              : _phase == _Phase.recording
-              ? t.error
-              : t.primary,
-          elevation: ring ? 0 : 1,
-          shadowColor: t.outlineVariant,
-          shape: StadiumBorder(
-            side: ring ? BorderSide(color: t.outlineVariant) : BorderSide.none,
-          ),
-          child: InkWell(
-            onTap: idle ? widget.onTap : null,
-            customBorder: const StadiumBorder(),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  idle
-                      ? (ring ? Icons.close_rounded : Icons.add_rounded)
-                      : Icons.mic_rounded,
-                  size: 23,
-                  color: ring ? t.onSurface : t.onPrimary,
+        child: isChristmas
+            ? ComicChristmasSurface(
+                backgroundColor: ring
+                    ? ChristmasComicPalette.snowCream
+                    : _phase == _Phase.recording
+                    ? ChristmasComicPalette.hollyGreen
+                    : ChristmasComicPalette.crimson,
+                borderRadius: 999,
+                borderWidth: 2.3,
+                shadowOffset: const Offset(0, 4),
+                shadowColor: ring
+                    ? ChristmasComicPalette.ink
+                    : ChristmasComicPalette.crimsonDark,
+                showSnowCap: !ring,
+                showCandyRibbon: !ring,
+                showHolly: !ring,
+                showGloss: true,
+                onTap: idle ? widget.onTap : null,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      idle
+                          ? (ring ? Icons.close_rounded : Icons.add_rounded)
+                          : Icons.mic_rounded,
+                      size: 23,
+                      color: ring ? ChristmasComicPalette.ink : Colors.white,
+                    ),
+                    const SizedBox(width: 7),
+                    Text(
+                      text,
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w900,
+                        color: ring ? ChristmasComicPalette.ink : Colors.white,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  text,
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: ring ? t.onSurface : t.onPrimary,
+              )
+            : Material(
+                color: ring
+                    ? t.surfaceContainerHighest
+                    : _phase == _Phase.recording
+                    ? t.error
+                    : t.primary,
+                elevation: ring ? 0 : 1,
+                shadowColor: t.outlineVariant,
+                shape: StadiumBorder(
+                  side: ring
+                      ? BorderSide(color: t.outlineVariant)
+                      : BorderSide.none,
+                ),
+                child: InkWell(
+                  onTap: idle ? widget.onTap : null,
+                  customBorder: const StadiumBorder(),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        idle
+                            ? (ring ? Icons.close_rounded : Icons.add_rounded)
+                            : Icons.mic_rounded,
+                        size: 23,
+                        color: ring ? t.onSurface : t.onPrimary,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        text,
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: ring ? t.onSurface : t.onPrimary,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
-          ),
-        ),
+              ),
       ),
     );
   }

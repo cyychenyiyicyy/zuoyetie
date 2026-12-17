@@ -73,9 +73,9 @@ class PluginUiRenderer extends StatelessWidget {
         );
 
       case 'statGrid':
+        if (n.children.isEmpty) return const SizedBox.shrink();
         return LayoutBuilder(
           builder: (context, constraints) {
-            final count = n.children.length.clamp(1, 4);
             final wide = constraints.maxWidth >= 680;
             if (!wide) {
               return Column(
@@ -88,12 +88,25 @@ class PluginUiRenderer extends StatelessWidget {
                 ],
               );
             }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            final rows = <List<PluginUiNode>>[];
+            for (var i = 0; i < n.children.length; i += 4) {
+              final end = i + 4 > n.children.length ? n.children.length : i + 4;
+              rows.add(n.children.sublist(i, end));
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                for (var i = 0; i < count; i++) ...<Widget>[
-                  Expanded(child: _renderNode(context, n.children[i])),
-                  if (i < count - 1) const SizedBox(width: 14),
+                for (var r = 0; r < rows.length; r++) ...<Widget>[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      for (var i = 0; i < rows[r].length; i++) ...<Widget>[
+                        Expanded(child: _renderNode(context, rows[r][i])),
+                        if (i < rows[r].length - 1) const SizedBox(width: 14),
+                      ],
+                    ],
+                  ),
+                  if (r < rows.length - 1) const SizedBox(height: 12),
                 ],
               ],
             );

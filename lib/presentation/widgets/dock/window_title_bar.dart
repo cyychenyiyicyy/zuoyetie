@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
+import '../christmas/christmas_comic_ui.dart';
 
 /// Custom frameless desktop window bar replacing the native OS title bar.
 ///
@@ -38,28 +39,73 @@ class WindowTitleBar extends StatelessWidget {
               behavior: HitTestBehavior.translucent,
               onPanStart: (_) => onStartDrag(),
               onDoubleTap: onToggleMaximize,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 20),
-                child: Row(
-                  children: <Widget>[
-                    Image.asset(
-                      'assets/icons/icon64.png',
-                      width: 17,
-                      height: 17,
-                    ),
-                    const SizedBox(width: 7),
-                    Text(
-                      AppConstants.appName,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: t.onSurfaceVariant.withValues(alpha: 0.85),
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                  ],
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 20),
+                  child: t.isChristmas
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: ChristmasComicPalette.snowCream,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: ChristmasComicPalette.ink,
+                                  width: 1.6,
+                                ),
+                                boxShadow: const <BoxShadow>[
+                                  BoxShadow(
+                                    color: ChristmasComicPalette.ink,
+                                    offset: Offset(0, 2),
+                                    blurRadius: 0,
+                                  ),
+                                ],
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  const ChristmasMiniTreeEmblem(size: 16),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '${AppConstants.appName} · 冬日圣诞',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: ChristmasComicPalette.ink,
+                                      letterSpacing: 0.3,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        )
+                      : Row(
+                          children: <Widget>[
+                            Image.asset(
+                              'assets/icons/icon64.png',
+                              width: 17,
+                              height: 17,
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              AppConstants.appName,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: t.onSurfaceVariant.withValues(
+                                  alpha: 0.85,
+                                ),
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ],
+                        ),
                 ),
-              ),
             ),
           ),
           Padding(
@@ -130,6 +176,61 @@ class _WindowCaptionButtonState extends State<_WindowCaptionButton> {
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
+    if (t.isChristmas) {
+      final bg = widget.isClose
+          ? (_hovered
+                ? ChristmasComicPalette.crimson
+                : ChristmasComicPalette.crimsonSoft)
+          : (_hovered
+                ? ChristmasComicPalette.iceSky
+                : ChristmasComicPalette.snowCream);
+      final fg = widget.isClose && _hovered
+          ? Colors.white
+          : (widget.isClose
+                ? ChristmasComicPalette.crimsonDark
+                : ChristmasComicPalette.ink);
+      return Tooltip(
+        message: widget.tooltip,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 90),
+            transform: Matrix4.translationValues(0, _hovered ? -0.8 : 0, 0),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: ChristmasComicPalette.ink,
+                width: 1.6,
+              ),
+              boxShadow: const <BoxShadow>[
+                BoxShadow(
+                  color: ChristmasComicPalette.ink,
+                  offset: Offset(0, 2),
+                  blurRadius: 0,
+                ),
+              ],
+            ),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+              child: InkWell(
+                onTap: widget.onTap,
+                borderRadius: BorderRadius.circular(8),
+                hoverColor: Colors.transparent,
+                child: SizedBox(
+                  width: 30,
+                  height: 24,
+                  child: Icon(widget.icon, size: widget.iconSize - 1, color: fg),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final bg = _hovered
         ? (widget.isClose
               ? const Color(0xFFD9383A)

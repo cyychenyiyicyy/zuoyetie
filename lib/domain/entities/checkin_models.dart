@@ -268,7 +268,7 @@ class CheckinData {
     } else {
       nextMap[itemId] = _cleanSeatList(current);
     }
-    final nextReg = added
+    final nextReg = (added || rec.isItemRegistered(itemId))
         ? <String>[...rec.registeredItems, itemId]
         : rec.registeredItems;
     return withDayRecord(
@@ -278,10 +278,11 @@ class CheckinData {
   }
 
   CheckinData clearItemMissing(String dateKey, String itemId) {
+    final id = itemId.trim();
+    if (id.isEmpty) return this;
     final rec = recordFor(dateKey);
-    final nextMap = Map<String, List<int>>.from(rec.missingByItem)
-      ..remove(itemId);
-    final nextReg = <String>[...rec.registeredItems, itemId];
+    final nextMap = Map<String, List<int>>.from(rec.missingByItem)..remove(id);
+    final nextReg = <String>[...rec.registeredItems, id];
     return withDayRecord(
       dateKey,
       rec.copyWith(missingByItem: nextMap, registeredItems: nextReg),

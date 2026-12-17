@@ -281,8 +281,8 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
             const SizedBox(width: 12),
             _ThemePreviewCard(
               id: 'christmas',
-              title: '圣诞夜（节日）',
-              subtitle: '暖金彩灯与冬夜氛围',
+              title: '冬日圣诞（漫画）',
+              subtitle: '浅色暖雪与漫画按钮',
               bg: ZuoyetieTokens.christmas.surface,
               accent: ZuoyetieTokens.christmas.primary,
               selected: db.prefs.theme == 'christmas',
@@ -642,9 +642,7 @@ class _ThemePreviewCard extends StatelessWidget {
                       title,
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
-                        color: id == 'dark' || id == 'christmas'
-                            ? Colors.white
-                            : Colors.black87,
+                        color: id == 'dark' ? Colors.white : Colors.black87,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -656,9 +654,7 @@ class _ThemePreviewCard extends StatelessWidget {
                 subtitle,
                 style: TextStyle(
                   fontSize: 12,
-                  color: id == 'dark' || id == 'christmas'
-                      ? Colors.white70
-                      : Colors.black54,
+                  color: id == 'dark' ? Colors.white70 : Colors.black54,
                 ),
               ),
             ],

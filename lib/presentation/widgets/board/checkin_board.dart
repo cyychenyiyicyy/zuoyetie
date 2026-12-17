@@ -544,11 +544,12 @@ class _Md3OverviewDashboard extends StatelessWidget {
                                       : () => onTapItem(rows[r][c].item.id),
                                 ),
                               ),
-                              if (c < rows[r].length - 1)
-                                const SizedBox(width: 16),
+                              if (c < cols - 1) const SizedBox(width: 16),
                             ],
-                            for (var pad = rows[r].length; pad < cols; pad++)
+                            for (var pad = rows[r].length; pad < cols; pad++) ...<Widget>[
                               const Expanded(child: SizedBox.shrink()),
+                              if (pad < cols - 1) const SizedBox(width: 16),
+                            ],
                           ],
                         ),
                       ),
@@ -1253,12 +1254,15 @@ class _Md3RegisterWorkbench extends ConsumerWidget {
         : checkin.effectiveMissingSeats(dateKey, activeItemId);
     final activeMissingSet = activeMissing.toSet();
 
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final railWidth = viewportWidth < 1040 ? 248.0 : 310.0;
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         // Left MD3 Navigation / Selection Rail
         SizedBox(
-          width: 310,
+          width: railWidth,
           child: Card(
             elevation: 0,
             margin: EdgeInsets.zero,

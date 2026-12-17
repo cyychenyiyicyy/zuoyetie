@@ -13,8 +13,11 @@ Future<ZuoyetiePluginManifest?> importPluginFromManifest(
   String manifestPath,
 ) async => null;
 
-Future<bool> deleteDiskPlugin(String pluginsDir, String pluginId) async =>
-    false;
+Future<bool> deleteDiskPlugin(
+  String pluginsDir,
+  String pluginId, {
+  String? sourceDir,
+}) async => false;
 
 Future<PluginActionResult?> invokeNodePluginRuntime({
   required String pluginDir,

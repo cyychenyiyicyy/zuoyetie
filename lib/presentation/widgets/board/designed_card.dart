@@ -11,6 +11,7 @@ import '../../../domain/entities/card_style.dart';
 
 import 'sticker_canvas.dart';
 import 'card_row_layout.dart';
+import '../christmas/christmas_comic_ui.dart';
 
 class DesignedCard extends StatelessWidget {
   const DesignedCard({
@@ -95,13 +96,25 @@ class DesignedCard extends StatelessWidget {
                     gaplessPlayback: true,
                   ),
           ),
-        if (style.stripe)
+        if (style.stripe && !t.isChristmas)
           Positioned(
             left: 0,
             right: 0,
             top: 0,
             height: 3,
             child: ColoredBox(color: accent.withValues(alpha: .62)),
+          ),
+        if (t.isChristmas)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: 12,
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: ChristmasCardSnowCapPainter(accent: accent),
+              ),
+            ),
           ),
         Padding(
           padding: EdgeInsets.all(style.padding * font),
@@ -463,6 +476,8 @@ class DesignedCard extends StatelessWidget {
           )
         : fullStack;
 
+    final isChristmas = t.isChristmas;
+
     return RepaintBoundary(
       child: Container(
         decoration: BoxDecoration(
@@ -485,7 +500,18 @@ class DesignedCard extends StatelessWidget {
           ),
           borderRadius: radius,
           boxShadow: [
-            if (style.shadow > 0)
+            if (isChristmas) ...<BoxShadow>[
+              BoxShadow(
+                color: ChristmasComicPalette.ink.withValues(alpha: 0.22),
+                blurRadius: 0,
+                offset: const Offset(3.5, 4.5),
+              ),
+              BoxShadow(
+                color: ChristmasComicPalette.snowShade.withValues(alpha: 0.55),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ] else if (style.shadow > 0)
               BoxShadow(
                 color: Colors.black.withValues(alpha: t.isDark ? .25 : .055),
                 blurRadius: style.shadow,
@@ -495,12 +521,19 @@ class DesignedCard extends StatelessWidget {
         ),
         foregroundDecoration: BoxDecoration(
           borderRadius: radius,
-          border: hot || style.border > 0
+          border: isChristmas
               ? Border.all(
-                  color: accent.withValues(alpha: hot ? 1 : .16),
-                  width: hot ? 2 : style.border,
+                  color: hot
+                      ? ChristmasComicPalette.crimson
+                      : ChristmasComicPalette.ink,
+                  width: hot ? 2.6 : 2.1,
                 )
-              : null,
+              : (hot || style.border > 0
+                    ? Border.all(
+                        color: accent.withValues(alpha: hot ? 1 : .16),
+                        width: hot ? 2 : style.border,
+                      )
+                    : null),
         ),
         clipBehavior: Clip.antiAlias,
         child: inner,

@@ -105,7 +105,8 @@ void main() {
       );
       final tokens = AppTheme.build('christmas').extension<ZuoyetieTokens>();
       expect(tokens?.themeId, 'christmas');
-      expect(tokens?.isDark, isTrue);
+      expect(tokens?.isDark, isFalse);
+      expect(tokens?.isChristmas, isTrue);
     });
 
     testWidgets(
@@ -292,6 +293,101 @@ void main() {
 
       final removed = roundTrip.unregisterItem(day, 'hw-1');
       expect(removed.isItemRegistered(day, 'hw-1'), isFalse);
+
+      // Unmarking the last missing seat of an already-registered item keeps it registered.
+      const legacy = CheckinData(
+        days: <String, DayCheckinRecord>{
+          day: DayCheckinRecord(
+            missingByItem: <String, List<int>>{'hw-legacy': <int>[5]},
+          ),
+        },
+      );
+      expect(legacy.isItemRegistered(day, 'hw-legacy'), isTrue);
+      final submitted = legacy.toggleMissing(day, 'hw-legacy', 5);
+      expect(submitted.isItemRegistered(day, 'hw-legacy'), isTrue);
+      expect(submitted.effectiveMissingSeats(day, 'hw-legacy'), isEmpty);
+    });
+
+    test('PluginController concurrent toggle before reload preserves disk state', () async {
+      final repo = _MemPluginRepo();
+      await repo.saveState(
+        const PersistedPluginState(
+          enabledMap: <String, bool>{'official.class-countdown': true},
+          settingsMap: <String, Map<String, dynamic>>{
+            'official.classroom-weather': <String, dynamic>{
+              'city': '北京',
+              'airQuality': '良',
+            },
+          },
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          homeworkRepositoryProvider.overrideWithValue(
+            _MemHomeworkRepo(_sampleChristmasDb()),
+          ),
+          pluginRepositoryProvider.overrideWithValue(repo),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Trigger concurrent toggle & setting edit while initial reload is pending.
+      final ctrl = container.read(pluginControllerProvider.notifier);
+      await ctrl.setPluginEnabled('official.classroom-weather', true);
+      await ctrl.updatePluginSetting('official.classroom-weather', 'city', '上海');
+      await ctrl.reload();
+
+      final st = container.read(pluginControllerProvider);
+      expect(st.enabledMap['official.class-countdown'], isTrue);
+      expect(st.enabledMap['official.classroom-weather'], isTrue);
+      expect(st.settingsMap['official.classroom-weather']?['city'], '上海');
+      expect(st.settingsMap['official.classroom-weather']?['airQuality'], '良');
+    });
+
+    testWidgets('PluginUiRenderer handles empty statGrid without throwing', (
+      tester,
+    ) async {
+      final db = _sampleChristmasDb();
+      final container = ProviderContainer(
+        overrides: [
+          homeworkRepositoryProvider.overrideWithValue(_MemHomeworkRepo(db)),
+          pluginRepositoryProvider.overrideWithValue(_MemPluginRepo()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      const emptyGridPage = PluginDockPageSpec(
+        id: 'empty-grid',
+        label: '空网格',
+        icon: 'dashboard',
+        title: '空网格容错测试',
+        body: PluginUiNode(type: 'statGrid'),
+      );
+      final entry = RegisteredDockPage(
+        plugin: kBuiltinPlugins.first,
+        page: emptyGridPage,
+        pageKey: 'official.class-countdown::empty-grid',
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.build('christmas'),
+            home: Scaffold(
+              body: PluginPageView(
+                entry: entry,
+                onBackToBoard: () {},
+                onOpenPluginSettings: () {},
+                onDispatchAction: (_, _, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('空网格容错测试'), findsOneWidget);
     });
   });
 }

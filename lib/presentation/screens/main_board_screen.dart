@@ -17,6 +17,7 @@ import '../../domain/entities/plugin_models.dart';
 import '../common/modal_dialog_helper.dart';
 import '../common/zuoyetie_snackbar.dart';
 import '../widgets/board/checkin_board.dart';
+import '../widgets/board/christmas_atmosphere.dart';
 import '../widgets/board/homework_board.dart';
 import '../widgets/plugins/plugin_page_view.dart';
 import '../widgets/plugins/plugin_ui_renderer.dart';
@@ -328,6 +329,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     final ctrl = ref.read(homeworkControllerProvider.notifier);
     final shellCtrl = ref.read(desktopShellControllerProvider.notifier);
     final isCheckin = ref.read(homeworkControllerProvider).isCheckinMode;
+    final isPluginPage = ref.read(pluginControllerProvider).activePage != null;
     final key = event.logicalKey;
 
     if (key == LogicalKeyboardKey.escape) {
@@ -359,7 +361,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
         key == LogicalKeyboardKey.f11) {
       unawaited(shellCtrl.toggleFullScreen());
       return KeyEventResult.handled;
-    } else if (!isCheckin && key == LogicalKeyboardKey.keyN) {
+    } else if (!isCheckin && !isPluginPage && key == LogicalKeyboardKey.keyN) {
       _toggleRing();
       return KeyEventResult.handled;
     } else if (key == LogicalKeyboardKey.equal ||
@@ -441,30 +443,73 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
             Positioned.fill(
               top: AppConstants.titleBarHeight,
               child: activePluginPage != null
-                  ? PluginPageView(
-                      entry: activePluginPage,
-                      onBackToBoard: () => pluginCtrl.openPage(null),
-                      onOpenPluginSettings: () => _openSettings(initialTab: 9),
-                      onDispatchAction: (plugin, actionId, params) => unawaited(
-                        _dispatchPluginAction(plugin, actionId, params),
-                      ),
-                    )
+                  ? (t.isChristmas
+                        ? ChristmasAtmosphereBackdrop(
+                            child: PluginPageView(
+                              entry: activePluginPage,
+                              onBackToBoard: () => pluginCtrl.openPage(null),
+                              onOpenPluginSettings: () =>
+                                  _openSettings(initialTab: 9),
+                              onDispatchAction: (plugin, actionId, params) =>
+                                  unawaited(
+                                    _dispatchPluginAction(
+                                      plugin,
+                                      actionId,
+                                      params,
+                                    ),
+                                  ),
+                            ),
+                          )
+                        : PluginPageView(
+                            entry: activePluginPage,
+                            onBackToBoard: () => pluginCtrl.openPage(null),
+                            onOpenPluginSettings: () =>
+                                _openSettings(initialTab: 9),
+                            onDispatchAction: (plugin, actionId, params) =>
+                                unawaited(
+                                  _dispatchPluginAction(
+                                    plugin,
+                                    actionId,
+                                    params,
+                                  ),
+                                ),
+                          ))
                   : hwState.isCheckinMode
-                  ? ValueListenableBuilder<double?>(
-                      valueListenable: _draggingScale,
-                      builder: (context, dragScale, _) => CheckinBoard(
-                        editing: _checkinEditing,
-                        previewScale: dragScale ?? committedScale,
-                        onEditingChanged: (v) =>
-                            setState(() => _checkinEditing = v),
-                        readOnly: _locked,
-                        onOpenSeatSettings: () => _openSettings(initialTab: 8),
-                        onSwitchToBoard: () {
-                          setState(() => _checkinEditing = false);
-                          hwCtrl.setMode(BoardMode.board);
-                        },
-                      ),
-                    )
+                  ? (t.isChristmas
+                        ? ChristmasAtmosphereBackdrop(
+                            child: ValueListenableBuilder<double?>(
+                              valueListenable: _draggingScale,
+                              builder: (context, dragScale, _) => CheckinBoard(
+                                editing: _checkinEditing,
+                                previewScale: dragScale ?? committedScale,
+                                onEditingChanged: (v) =>
+                                    setState(() => _checkinEditing = v),
+                                readOnly: _locked,
+                                onOpenSeatSettings: () =>
+                                    _openSettings(initialTab: 8),
+                                onSwitchToBoard: () {
+                                  setState(() => _checkinEditing = false);
+                                  hwCtrl.setMode(BoardMode.board);
+                                },
+                              ),
+                            ),
+                          )
+                        : ValueListenableBuilder<double?>(
+                            valueListenable: _draggingScale,
+                            builder: (context, dragScale, _) => CheckinBoard(
+                              editing: _checkinEditing,
+                              previewScale: dragScale ?? committedScale,
+                              onEditingChanged: (v) =>
+                                  setState(() => _checkinEditing = v),
+                              readOnly: _locked,
+                              onOpenSeatSettings: () =>
+                                  _openSettings(initialTab: 8),
+                              onSwitchToBoard: () {
+                                setState(() => _checkinEditing = false);
+                                hwCtrl.setMode(BoardMode.board);
+                              },
+                            ),
+                          ))
                   : GestureDetector(
                       behavior: HitTestBehavior.translucent,
                       onTap: () {
