@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/subjects.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
+import '../christmas/christmas_card_themes.dart';
 import '../christmas/christmas_comic_ui.dart';
 
 class RingButtonPlacement {
@@ -349,8 +350,8 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
                     borderRadius: BorderRadius.circular(24),
                     side: t.isChristmas
                         ? const BorderSide(
-                            color: ChristmasComicPalette.ink,
-                            width: 2.0,
+                            color: ChristmasComicPalette.warmBorder,
+                            width: 1.4,
                           )
                         : BorderSide.none,
                   ),
@@ -388,9 +389,9 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
                   shape: StadiumBorder(
                     side: BorderSide(
                       color: t.isChristmas
-                          ? ChristmasComicPalette.ink
+                          ? ChristmasComicPalette.keyGoldBorder
                           : t.outlineVariant,
-                      width: t.isChristmas ? 2.0 : 1.0,
+                      width: t.isChristmas ? 1.4 : 1.0,
                     ),
                   ),
                   child: Row(
@@ -453,6 +454,9 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
     final count = widget.activeCounts[placement.subject.id] ?? 0;
 
     final isChristmas = t.isChristmas;
+    final xmasSpec = isChristmas
+        ? christmasThemeForSubject(placement.subject.id)
+        : null;
     Widget button = RepaintBoundary(
       child: Container(
         decoration: BoxDecoration(
@@ -461,13 +465,7 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: isChristmas
-                ? [
-                    ChristmasComicPalette.snowWhite,
-                    Color.alphaBlend(
-                      accent.withValues(alpha: 0.16),
-                      ChristmasComicPalette.snowCream,
-                    ),
-                  ]
+                ? [xmasSpec!.bgTop, xmasSpec.bgBottom]
                 : [
                     t.surfaceContainerHighest,
                     Color.alphaBlend(
@@ -478,16 +476,16 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
           ),
           border: Border.all(
             color: isChristmas
-                ? ChristmasComicPalette.ink
+                ? ChristmasComicPalette.goldBorder
                 : accent.withValues(alpha: count > 0 ? .46 : .18),
-            width: isChristmas ? 2.1 : 1.0,
+            width: isChristmas ? 1.6 : 1.0,
           ),
           boxShadow: [
             if (isChristmas)
-              const BoxShadow(
-                color: ChristmasComicPalette.ink,
-                blurRadius: 0,
-                offset: Offset(0, 3.5),
+              BoxShadow(
+                color: ChristmasComicPalette.warmShadow.withValues(alpha: 0.18),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
               )
             else
               BoxShadow(
@@ -519,26 +517,26 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
                 Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: <Widget>[
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: t.subjectIconBackground(accent),
-                        borderRadius: BorderRadius.circular(11),
-                        border: isChristmas
-                            ? Border.all(
-                                color: ChristmasComicPalette.ink,
-                                width: 1.4,
-                              )
-                            : null,
+                    if (isChristmas)
+                      ChristmasMascotBadge(
+                        mascot: xmasSpec!.mascot,
+                        size: 36,
+                      )
+                    else
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: t.subjectIconBackground(accent),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: Icon(
+                          placement.subject.icon,
+                          color: t.subjectIconForeground(accent),
+                          size: 20,
+                        ),
                       ),
-                      child: Icon(
-                        placement.subject.icon,
-                        color: t.subjectIconForeground(accent),
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
                     SizedBox(
                       width: diameter * .77,
                       child: Text(
@@ -551,7 +549,9 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
                           fontWeight: isChristmas
                               ? FontWeight.w800
                               : FontWeight.w600,
-                          color: t.onSurface,
+                          color: isChristmas
+                              ? xmasSpec!.accentColor
+                              : t.onSurface,
                         ),
                       ),
                     ),

@@ -199,11 +199,19 @@ class _VoiceAddButtonState extends ConsumerState<VoiceAddButton>
                     : _phase == _Phase.recording
                     ? ChristmasComicPalette.hollyGreen
                     : ChristmasComicPalette.crimson,
+                gradientColors: ring
+                    ? null
+                    : _phase == _Phase.recording
+                    ? const <Color>[Color(0xFF337C55), Color(0xFF215A3B)]
+                    : const <Color>[Color(0xFFD9443F), Color(0xFFB52622)],
+                borderColor: ring
+                    ? ChristmasComicPalette.warmBorder
+                    : ChristmasComicPalette.goldBorder,
                 borderRadius: 999,
-                borderWidth: 2.3,
-                shadowOffset: const Offset(0, 4),
+                borderWidth: 1.5,
+                shadowOffset: const Offset(0, 5),
                 shadowColor: ring
-                    ? ChristmasComicPalette.ink
+                    ? ChristmasComicPalette.warmShadow
                     : ChristmasComicPalette.crimsonDark,
                 showSnowCap: !ring,
                 showCandyRibbon: !ring,
@@ -225,7 +233,7 @@ class _VoiceAddButtonState extends ConsumerState<VoiceAddButton>
                       text,
                       style: TextStyle(
                         fontSize: 16.5,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w800,
                         color: ring ? ChristmasComicPalette.ink : Colors.white,
                       ),
                     ),

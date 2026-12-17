@@ -281,8 +281,8 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
             const SizedBox(width: 12),
             _ThemePreviewCard(
               id: 'christmas',
-              title: '冬日圣诞（漫画）',
-              subtitle: '浅色暖雪与漫画按钮',
+              title: '暖冬圣诞（节日）',
+              subtitle: '姜饼松枝与全套圣诞卡片',
               bg: ZuoyetieTokens.christmas.surface,
               accent: ZuoyetieTokens.christmas.primary,
               selected: db.prefs.theme == 'christmas',

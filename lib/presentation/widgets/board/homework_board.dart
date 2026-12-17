@@ -8,6 +8,7 @@ import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/homework_db.dart';
 import 'christmas_atmosphere.dart';
+import '../christmas/christmas_card_themes.dart';
 import '../christmas/christmas_comic_ui.dart';
 import 'subject_card.dart';
 
@@ -205,8 +206,15 @@ class _AiOrderSuggestionCard extends StatelessWidget {
       child: Container(
         padding: EdgeInsets.all(fontPx * 0.85),
         decoration: BoxDecoration(
+          gradient: isChristmas
+              ? const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: <Color>[Color(0xFFFFFBF4), Color(0xFFFDF0DC)],
+                )
+              : null,
           color: isChristmas
-              ? const Color(0xFFFFFBF0)
+              ? null
               : Color.alphaBlend(
                   t.primary.withValues(alpha: .065),
                   t.isDark ? const Color(0xff1d2927) : Colors.white,
@@ -214,16 +222,18 @@ class _AiOrderSuggestionCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: isChristmas
-                ? ChristmasComicPalette.ink
+                ? const Color(0xFFE6CBA5)
                 : t.primary.withValues(alpha: 0.13),
-            width: isChristmas ? 2.1 : 1.0,
+            width: isChristmas ? 1.45 : 1.0,
           ),
           boxShadow: isChristmas
               ? <BoxShadow>[
                   BoxShadow(
-                    color: ChristmasComicPalette.ink.withValues(alpha: 0.20),
-                    offset: const Offset(3.5, 4.5),
-                    blurRadius: 0,
+                    color: ChristmasComicPalette.warmShadow.withValues(
+                      alpha: 0.10,
+                    ),
+                    offset: const Offset(0, 6),
+                    blurRadius: 16,
                   ),
                 ]
               : null,
@@ -275,13 +285,13 @@ class _AiOrderSuggestionCard extends StatelessWidget {
                       ),
                       decoration: BoxDecoration(
                         color: isChristmas
-                            ? ChristmasComicPalette.goldSoft
+                            ? ChristmasComicPalette.snowCream
                             : (t.isDark ? t.surfaceContainer : Colors.white),
                         borderRadius: BorderRadius.circular(12),
                         border: isChristmas
                             ? Border.all(
-                                color: ChristmasComicPalette.ink,
-                                width: 1.4,
+                                color: const Color(0xFFE6CFAF),
+                                width: 1.15,
                               )
                             : null,
                       ),
@@ -357,7 +367,28 @@ class _EmptyBoardHero extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Image.asset('assets/icons/icon256.png', width: 76, height: 76),
+              if (t.isChristmas)
+                const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    ChristmasMascotBadge(
+                      mascot: ChristmasCardMascot.gingerbread,
+                      size: 62,
+                    ),
+                    SizedBox(width: 10),
+                    ChristmasMascotBadge(
+                      mascot: ChristmasCardMascot.pineTree,
+                      size: 74,
+                    ),
+                    SizedBox(width: 10),
+                    ChristmasMascotBadge(
+                      mascot: ChristmasCardMascot.snowman,
+                      size: 62,
+                    ),
+                  ],
+                )
+              else
+                Image.asset('assets/icons/icon256.png', width: 76, height: 76),
               const SizedBox(height: 18),
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -409,9 +440,15 @@ class _EmptyBoardHero extends StatelessWidget {
                     t.isChristmas
                         ? ComicChristmasSurface(
                             backgroundColor: ChristmasComicPalette.crimson,
+                            gradientColors: const <Color>[
+                              Color(0xFFD9443F),
+                              Color(0xFFB52622),
+                            ],
+                            borderColor: ChristmasComicPalette.goldBorder,
                             borderRadius: 999,
-                            borderWidth: 2.2,
-                            shadowOffset: const Offset(0, 4),
+                            borderWidth: 1.5,
+                            shadowOffset: const Offset(0, 5),
+                            shadowColor: ChristmasComicPalette.crimsonDark,
                             showSnowCap: true,
                             showCandyRibbon: true,
                             showHolly: true,
@@ -457,9 +494,10 @@ class _EmptyBoardHero extends StatelessWidget {
                     t.isChristmas
                         ? ComicChristmasSurface(
                             backgroundColor: ChristmasComicPalette.hollySoft,
+                            borderColor: ChristmasComicPalette.keyMintBorder,
                             borderRadius: 999,
-                            borderWidth: 2.0,
-                            shadowOffset: const Offset(0, 3.5),
+                            borderWidth: 1.3,
+                            shadowOffset: const Offset(0, 4),
                             onTap: onCopyYesterday,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 22,
@@ -479,7 +517,7 @@ class _EmptyBoardHero extends StatelessWidget {
                                   style: const TextStyle(
                                     color: ChristmasComicPalette.ink,
                                     fontSize: 14.5,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ],
@@ -500,9 +538,10 @@ class _EmptyBoardHero extends StatelessWidget {
                     t.isChristmas
                         ? ComicChristmasSurface(
                             backgroundColor: ChristmasComicPalette.goldSoft,
+                            borderColor: ChristmasComicPalette.keyGoldBorder,
                             borderRadius: 999,
-                            borderWidth: 2.0,
-                            shadowOffset: const Offset(0, 3.5),
+                            borderWidth: 1.3,
+                            shadowOffset: const Offset(0, 4),
                             onTap: onOpenOverview,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 22,
@@ -522,7 +561,7 @@ class _EmptyBoardHero extends StatelessWidget {
                                   style: TextStyle(
                                     color: ChristmasComicPalette.ink,
                                     fontSize: 14.5,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                               ],
@@ -582,35 +621,30 @@ class _QuickSubjectTile extends StatelessWidget {
     final t = ZuoyetieTokens.of(context);
     final accent = subject.accentForTheme(t.themeId);
     if (t.isChristmas) {
+      final spec = christmasThemeForSubject(subject.id);
       return ComicChristmasSurface(
-        width: 164,
-        backgroundColor: ChristmasComicPalette.snowCream,
+        width: 170,
+        backgroundColor: spec.bgTop,
+        gradientColors: <Color>[spec.bgTop, spec.bgBottom],
+        borderColor: spec.borderColor,
         borderRadius: 18,
-        borderWidth: 2.0,
-        shadowOffset: const Offset(2.5, 3.5),
-        shadowColor: ChristmasComicPalette.ink.withValues(alpha: 0.25),
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+        borderWidth: 1.35,
+        shadowOffset: const Offset(0, 4),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
         onTap: onTap,
         child: Row(
           children: <Widget>[
             Container(
               width: 38,
               height: 38,
+              padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.16),
+                color: spec.badgeBg,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: ChristmasComicPalette.ink,
-                  width: 1.5,
-                ),
               ),
-              child: Icon(
-                subject.icon,
-                color: t.subjectIconForeground(accent),
-                size: 20,
-              ),
+              child: ChristmasMascotBadge(mascot: spec.mascot, size: 32),
             ),
-            const SizedBox(width: 11),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -618,9 +652,9 @@ class _QuickSubjectTile extends StatelessWidget {
                   Text(
                     subject.name,
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: 15.5,
                       fontWeight: FontWeight.w800,
-                      color: t.onSurface,
+                      color: spec.accentColor,
                     ),
                   ),
                   Text(

@@ -51,17 +51,19 @@ class WindowTitleBar extends StatelessWidget {
                                 vertical: 3,
                               ),
                               decoration: BoxDecoration(
-                                color: ChristmasComicPalette.snowCream,
+                                color: ChristmasComicPalette.snowCream
+                                    .withValues(alpha: 0.92),
                                 borderRadius: BorderRadius.circular(999),
                                 border: Border.all(
-                                  color: ChristmasComicPalette.ink,
-                                  width: 1.6,
+                                  color: ChristmasComicPalette.warmBorder,
+                                  width: 1.2,
                                 ),
-                                boxShadow: const <BoxShadow>[
+                                boxShadow: <BoxShadow>[
                                   BoxShadow(
-                                    color: ChristmasComicPalette.ink,
-                                    offset: Offset(0, 2),
-                                    blurRadius: 0,
+                                    color: ChristmasComicPalette.warmShadow
+                                        .withValues(alpha: 0.10),
+                                    offset: const Offset(0, 2),
+                                    blurRadius: 6,
                                   ),
                                 ],
                               ),
@@ -71,11 +73,11 @@ class WindowTitleBar extends StatelessWidget {
                                   ChristmasMiniTreeEmblem(size: 16),
                                   SizedBox(width: 6),
                                   Text(
-                                    '${AppConstants.appName} · 冬日圣诞',
+                                    '${AppConstants.appName} · 暖冬圣诞',
                                     style: TextStyle(
                                       fontSize: 12,
-                                      fontWeight: FontWeight.w800,
-                                      color: ChristmasComicPalette.ink,
+                                      fontWeight: FontWeight.w700,
+                                      color: ChristmasComicPalette.hollyGreen,
                                       letterSpacing: 0.3,
                                     ),
                                   ),
@@ -182,13 +184,13 @@ class _WindowCaptionButtonState extends State<_WindowCaptionButton> {
                 ? ChristmasComicPalette.crimson
                 : ChristmasComicPalette.crimsonSoft)
           : (_hovered
-                ? ChristmasComicPalette.iceSky
-                : ChristmasComicPalette.snowCream);
+                ? ChristmasComicPalette.goldSoft
+                : ChristmasComicPalette.snowCream.withValues(alpha: 0.92));
       final fg = widget.isClose && _hovered
           ? Colors.white
           : (widget.isClose
                 ? ChristmasComicPalette.crimsonDark
-                : ChristmasComicPalette.ink);
+                : ChristmasComicPalette.inkSoft);
       return Tooltip(
         message: widget.tooltip,
         child: MouseRegion(
@@ -196,20 +198,24 @@ class _WindowCaptionButtonState extends State<_WindowCaptionButton> {
           onEnter: (_) => setState(() => _hovered = true),
           onExit: (_) => setState(() => _hovered = false),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 90),
+            duration: const Duration(milliseconds: 100),
             transform: Matrix4.translationValues(0, _hovered ? -0.8 : 0, 0),
             decoration: BoxDecoration(
               color: bg,
               borderRadius: BorderRadius.circular(9),
               border: Border.all(
-                color: ChristmasComicPalette.ink,
-                width: 1.6,
+                color: widget.isClose
+                    ? ChristmasComicPalette.keyCoralBorder
+                    : ChristmasComicPalette.warmBorder,
+                width: 1.1,
               ),
-              boxShadow: const <BoxShadow>[
+              boxShadow: <BoxShadow>[
                 BoxShadow(
-                  color: ChristmasComicPalette.ink,
-                  offset: Offset(0, 2),
-                  blurRadius: 0,
+                  color: ChristmasComicPalette.warmShadow.withValues(
+                    alpha: _hovered ? 0.16 : 0.08,
+                  ),
+                  offset: const Offset(0, 2),
+                  blurRadius: 5,
                 ),
               ],
             ),

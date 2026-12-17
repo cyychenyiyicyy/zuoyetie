@@ -2,22 +2,19 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../christmas/christmas_comic_ui.dart';
-
-/// Light-mode comic winter Christmas atmosphere layer rendered behind and along
-/// the top edge of the workspace when `theme == 'christmas'`:
-/// - Bright snowy morning sky with subtle comic halftone print texture
-/// - Rolling illustrated snowbanks, snow-frosted comic pine trees, snowman, and
-///   wrapped gift box along the bottom margins
-/// - Crisp vector 6-point snowflakes & manga sparkles
-/// - Comic-inked evergreen Christmas garland, holly berries, bunting, and
-///   chunky outlined fairy-light bulbs draped across the top edge
-/// 100% pure Flutter vector paths (zero AI-generated images, zero emoji).
+/// Cozy Scandinavian-storybook light winter Christmas atmosphere backdrop:
+/// - Warm sunlit cream-snow gradient with soft glowing winter bokeh & snowflakes
+/// - Soft watercolor rolling snowbanks, frosted pine forest, and tiny warm-lit
+///   holiday chalet silhouettes framing the lower horizon
+/// - Refined corner frosted pine-bough swags with holly berries, velvet crimson
+///   ribbon bows, and a delicate champagne-gold starlight thread across the top
+///   (completely replaces heavy dark bulbs with an airy, refined holiday frame!)
+/// 100% pure Flutter vector art (zero AI images, zero emoji).
 class ChristmasAtmosphereBackdrop extends StatelessWidget {
   const ChristmasAtmosphereBackdrop({
     super.key,
     required this.child,
-    this.topContentInset = 24,
+    this.topContentInset = 18,
   });
 
   final Widget child;
@@ -29,32 +26,32 @@ class ChristmasAtmosphereBackdrop extends StatelessWidget {
       key: const ValueKey('christmas-atmosphere-board'),
       fit: StackFit.expand,
       children: <Widget>[
-        // Background snowy morning comic winter landscape
+        // Warm sunlit Nordic winter wonderland canvas
         const IgnorePointer(
           child: RepaintBoundary(
             child: CustomPaint(
-              painter: _LightComicWinterScenePainter(),
+              painter: _NordicWinterWonderlandPainter(),
               size: Size.infinite,
             ),
           ),
         ),
 
-        // Foreground workspace shifted slightly below the comic garland
+        // Foreground homework cards / check-in / plugin page
         Padding(
           padding: EdgeInsets.only(top: topContentInset),
           child: child,
         ),
 
-        // Draped comic evergreen garland, holly berries & outlined Christmas bulbs
+        // Airy frosted pine corners + champagne gold starlight thread at top
         const Positioned(
           top: 0,
           left: 0,
           right: 0,
-          height: 54,
+          height: 68,
           child: IgnorePointer(
             child: RepaintBoundary(
               child: CustomPaint(
-                painter: _ComicChristmasGarlandPainter(),
+                painter: _PineAndStarlightTopFramePainter(),
                 size: Size.infinite,
               ),
             ),
@@ -65,96 +62,93 @@ class ChristmasAtmosphereBackdrop extends StatelessWidget {
   }
 }
 
-class _LightComicWinterScenePainter extends CustomPainter {
-  const _LightComicWinterScenePainter();
+class _NordicWinterWonderlandPainter extends CustomPainter {
+  const _NordicWinterWonderlandPainter();
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
     final rect = Offset.zero & size;
 
-    // 1. Bright frosty winter morning sky gradient (light, airy, cheerful)
-    final skyPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: <Color>[
-          Color(0xFFCDE9FC),
-          Color(0xFFE7F4FD),
-          Color(0xFFF6FAFF),
-          Color(0xFFFFFDF8),
-        ],
-        stops: <double>[0.0, 0.34, 0.74, 1.0],
-      ).createShader(rect);
-    canvas.drawRect(rect, skyPaint);
+    // 1. Cozy sunlit winter morning cream-to-soft-blush gradient
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            Color(0xFFFDF7EE),
+            Color(0xFFFAF0E3),
+            Color(0xFFF6EBDC),
+            Color(0xFFFCF7F0),
+          ],
+          stops: <double>[0.0, 0.38, 0.78, 1.0],
+        ).createShader(rect),
+    );
 
-    // 2. Soft cozy morning winter sun glow in upper-right sky
-    final sunGlow = Paint()
-      ..shader = RadialGradient(
-        center: const Alignment(0.78, -0.82),
-        radius: 0.75,
-        colors: <Color>[
-          const Color(0xFFFFF7D6).withValues(alpha: 0.78),
-          const Color(0xFFFFF4CC).withValues(alpha: 0.24),
-          Colors.transparent,
-        ],
-      ).createShader(rect);
-    canvas.drawRect(rect, sunGlow);
+    // 2. Warm festive candlelight/sunbeam radial glow in upper center-right
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(0.65, -0.75),
+          radius: 0.95,
+          colors: <Color>[
+            const Color(0xFFFFF3D4).withValues(alpha: 0.72),
+            const Color(0xFFFCE2CE).withValues(alpha: 0.22),
+            Colors.transparent,
+          ],
+        ).createShader(rect),
+    );
 
-    // 3. Classic comic Ben-Day halftone dot screen along the upper sky
-    final dotPaint = Paint()
-      ..color = const Color(0xFF7CB9E8).withValues(alpha: 0.16);
-    const spacing = 22.0;
-    final maxHalftoneY = math.min(size.height * 0.34, 260.0);
-    for (double y = 14; y < maxHalftoneY; y += spacing) {
-      final t = 1.0 - (y / maxHalftoneY);
-      final r = 1.2 + 1.5 * t;
-      final rowOffset = ((y / spacing).round().isOdd) ? spacing * 0.5 : 0.0;
-      for (double x = rowOffset; x < size.width; x += spacing) {
-        canvas.drawCircle(Offset(x, y), r, dotPaint);
-      }
-    }
+    // Subtle soft evergreen mist tint near bottom corners for visual depth
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.85, 0.95),
+          radius: 0.65,
+          colors: <Color>[
+            const Color(0xFFCDE2D3).withValues(alpha: 0.35),
+            Colors.transparent,
+          ],
+        ).createShader(rect),
+    );
 
-    // 4. Crisp hand-drawn vector snowflakes & comic 4-point sparkles
-    _drawSnowflakesAndSparkles(canvas, size);
+    // 3. Soft drifting snow bokeh + delicate crystalline Nordic snowflakes
+    _drawDelicateSnowAndGoldDust(canvas, size);
 
-    // 5. Layered comic snow hills along the bottom horizon
-    final farHill = Path()
+    // 4. Layered soft watercolor snowdrifts along the lower horizon
+    final backHill = Path()
       ..moveTo(0, size.height * 0.86)
       ..quadraticBezierTo(
-        size.width * 0.22,
-        size.height * 0.79,
-        size.width * 0.48,
+        size.width * 0.24,
+        size.height * 0.80,
+        size.width * 0.50,
         size.height * 0.85,
       )
       ..quadraticBezierTo(
-        size.width * 0.76,
+        size.width * 0.78,
         size.height * 0.90,
         size.width,
-        size.height * 0.82,
+        size.height * 0.83,
       )
       ..lineTo(size.width, size.height)
       ..lineTo(0, size.height)
       ..close();
-    canvas.drawPath(farHill, Paint()..color = const Color(0xFFD8EEFD));
-    canvas.drawPath(
-      farHill,
-      Paint()
-        ..color = ChristmasComicPalette.ink.withValues(alpha: 0.18)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6,
-    );
+    canvas.drawPath(backHill, Paint()..color = const Color(0xFFEEE4D6));
 
-    final nearHill = Path()
+    final frontHill = Path()
       ..moveTo(0, size.height * 0.91)
       ..quadraticBezierTo(
-        size.width * 0.28,
+        size.width * 0.30,
         size.height * 0.87,
-        size.width * 0.56,
+        size.width * 0.58,
         size.height * 0.91,
       )
       ..quadraticBezierTo(
-        size.width * 0.82,
+        size.width * 0.84,
         size.height * 0.94,
         size.width,
         size.height * 0.89,
@@ -162,60 +156,45 @@ class _LightComicWinterScenePainter extends CustomPainter {
       ..lineTo(size.width, size.height)
       ..lineTo(0, size.height)
       ..close();
-    canvas.drawPath(nearHill, Paint()..color = const Color(0xFFFFFDF9));
-    canvas.drawPath(
-      nearHill,
-      Paint()
-        ..color = ChristmasComicPalette.ink.withValues(alpha: 0.24)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8,
-    );
+    canvas.drawPath(frontHill, Paint()..color = const Color(0xFFFFFDF9));
 
-    // 6. Illustrated snow-frosted comic Christmas pine trees in bottom margins
+    // 5. Soft watercolor frosted pines + cozy winter chalets in lower corners
     final baseY = size.height * 0.94;
-    _drawComicPineTree(canvas, Offset(size.width * 0.032, baseY), 74, 48);
-    _drawComicPineTree(canvas, Offset(size.width * 0.072, baseY + 6), 52, 34);
-    _drawComicPineTree(canvas, Offset(size.width * 0.968, baseY), 76, 50);
-    _drawComicPineTree(canvas, Offset(size.width * 0.926, baseY + 6), 54, 36);
+    _drawSoftPine(canvas, Offset(size.width * 0.030, baseY), 76, 46, const Color(0xFF3E7857));
+    _drawSoftPine(canvas, Offset(size.width * 0.068, baseY + 5), 54, 34, const Color(0xFF56906F));
+    _drawSoftPine(canvas, Offset(size.width * 0.970, baseY), 78, 48, const Color(0xFF3E7857));
+    _drawSoftPine(canvas, Offset(size.width * 0.930, baseY + 5), 56, 36, const Color(0xFF56906F));
 
-    // 7. Cute comic snowman on bottom-left & wrapped gift box on bottom-right
-    if (size.width >= 900) {
-      _drawComicSnowman(canvas, Offset(size.width * 0.115, baseY + 5), 0.92);
-      _drawComicGiftBox(canvas, Offset(size.width * 0.885, baseY + 4), 28);
+    if (size.width >= 960) {
+      _drawCozyChalet(canvas, Offset(size.width * 0.118, baseY + 2), 44);
+      _drawCozyChalet(canvas, Offset(size.width * 0.882, baseY + 2), 40);
     }
   }
 
-  void _drawSnowflakesAndSparkles(Canvas canvas, Size size) {
-    final flakeStroke = Paint()
-      ..color = const Color(0xFF7CBCEB).withValues(alpha: 0.52)
+  void _drawDelicateSnowAndGoldDust(Canvas canvas, Size size) {
+    final flakePaint = Paint()
+      ..color = const Color(0xFFD5B78E).withValues(alpha: 0.34)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4
+      ..strokeWidth = 1.25
       ..strokeCap = StrokeCap.round;
-    final flakeCore = Paint()..color = Colors.white.withValues(alpha: 0.92);
-    final starFill = Paint()
-      ..color = ChristmasComicPalette.starGold.withValues(alpha: 0.72);
-    final snowDot = Paint()..color = Colors.white.withValues(alpha: 0.88);
-    final snowDotRing = Paint()
-      ..color = const Color(0xFF8CC4EC).withValues(alpha: 0.45)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
+    final snowPuff = Paint()..color = Colors.white.withValues(alpha: 0.78);
+    final goldDust = Paint()
+      ..color = const Color(0xFFE3B14B).withValues(alpha: 0.42);
 
-    // 14 crisp 6-spoke vector snowflakes distributed gracefully across canvas
     const flakes = <(double, double, double)>[
-      (0.04, 0.14, 9.5),
-      (0.11, 0.09, 6.5),
-      (0.24, 0.12, 7.5),
-      (0.39, 0.08, 6.0),
-      (0.54, 0.11, 8.5),
-      (0.71, 0.09, 7.0),
-      (0.86, 0.13, 9.0),
-      (0.95, 0.18, 7.5),
-      (0.02, 0.44, 8.0),
-      (0.98, 0.48, 8.5),
-      (0.03, 0.72, 7.0),
-      (0.97, 0.74, 7.5),
-      (0.33, 0.87, 6.5),
-      (0.67, 0.86, 6.5),
+      (0.05, 0.16, 10.0),
+      (0.16, 0.11, 7.0),
+      (0.32, 0.09, 8.0),
+      (0.50, 0.10, 7.5),
+      (0.68, 0.09, 8.5),
+      (0.84, 0.12, 7.5),
+      (0.95, 0.18, 9.5),
+      (0.025, 0.46, 8.0),
+      (0.975, 0.48, 8.5),
+      (0.03, 0.73, 7.0),
+      (0.97, 0.72, 7.5),
+      (0.28, 0.87, 6.5),
+      (0.72, 0.86, 6.5),
     ];
 
     for (final (fx, fy, r) in flakes) {
@@ -224,377 +203,313 @@ class _LightComicWinterScenePainter extends CustomPainter {
         final angle = k * math.pi / 3.0;
         final dx = math.cos(angle) * r;
         final dy = math.sin(angle) * r;
-        canvas.drawLine(c - Offset(dx, dy), c + Offset(dx, dy), flakeStroke);
+        canvas.drawLine(c - Offset(dx, dy), c + Offset(dx, dy), flakePaint);
       }
-      canvas.drawCircle(c, r * 0.25, flakeCore);
+      canvas.drawCircle(c, 2.0, snowPuff);
     }
 
-    // Gentle snow puff dots + tiny 4-point comic sparkles
-    for (var i = 0; i < 42; i++) {
-      final fx = ((i * 83 + 19) % 1000) / 1000.0;
-      final fy = ((i * 157 + 41) % 920) / 1000.0;
+    for (var i = 0; i < 48; i++) {
+      final fx = ((i * 89 + 17) % 1000) / 1000.0;
+      final fy = ((i * 151 + 31) % 920) / 1000.0;
       final pos = Offset(fx * size.width, fy * size.height);
-      if (i % 7 == 0) {
-        const sr = 5.2;
+      if (i % 6 == 0) {
+        const sr = 4.6;
         final p = Path()
           ..moveTo(pos.dx, pos.dy - sr)
           ..quadraticBezierTo(pos.dx, pos.dy, pos.dx + sr, pos.dy)
           ..quadraticBezierTo(pos.dx, pos.dy, pos.dx, pos.dy + sr)
           ..quadraticBezierTo(pos.dx, pos.dy, pos.dx - sr, pos.dy)
-          ..quadraticBezierTo(pos.dx, pos.dy, pos.dx, pos.dy - sr)
           ..close();
-        canvas.drawPath(p, starFill);
+        canvas.drawPath(p, goldDust);
       } else {
-        final r = (i % 4 == 0) ? 3.2 : 2.0;
-        canvas.drawCircle(pos, r, snowDot);
-        if (r > 2.5) canvas.drawCircle(pos, r, snowDotRing);
+        final r = (i % 5 == 0) ? 4.2 : ((i % 3 == 0) ? 2.6 : 1.8);
+        canvas.drawCircle(pos, r, snowPuff);
       }
     }
   }
 
-  void _drawComicPineTree(Canvas canvas, Offset base, double h, double w) {
-    final ink = Paint()
-      ..color = ChristmasComicPalette.ink.withValues(alpha: 0.72)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.7
-      ..strokeJoin = StrokeJoin.round;
-
-    // Trunk
-    final trunk = RRect.fromRectAndRadius(
-      Rect.fromCenter(
-        center: Offset(base.dx, base.dy - h * 0.08),
-        width: w * 0.22,
-        height: h * 0.18,
+  void _drawSoftPine(
+    Canvas canvas,
+    Offset base,
+    double h,
+    double w,
+    Color baseGreen,
+  ) {
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(base.dx, base.dy - h * 0.08),
+          width: w * 0.18,
+          height: h * 0.16,
+        ),
+        const Radius.circular(3),
       ),
-      const Radius.circular(3),
+      Paint()..color = const Color(0xFF9C6D49).withValues(alpha: 0.72),
     );
-    canvas.drawRRect(trunk, Paint()..color = const Color(0xFF9E6238));
-    canvas.drawRRect(trunk, ink);
-
-    // Three snow-frosted tiered comic pine boughs
-    final tierColors = <Color>[
-      const Color(0xFF2B8450),
-      const Color(0xFF359A5E),
-      const Color(0xFF43AE6E),
-    ];
 
     for (var tier = 0; tier < 3; tier++) {
-      final topY = base.dy - h * (0.48 + tier * 0.26);
-      final botY = base.dy - h * (0.14 + tier * 0.23);
-      final hw = w * (0.52 - tier * 0.11);
+      final topY = base.dy - h * (0.48 + tier * 0.25);
+      final botY = base.dy - h * (0.14 + tier * 0.22);
+      final hw = w * (0.50 - tier * 0.10);
+      final alpha = 0.65 + tier * 0.11;
 
       final bough = Path()
         ..moveTo(base.dx, topY)
         ..lineTo(base.dx + hw, botY)
         ..quadraticBezierTo(base.dx, botY + 5, base.dx - hw, botY)
         ..close();
-      canvas.drawPath(bough, Paint()..color = tierColors[tier]);
+      canvas.drawPath(bough, Paint()..color = baseGreen.withValues(alpha: alpha));
 
-      // Fluffy snow cap near peak of each tier
-      final snowH = (botY - topY) * 0.42;
-      final snowW = hw * 0.44;
-      final snowCap = Path()
+      // Soft dusted snow tip
+      final snowH = (botY - topY) * 0.36;
+      final snowW = hw * 0.38;
+      final snow = Path()
         ..moveTo(base.dx, topY)
         ..lineTo(base.dx + snowW, topY + snowH)
-        ..quadraticBezierTo(
-          base.dx + snowW * 0.35,
-          topY + snowH + 4.5,
-          base.dx,
-          topY + snowH - 1,
-        )
-        ..quadraticBezierTo(
-          base.dx - snowW * 0.35,
-          topY + snowH + 4.5,
-          base.dx - snowW,
-          topY + snowH,
-        )
+        ..quadraticBezierTo(base.dx, topY + snowH + 4, base.dx - snowW, topY + snowH)
         ..close();
-      canvas.drawPath(snowCap, Paint()..color = Colors.white);
-      canvas.drawPath(bough, ink);
+      canvas.drawPath(snow, Paint()..color = Colors.white.withValues(alpha: 0.85));
     }
 
-    // Tiny comic crimson & gold ornaments
+    // Tiny golden star topper
     canvas.drawCircle(
-      Offset(base.dx - w * 0.16, base.dy - h * 0.32),
-      3.0,
-      Paint()..color = ChristmasComicPalette.crimson,
+      Offset(base.dx, base.dy - h * 0.99),
+      3.4,
+      Paint()..color = const Color(0xFFEAB845).withValues(alpha: 0.90),
     );
-    canvas.drawCircle(
-      Offset(base.dx + w * 0.14, base.dy - h * 0.54),
-      2.8,
-      Paint()..color = ChristmasComicPalette.starGold,
-    );
-    // Tiny star topper
-    canvas.drawCircle(
-      Offset(base.dx, base.dy - h * 1.0),
-      4.2,
-      Paint()..color = ChristmasComicPalette.starGold,
-    );
-    canvas.drawCircle(Offset(base.dx, base.dy - h * 1.0), 4.2, ink);
   }
 
-  void _drawComicSnowman(Canvas canvas, Offset base, double s) {
-    final ink = Paint()
-      ..color = ChristmasComicPalette.ink.withValues(alpha: 0.72)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6;
-    final white = Paint()..color = Colors.white;
-
-    final bodyC = Offset(base.dx, base.dy - 14 * s);
-    final headC = Offset(base.dx, base.dy - 34 * s);
-
-    canvas.drawCircle(bodyC, 14 * s, white);
-    canvas.drawCircle(bodyC, 14 * s, ink);
-    canvas.drawCircle(headC, 10 * s, white);
-    canvas.drawCircle(headC, 10 * s, ink);
-
-    // Festive red comic scarf
-    final scarf = RRect.fromRectAndRadius(
-      Rect.fromCenter(
-        center: Offset(base.dx, base.dy - 24 * s),
-        width: 19 * s,
-        height: 5.5 * s,
+  void _drawCozyChalet(Canvas canvas, Offset base, double w) {
+    final h = w * 0.72;
+    // Cottage wall (warm gingerbread tone)
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(base.dx - w * 0.42, base.dy - h * 0.62, w * 0.84, h * 0.62),
+        const Radius.circular(4),
       ),
-      const Radius.circular(4),
+      Paint()..color = const Color(0xFFD69F6E).withValues(alpha: 0.65),
     );
-    canvas.drawRRect(scarf, Paint()..color = ChristmasComicPalette.crimson);
-    canvas.drawRRect(scarf, ink);
-
-    // Eyes & carrot nose
-    final eyePaint = Paint()..color = ChristmasComicPalette.ink;
-    canvas.drawCircle(Offset(headC.dx - 3.2 * s, headC.dy - 2 * s), 1.4, eyePaint);
-    canvas.drawCircle(Offset(headC.dx + 3.2 * s, headC.dy - 2 * s), 1.4, eyePaint);
-    final nose = Path()
-      ..moveTo(headC.dx, headC.dy)
-      ..lineTo(headC.dx + 6.5 * s, headC.dy + 1.5 * s)
-      ..lineTo(headC.dx, headC.dy + 3.0 * s)
+    // Warm glowing amber window
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(base.dx, base.dy - h * 0.32),
+          width: w * 0.26,
+          height: h * 0.26,
+        ),
+        const Radius.circular(2.5),
+      ),
+      Paint()..color = const Color(0xFFFFD875),
+    );
+    // Cozy crimson pitched roof + snow blanket
+    final roof = Path()
+      ..moveTo(base.dx, base.dy - h * 1.05)
+      ..lineTo(base.dx + w * 0.56, base.dy - h * 0.54)
+      ..lineTo(base.dx - w * 0.56, base.dy - h * 0.54)
       ..close();
-    canvas.drawPath(nose, Paint()..color = const Color(0xFFFF8C24));
+    canvas.drawPath(roof, Paint()..color = const Color(0xFFC94A44).withValues(alpha: 0.75));
 
-    // Tiny comic winter hat
-    final brim = RRect.fromRectAndRadius(
-      Rect.fromCenter(
-        center: Offset(headC.dx, headC.dy - 9.5 * s),
-        width: 18 * s,
-        height: 3.6 * s,
-      ),
-      const Radius.circular(2),
-    );
-    final top = RRect.fromRectAndRadius(
-      Rect.fromCenter(
-        center: Offset(headC.dx, headC.dy - 15 * s),
-        width: 12 * s,
-        height: 9 * s,
-      ),
-      const Radius.circular(2),
-    );
-    final hatFill = Paint()..color = ChristmasComicPalette.ink;
-    canvas.drawRRect(top, hatFill);
-    canvas.drawRRect(brim, hatFill);
-  }
-
-  void _drawComicGiftBox(Canvas canvas, Offset base, double size) {
-    final ink = Paint()
-      ..color = ChristmasComicPalette.ink.withValues(alpha: 0.72)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
-      ..strokeJoin = StrokeJoin.round;
-
-    final boxRect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(base.dx - size / 2, base.dy - size, size, size * 0.88),
-      const Radius.circular(5),
-    );
-    canvas.drawRRect(boxRect, Paint()..color = const Color(0xFFFF6B6B));
-    canvas.drawRRect(boxRect, ink);
-
-    // Golden vertical & horizontal comic ribbons
-    final ribbonPaint = Paint()..color = ChristmasComicPalette.starGold;
-    final vRibbon = Rect.fromCenter(
-      center: Offset(base.dx, base.dy - size * 0.56),
-      width: 5.5,
-      height: size * 0.88,
-    );
-    final hRibbon = Rect.fromCenter(
-      center: Offset(base.dx, base.dy - size * 0.56),
-      width: size,
-      height: 5.5,
-    );
-    canvas.drawRect(vRibbon, ribbonPaint);
-    canvas.drawRect(hRibbon, ribbonPaint);
-    canvas.drawRect(vRibbon, ink);
-
-    // Comic bow loops on top
-    final leftBow = Rect.fromCenter(
-      center: Offset(base.dx - 5.5, base.dy - size - 2),
-      width: 9,
-      height: 6,
-    );
-    final rightBow = Rect.fromCenter(
-      center: Offset(base.dx + 5.5, base.dy - size - 2),
-      width: 9,
-      height: 6,
-    );
-    canvas.drawOval(leftBow, ribbonPaint);
-    canvas.drawOval(leftBow, ink);
-    canvas.drawOval(rightBow, ribbonPaint);
-    canvas.drawOval(rightBow, ink);
+    final snowRoof = Path()
+      ..moveTo(base.dx, base.dy - h * 1.08)
+      ..lineTo(base.dx + w * 0.56, base.dy - h * 0.56)
+      ..lineTo(base.dx + w * 0.44, base.dy - h * 0.50)
+      ..lineTo(base.dx, base.dy - h * 0.88)
+      ..lineTo(base.dx - w * 0.44, base.dy - h * 0.50)
+      ..lineTo(base.dx - w * 0.56, base.dy - h * 0.56)
+      ..close();
+    canvas.drawPath(snowRoof, Paint()..color = Colors.white.withValues(alpha: 0.92));
   }
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-/// Paints a cheerful comic-outlined evergreen Christmas garland with holly
-/// clusters, miniature striped pennants, and chunky outlined fairy bulbs
-/// across the top edge of the board.
-class _ComicChristmasGarlandPainter extends CustomPainter {
-  const _ComicChristmasGarlandPainter();
-
-  static const List<Color> _bulbPalette = <Color>[
-    Color(0xFFEF4444), // Comic Santa Crimson
-    Color(0xFFFBBF24), // Butter Star Gold
-    Color(0xFF22C55E), // Holly Mint Green
-    Color(0xFF38BDF8), // Frost Sky Blue
-    Color(0xFFFF7A90), // Candy Berry Pink
-  ];
+/// Refined airy top holiday frame:
+/// - Delicate champagne-gold scalloped thread with miniature hanging golden
+///   stars, tiny frosted snowflakes, and crimson berries
+/// - Soft layered watercolor evergreen pine sprigs & velvet red bows framing
+///   the left and right top corners (zero clunky cartoon bulbs!)
+class _PineAndStarlightTopFramePainter extends CustomPainter {
+  const _PineAndStarlightTopFramePainter();
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0) return;
 
-    final swagCount = math.max(3, (size.width / 235).round());
+    // 1. Delicate golden starlight swags across the top margin
+    final swagCount = math.max(3, (size.width / 290).round());
     final swagWidth = size.width / swagCount;
-
-    final inkStroke = Paint()
-      ..color = ChristmasComicPalette.ink
+    final threadPaint = Paint()
+      ..color = const Color(0xFFD5A94E).withValues(alpha: 0.52)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.7
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    final pineOutline = Paint()
-      ..color = ChristmasComicPalette.ink
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 7.4
+      ..strokeWidth = 1.25
       ..strokeCap = StrokeCap.round;
 
-    final pineFill = Paint()
-      ..color = ChristmasComicPalette.hollyGreen
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 4.6
-      ..strokeCap = StrokeCap.round;
-
-    final pineHighlight = Paint()
-      ..color = ChristmasComicPalette.hollyLight
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.8
-      ..strokeCap = StrokeCap.round;
-
-    final socketPaint = Paint()..color = ChristmasComicPalette.ink;
-
-    var bulbIndex = 0;
     for (var s = 0; s < swagCount; s++) {
       final x0 = s * swagWidth;
       final x1 = (s + 1) * swagWidth;
       final midX = (x0 + x1) * 0.5;
-      const topY = 4.0;
-      const sagY = 23.0;
+      const topY = 2.0;
+      const sagY = 17.0;
 
-      // Chunky comic-inked pine garland swag
-      final wire = Path()
+      final curve = Path()
         ..moveTo(x0, topY)
         ..quadraticBezierTo(midX, sagY, x1, topY);
-      canvas.drawPath(wire, pineOutline);
-      canvas.drawPath(wire, pineFill);
-      canvas.drawPath(wire, pineHighlight);
+      canvas.drawPath(curve, threadPaint);
 
-      // 4 comic outlined bulbs per swag
-      const bulbsPerSwag = 4;
-      for (var b = 1; b <= bulbsPerSwag; b++) {
-        final t = b / (bulbsPerSwag + 1);
-        final bx = x0 + swagWidth * t;
-        final by =
+      // Three delicate hanging ornaments per swag (alternating tiny gold star,
+      // pearl snow-dot, and tiny crimson bauble)
+      for (var k = 1; k <= 3; k++) {
+        final t = k / 4.0;
+        final ox = x0 + swagWidth * t;
+        final oy =
             (1 - t) * (1 - t) * topY +
             2 * (1 - t) * t * sagY +
             t * t * topY;
 
-        final color = _bulbPalette[bulbIndex % _bulbPalette.length];
-        bulbIndex++;
-
-        // Soft bright halo behind each bulb (looks crisp on light sky)
-        final glowCenter = Offset(bx, by + 11.5);
-        final glowPaint = Paint()
-          ..shader = RadialGradient(
-            colors: <Color>[
-              color.withValues(alpha: 0.28),
-              Colors.transparent,
-            ],
-          ).createShader(Rect.fromCircle(center: glowCenter, radius: 14));
-        canvas.drawCircle(glowCenter, 14, glowPaint);
-
-        // Dark socket cap
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromCenter(center: Offset(bx, by + 3.2), width: 6.2, height: 4.8),
-            const Radius.circular(1.6),
-          ),
-          socketPaint,
+        final dropLen = k == 2 ? 9.5 : 5.5;
+        canvas.drawLine(
+          Offset(ox, oy),
+          Offset(ox, oy + dropLen),
+          Paint()
+            ..color = const Color(0xFFD5A94E).withValues(alpha: 0.45)
+            ..strokeWidth = 0.9,
         );
 
-        // Chunky comic teardrop bulb with ink outline
-        final bulbPath = Path()
-          ..moveTo(bx - 3.6, by + 5.2)
-          ..quadraticBezierTo(bx - 6.0, by + 13.0, bx, by + 17.2)
-          ..quadraticBezierTo(bx + 6.0, by + 13.0, bx + 3.6, by + 5.2)
-          ..close();
-        canvas.drawPath(bulbPath, Paint()..color = color);
-        canvas.drawPath(bulbPath, inkStroke);
-
-        // Crisp white comic shine oval
-        canvas.drawCircle(
-          Offset(bx - 1.5, by + 9.6),
-          1.5,
-          Paint()..color = Colors.white.withValues(alpha: 0.92),
-        );
+        final p = Offset(ox, oy + dropLen + 3.2);
+        if (k == 2) {
+          // Soft golden star glow + crisp 4-point star
+          canvas.drawCircle(
+            p,
+            8.0,
+            Paint()
+              ..shader = RadialGradient(
+                colors: <Color>[
+                  const Color(0xFFF5C95D).withValues(alpha: 0.32),
+                  Colors.transparent,
+                ],
+              ).createShader(Rect.fromCircle(center: p, radius: 8.0)),
+          );
+          _drawMiniStar(canvas, p, 4.8, const Color(0xFFE5B13E));
+        } else if ((s + k).isEven) {
+          // Delicate crimson velvet pearl berry
+          canvas.drawCircle(p, 3.0, Paint()..color = const Color(0xFFCF3C36));
+          canvas.drawCircle(
+            p + const Offset(-0.8, -0.8),
+            1.0,
+            Paint()..color = Colors.white.withValues(alpha: 0.8),
+          );
+        } else {
+          // Frosted white snowdrop bead
+          canvas.drawCircle(p, 2.8, Paint()..color = Colors.white);
+          canvas.drawCircle(
+            p,
+            2.8,
+            Paint()
+              ..color = const Color(0xFFD5B78E).withValues(alpha: 0.55)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 0.9,
+          );
+        }
       }
 
-      // Comic holly leaves + crimson berries pinned at each swag junction
+      // Small holly sprig pinned cleanly at each swag peak
       if (s > 0) {
-        _drawHollyCluster(canvas, Offset(x0, topY + 2), inkStroke);
+        _drawMiniHollyPin(canvas, Offset(x0, topY + 4.5));
       }
     }
-    // Corner holly clusters at far left & right
-    _drawHollyCluster(canvas, const Offset(14, 7), inkStroke);
-    _drawHollyCluster(canvas, Offset(size.width - 14, 7), inkStroke);
+
+    // 2. Soft lush corner pine sprigs + satin red ribbon bows on top-left & top-right
+    _drawCornerPineSprig(canvas, const Offset(16, 6), flipX: false);
+    _drawCornerPineSprig(canvas, Offset(size.width - 16, 6), flipX: true);
   }
 
-  void _drawHollyCluster(Canvas canvas, Offset center, Paint inkStroke) {
-    final leafFill = Paint()..color = ChristmasComicPalette.hollyLight;
-    final leftLeaf = Path()
-      ..moveTo(center.dx, center.dy)
-      ..quadraticBezierTo(center.dx - 7, center.dy - 6, center.dx - 13, center.dy + 2)
-      ..quadraticBezierTo(center.dx - 7, center.dy + 7, center.dx, center.dy)
+  void _drawMiniStar(Canvas canvas, Offset c, double r, Color color) {
+    final ri = r * 0.36;
+    final p = Path()
+      ..moveTo(c.dx, c.dy - r)
+      ..lineTo(c.dx + ri, c.dy - ri)
+      ..lineTo(c.dx + r, c.dy)
+      ..lineTo(c.dx + ri, c.dy + ri)
+      ..lineTo(c.dx, c.dy + r)
+      ..lineTo(c.dx - ri, c.dy + ri)
+      ..lineTo(c.dx - r, c.dy)
+      ..lineTo(c.dx - ri, c.dy - ri)
       ..close();
-    final rightLeaf = Path()
-      ..moveTo(center.dx, center.dy)
-      ..quadraticBezierTo(center.dx + 7, center.dy - 6, center.dx + 13, center.dy + 2)
-      ..quadraticBezierTo(center.dx + 7, center.dy + 7, center.dx, center.dy)
-      ..close();
-    canvas.drawPath(leftLeaf, leafFill);
-    canvas.drawPath(leftLeaf, inkStroke);
-    canvas.drawPath(rightLeaf, leafFill);
-    canvas.drawPath(rightLeaf, inkStroke);
+    canvas.drawPath(p, Paint()..color = color);
+  }
 
-    final berryFill = Paint()..color = ChristmasComicPalette.crimson;
-    for (final offset in const <Offset>[
-      Offset(-2.4, 0.5),
-      Offset(2.4, 0.5),
-      Offset(0, 3.8),
-    ]) {
-      final p = center + offset;
-      canvas.drawCircle(p, 2.8, berryFill);
-      canvas.drawCircle(p, 2.8, inkStroke);
+  void _drawMiniHollyPin(Canvas canvas, Offset c) {
+    final leaf1 = Paint()..color = const Color(0xFF337A52);
+    final leaf2 = Paint()..color = const Color(0xFF4C996D);
+    canvas.drawOval(
+      Rect.fromCenter(center: c + const Offset(-6, 0), width: 11, height: 5.5),
+      leaf1,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: c + const Offset(6, 0), width: 11, height: 5.5),
+      leaf2,
+    );
+    final berry = Paint()..color = const Color(0xFFCF3C36);
+    canvas.drawCircle(c + const Offset(-1.8, 0.5), 2.3, berry);
+    canvas.drawCircle(c + const Offset(1.8, 0.5), 2.3, berry);
+    canvas.drawCircle(c + const Offset(0, 2.5), 2.2, berry);
+  }
+
+  void _drawCornerPineSprig(
+    Canvas canvas,
+    Offset origin, {
+    required bool flipX,
+  }) {
+    canvas.save();
+    canvas.translate(origin.dx, origin.dy);
+    if (flipX) canvas.scale(-1, 1);
+
+    // Three layered soft pine leaf fronds fanning gently outward
+    const frondSpecs = <(double, double, double, Color)>[
+      (0.12, 46, 13, Color(0xFF286645)),
+      (0.42, 38, 11, Color(0xFF3E875E)),
+      (0.75, 28, 9, Color(0xFF5FA37B)),
+    ];
+    for (final (angle, len, width, color) in frondSpecs) {
+      canvas.save();
+      canvas.rotate(angle);
+      final leaf = Path()
+        ..moveTo(0, 0)
+        ..quadraticBezierTo(len * 0.52, -width * 0.65, len, 0)
+        ..quadraticBezierTo(len * 0.52, width * 0.65, 0, 0)
+        ..close();
+      canvas.drawPath(leaf, Paint()..color = color.withValues(alpha: 0.88));
+      canvas.restore();
     }
+
+    // Satin crimson bow + tiny golden berry cluster at the corner knot
+    final bow = Paint()..color = const Color(0xFFC93832);
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(2, 4), width: 13, height: 8),
+      bow,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(14, 7), width: 13, height: 8),
+      bow,
+    );
+    canvas.drawCircle(
+      const Offset(8, 5.5),
+      3.5,
+      Paint()..color = const Color(0xFFE5534C),
+    );
+    canvas.drawCircle(
+      const Offset(22, 13),
+      2.6,
+      Paint()..color = const Color(0xFFCF3C36),
+    );
+    canvas.drawCircle(
+      const Offset(26, 10),
+      2.3,
+      Paint()..color = const Color(0xFFEAB845),
+    );
+
+    canvas.restore();
   }
 
   @override

@@ -11,6 +11,7 @@ import '../../../domain/entities/card_style.dart';
 
 import 'sticker_canvas.dart';
 import 'card_row_layout.dart';
+import '../christmas/christmas_card_themes.dart';
 import '../christmas/christmas_comic_ui.dart';
 
 class DesignedCard extends StatelessWidget {
@@ -54,15 +55,23 @@ class DesignedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
-    final accent = style.accent == null
-        ? subject.accentForTheme(t.themeId)
-        : Color(style.accent!);
-    final base = style.fill == null
-        ? (t.isDark ? const Color(0xff1d2927) : Colors.white)
-        : Color(style.fill!);
-    final ink = base.computeLuminance() < .38
-        ? Colors.white
-        : const Color(0xff172620);
+    final isChristmas = t.isChristmas;
+    final xmasSpec = isChristmas ? christmasThemeForSubject(subject.id) : null;
+    final accent = isChristmas
+        ? xmasSpec!.accentColor
+        : (style.accent == null
+              ? subject.accentForTheme(t.themeId)
+              : Color(style.accent!));
+    final base = isChristmas
+        ? xmasSpec!.bgTop
+        : (style.fill == null
+              ? (t.isDark ? const Color(0xff1d2927) : Colors.white)
+              : Color(style.fill!));
+    final ink = isChristmas
+        ? ChristmasComicPalette.ink
+        : (base.computeLuminance() < .38
+              ? Colors.white
+              : const Color(0xff172620));
     final radius = BorderRadius.circular(style.radius);
     final interactiveParts =
         onSelect != null || onPlace != null || onMove != null;
@@ -71,7 +80,15 @@ class DesignedCard extends StatelessWidget {
 
     final bodyStack = Stack(
       children: [
-        if (style.image != null || theme != null)
+        if (isChristmas)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: ChristmasCardBackdropPainter(spec: xmasSpec!),
+              ),
+            ),
+          )
+        else if (style.image != null || theme != null)
           Positioned.fill(
             child: style.image != null
                 ? Image.memory(
@@ -96,25 +113,13 @@ class DesignedCard extends StatelessWidget {
                     gaplessPlayback: true,
                   ),
           ),
-        if (style.stripe && !t.isChristmas)
+        if (style.stripe && !isChristmas)
           Positioned(
             left: 0,
             right: 0,
             top: 0,
             height: 3,
             child: ColoredBox(color: accent.withValues(alpha: .62)),
-          ),
-        if (t.isChristmas)
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            height: 12,
-            child: IgnorePointer(
-              child: CustomPaint(
-                painter: ChristmasCardSnowCapPainter(accent: accent),
-              ),
-            ),
           ),
         Padding(
           padding: EdgeInsets.all(style.padding * font),
@@ -151,7 +156,9 @@ class DesignedCard extends StatelessWidget {
                   CardPart.title: subject.name,
                   CardPart.count: '${items.length} 项',
                   CardPart.caption: style.caption,
-                  CardPart.sticker: theme == null ? '' : 'sticker',
+                  CardPart.sticker: (isChristmas || theme != null)
+                      ? 'sticker'
+                      : '',
                   if (item != null) ...{
                     CardPart.number: '${row + 1}',
                     CardPart.book: item.book,
@@ -222,15 +229,26 @@ class DesignedCard extends StatelessWidget {
                   late final Widget child;
                   if (p == CardPart.sticker || p == CardPart.icon) {
                     if (p == CardPart.sticker) {
-                      child = Image.asset(
-                        theme!.stickerAsset,
-                        fit: BoxFit.contain,
-                        cacheWidth: 256,
-                        filterQuality: FilterQuality.low,
-                        opacity: hasAlpha
-                            ? AlwaysStoppedAnimation<double>(spec.opacity)
-                            : null,
-                      );
+                      if (isChristmas) {
+                        needsOpacityLayer = hasAlpha;
+                        child = FittedBox(
+                          fit: BoxFit.contain,
+                          child: ChristmasMascotBadge(
+                            mascot: xmasSpec!.mascot,
+                            size: 38,
+                          ),
+                        );
+                      } else {
+                        child = Image.asset(
+                          theme!.stickerAsset,
+                          fit: BoxFit.contain,
+                          cacheWidth: 256,
+                          filterQuality: FilterQuality.low,
+                          opacity: hasAlpha
+                              ? AlwaysStoppedAnimation<double>(spec.opacity)
+                              : null,
+                        );
+                      }
                     } else {
                       needsOpacityLayer = hasAlpha;
                       child = DecoratedBox(
@@ -476,40 +494,41 @@ class DesignedCard extends StatelessWidget {
           )
         : fullStack;
 
-    final isChristmas = t.isChristmas;
-
     return RepaintBoundary(
       child: Container(
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topRight,
-            end: const Alignment(.35, .27),
-            colors: [
-              Color.alphaBlend(
-                (theme?.bgForTheme(t.themeId) ?? accent).withValues(
-                  alpha: style.fill != null
-                      ? 0
-                      : theme != null
-                      ? .93
-                      : .09,
+          gradient: isChristmas
+              ? null
+              : LinearGradient(
+                  begin: Alignment.topRight,
+                  end: const Alignment(.35, .27),
+                  colors: [
+                    Color.alphaBlend(
+                      (theme?.bgForTheme(t.themeId) ?? accent).withValues(
+                        alpha: style.fill != null
+                            ? 0
+                            : theme != null
+                            ? .93
+                            : .09,
+                      ),
+                      base,
+                    ),
+                    base,
+                  ],
                 ),
-                base,
-              ),
-              base,
-            ],
-          ),
+          color: isChristmas ? xmasSpec!.bgTop : null,
           borderRadius: radius,
           boxShadow: [
             if (isChristmas) ...<BoxShadow>[
               BoxShadow(
-                color: ChristmasComicPalette.ink.withValues(alpha: 0.22),
-                blurRadius: 0,
-                offset: const Offset(3.5, 4.5),
+                color: ChristmasComicPalette.warmShadow.withValues(alpha: 0.11),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
               ),
               BoxShadow(
-                color: ChristmasComicPalette.snowShade.withValues(alpha: 0.55),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
+                color: xmasSpec!.trimColor.withValues(alpha: 0.06),
+                blurRadius: 4,
+                offset: const Offset(0, 1),
               ),
             ] else if (style.shadow > 0)
               BoxShadow(
@@ -525,8 +544,8 @@ class DesignedCard extends StatelessWidget {
               ? Border.all(
                   color: hot
                       ? ChristmasComicPalette.crimson
-                      : ChristmasComicPalette.ink,
-                  width: hot ? 2.6 : 2.1,
+                      : xmasSpec!.borderColor,
+                  width: hot ? 2.2 : 1.45,
                 )
               : (hot || style.border > 0
                     ? Border.all(
