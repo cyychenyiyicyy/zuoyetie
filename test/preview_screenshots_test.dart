@@ -20,12 +20,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zuoyetie/application/providers/homework_controller.dart';
+import 'package:zuoyetie/application/providers/plugin_controller.dart';
 import 'package:zuoyetie/core/theme/app_theme.dart';
 import 'package:zuoyetie/core/utils/date_utils.dart';
+import 'package:zuoyetie/data/plugins/plugin_repository.dart';
 import 'package:zuoyetie/domain/entities/checkin_models.dart';
 import 'package:zuoyetie/domain/entities/homework_db.dart';
 import 'package:zuoyetie/domain/entities/card_style.dart';
 import 'package:zuoyetie/domain/entities/homework_item.dart';
+import 'package:zuoyetie/domain/entities/plugin_models.dart';
 import 'package:zuoyetie/domain/repositories/homework_repository.dart';
 import 'package:zuoyetie/presentation/screens/main_board_screen.dart';
 import 'package:zuoyetie/presentation/screens/mini_window_view.dart';
@@ -54,6 +57,25 @@ class _InMemoryHomeworkRepo implements HomeworkRepository {
 
   @override
   HomeworkDb mergeImportedJson(HomeworkDb current, String rawJson) => current;
+}
+
+class _InMemoryPluginRepo extends PluginRepository {
+  _InMemoryPluginRepo()
+    : super(pluginsDirProvider: () async => Directory.systemTemp.path);
+
+  PersistedPluginState _state = const PersistedPluginState();
+
+  @override
+  Future<List<ZuoyetiePluginManifest>> loadDiskPlugins() async =>
+      const <ZuoyetiePluginManifest>[];
+
+  @override
+  Future<PersistedPluginState> loadState() async => _state;
+
+  @override
+  Future<void> saveState(PersistedPluginState state) async {
+    _state = state;
+  }
 }
 
 HomeworkDb _samplePopulatedDb(String themeId) {
@@ -298,6 +320,7 @@ void main() {
               homeworkRepositoryProvider.overrideWithValue(
                 _InMemoryHomeworkRepo(db),
               ),
+              pluginRepositoryProvider.overrideWithValue(_InMemoryPluginRepo()),
             ],
             child: RepaintBoundary(
               key: key,
@@ -344,7 +367,7 @@ void main() {
       );
       await _captureToFile(tester, k2, '02-board-dark.png');
 
-      // 2b. Main Board - Christmas Tree (圣诞树主题)
+      // 2b. Main Board - Christmas Atmosphere (圣诞夜氛围 + 原生三列卡片)
       final christmasDb = _samplePopulatedDb('christmas');
       final kChristmas = await mountApp(
         sceneId: '33-board-christmas',
@@ -354,13 +377,23 @@ void main() {
       );
       await _captureToFile(tester, kChristmas, '33-board-christmas.png');
 
-      // 2c. Plugin Dock Page (底栏胶囊切换到统一风格插件页面)
+      // 2c. Plugin Dock Page & Weather Capsule (手动启用演示插件后切换底栏胶囊)
       final kPluginPage = await mountApp(
         sceneId: '34-plugin-page',
         size: const Size(1440, 900),
         db: lightDb,
         home: const MainBoardScreen(),
       );
+      final pluginScope = ProviderScope.containerOf(
+        tester.element(find.byType(MainBoardScreen).first),
+      );
+      await pluginScope
+          .read(pluginControllerProvider.notifier)
+          .setPluginEnabled('official.class-countdown', true);
+      await pluginScope
+          .read(pluginControllerProvider.notifier)
+          .setPluginEnabled('official.classroom-weather', true);
+      await tester.pumpAndSettle();
       await tester.tap(find.text('班级助手'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));

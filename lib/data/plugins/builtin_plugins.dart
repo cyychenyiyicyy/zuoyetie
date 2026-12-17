@@ -12,7 +12,7 @@ final List<ZuoyetiePluginManifest> kBuiltinPlugins = <ZuoyetiePluginManifest>[
     description: '在底栏胶囊注册「值日与倒计时」页面、快捷简报按钮与统一风格设置项。',
     icon: 'timer',
     isBuiltin: true,
-    defaultEnabled: true,
+    defaultEnabled: false,
     permissions: <String>[
       'homework:read',
       'dock:page',
@@ -250,7 +250,7 @@ final List<ZuoyetiePluginManifest> kBuiltinPlugins = <ZuoyetiePluginManifest>[
     description: '在底栏注册实时信息胶囊，展示今日天气、气温与穿衣提示，点击可查看天气详情。',
     icon: 'sun',
     isBuiltin: true,
-    defaultEnabled: true,
+    defaultEnabled: false,
     permissions: <String>[
       'dock:capsule',
       'settings:register',

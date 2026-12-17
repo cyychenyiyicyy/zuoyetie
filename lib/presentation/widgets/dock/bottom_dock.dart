@@ -409,7 +409,7 @@ class BottomDock extends StatelessWidget {
                                     },
                                     label: switch (themeId) {
                                       'dark' => '黑板',
-                                      'christmas' => '圣诞树',
+                                      'christmas' => '圣诞',
                                       _ => '白板',
                                     },
                                     onTap: onCycleTheme,
