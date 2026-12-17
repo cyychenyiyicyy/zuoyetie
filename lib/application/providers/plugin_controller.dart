@@ -154,6 +154,8 @@ final pluginControllerProvider =
     );
 
 class PluginController extends Notifier<PluginRegistryState> {
+  int _mutationEpoch = 0;
+
   @override
   PluginRegistryState build() {
     unawaited(reload());
@@ -167,6 +169,7 @@ class PluginController extends Notifier<PluginRegistryState> {
   }
 
   Future<void> reload() async {
+    final startEpoch = _mutationEpoch;
     final repo = ref.read(pluginRepositoryProvider);
     final diskPlugins = await repo.loadDiskPlugins();
     final persisted = await repo.loadState();
@@ -177,10 +180,21 @@ class PluginController extends Notifier<PluginRegistryState> {
       for (final d in diskPlugins) d.id: d,
     };
     final merged = byId.values.toList();
+    final keepLocalEdits = _mutationEpoch != startEpoch;
     final enabled = <String, bool>{
       for (final plugin in merged)
-        plugin.id: persisted.enabledMap[plugin.id] ?? plugin.defaultEnabled,
+        plugin.id: keepLocalEdits
+            ? (state.enabledMap[plugin.id] ??
+                  persisted.enabledMap[plugin.id] ??
+                  plugin.defaultEnabled)
+            : (persisted.enabledMap[plugin.id] ?? plugin.defaultEnabled),
     };
+    final settings = keepLocalEdits
+        ? <String, Map<String, dynamic>>{
+            ...persisted.settingsMap,
+            ...state.settingsMap,
+          }
+        : persisted.settingsMap;
 
     var nextActive = state.activePageKey;
     if (nextActive != null) {
@@ -198,7 +212,7 @@ class PluginController extends Notifier<PluginRegistryState> {
       loaded: true,
       plugins: merged,
       enabledMap: enabled,
-      settingsMap: persisted.settingsMap,
+      settingsMap: settings,
       activePageKey: nextActive,
       clearActivePage: nextActive == null,
       clearError: true,
@@ -214,6 +228,7 @@ class PluginController extends Notifier<PluginRegistryState> {
   }
 
   Future<void> setPluginEnabled(String pluginId, bool enabled) async {
+    _mutationEpoch++;
     final nextEnabled = <String, bool>{...state.enabledMap, pluginId: enabled};
     final activeKey = state.activePageKey;
     final clearActive =
@@ -231,6 +246,7 @@ class PluginController extends Notifier<PluginRegistryState> {
     String key,
     dynamic value,
   ) async {
+    _mutationEpoch++;
     final nextSettings = <String, Map<String, dynamic>>{
       for (final e in state.settingsMap.entries)
         e.key: Map<String, dynamic>.from(e.value),
