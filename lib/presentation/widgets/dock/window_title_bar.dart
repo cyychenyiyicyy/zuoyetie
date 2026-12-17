@@ -65,14 +65,14 @@ class WindowTitleBar extends StatelessWidget {
                                   ),
                                 ],
                               ),
-                              child: Row(
+                              child: const Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: <Widget>[
-                                  const ChristmasMiniTreeEmblem(size: 16),
-                                  const SizedBox(width: 6),
+                                  ChristmasMiniTreeEmblem(size: 16),
+                                  SizedBox(width: 6),
                                   Text(
                                     '${AppConstants.appName} · 冬日圣诞',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w800,
                                       color: ChristmasComicPalette.ink,

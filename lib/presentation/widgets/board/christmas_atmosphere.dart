@@ -235,7 +235,7 @@ class _LightComicWinterScenePainter extends CustomPainter {
       final fy = ((i * 157 + 41) % 920) / 1000.0;
       final pos = Offset(fx * size.width, fy * size.height);
       if (i % 7 == 0) {
-        final sr = 5.2;
+        const sr = 5.2;
         final p = Path()
           ..moveTo(pos.dx, pos.dy - sr)
           ..quadraticBezierTo(pos.dx, pos.dy, pos.dx + sr, pos.dy)
