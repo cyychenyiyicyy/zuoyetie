@@ -394,7 +394,9 @@ class BottomDock extends StatelessWidget {
                         // Segment 2: Scrollable flat tools (icon top, label bottom)
                         Flexible(
                           child: _DockPill(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: t.isChristmas ? 14 : 10,
+                            ),
                             child: SingleChildScrollView(
                               scrollDirection: Axis.horizontal,
                               child: Row(

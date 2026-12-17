@@ -92,9 +92,6 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          textStyle: isComic
-              ? const TextStyle(fontWeight: FontWeight.w800)
-              : null,
           side: isComic
               ? const BorderSide(color: comicInk, width: 2.0)
               : null,
@@ -109,7 +106,6 @@ class AppTheme {
               style: OutlinedButton.styleFrom(
                 backgroundColor: t.surfaceContainerLow,
                 foregroundColor: comicInk,
-                textStyle: const TextStyle(fontWeight: FontWeight.w800),
                 side: const BorderSide(color: comicInk, width: 1.9),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
@@ -121,7 +117,6 @@ class AppTheme {
           ? TextButtonThemeData(
               style: TextButton.styleFrom(
                 foregroundColor: t.primary,
-                textStyle: const TextStyle(fontWeight: FontWeight.w800),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
