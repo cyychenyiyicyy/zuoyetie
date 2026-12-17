@@ -64,42 +64,42 @@ void main() {
     test('filters pre-releases unless includePreRelease is enabled and selects OS assets', () async {
       final releasesPayload = <Map<String, dynamic>>[
         <String, dynamic>{
-          'tag_name': 'v2.0.0-beta.1',
+          'tag_name': 'v10.0.0-beta.1',
           'prerelease': true,
           'draft': false,
-          'html_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/tag/v2.0.0-beta.1',
+          'html_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/tag/v10.0.0-beta.1',
           'body': 'Beta preview build',
           'published_at': '2026-12-13T00:00:00Z',
           'assets': <Map<String, dynamic>>[
             <String, dynamic>{
-              'name': 'zuoyetie_2.0.0-beta.1_amd64.deb',
+              'name': 'zuoyetie_10.0.0-beta.1_amd64.deb',
               'size': 8000000,
-              'browser_download_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/download/v2.0.0-beta.1/zuoyetie_2.0.0-beta.1_amd64.deb',
+              'browser_download_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/download/v10.0.0-beta.1/zuoyetie_10.0.0-beta.1_amd64.deb',
             },
             <String, dynamic>{
-              'name': 'Zuoyetie-2.0.0-beta.1-linux-x64.tar.gz',
+              'name': 'Zuoyetie-10.0.0-beta.1-linux-x64.tar.gz',
               'size': 9000000,
-              'browser_download_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/download/v2.0.0-beta.1/Zuoyetie-2.0.0-beta.1-linux-x64.tar.gz',
+              'browser_download_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/download/v10.0.0-beta.1/Zuoyetie-10.0.0-beta.1-linux-x64.tar.gz',
             },
           ],
         },
         <String, dynamic>{
-          'tag_name': 'v1.9.0',
+          'tag_name': 'v9.9.0',
           'prerelease': false,
           'draft': false,
-          'html_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/tag/v1.9.0',
+          'html_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/tag/v9.9.0',
           'body': 'Stable release',
           'published_at': '2026-12-12T00:00:00Z',
           'assets': <Map<String, dynamic>>[
             <String, dynamic>{
-              'name': 'Zuoyetie-1.9.0-Setup-x64.exe',
+              'name': 'Zuoyetie-9.9.0-Setup-x64.exe',
               'size': 12000000,
-              'browser_download_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/download/v1.9.0/Zuoyetie-1.9.0-Setup-x64.exe',
+              'browser_download_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/download/v9.9.0/Zuoyetie-9.9.0-Setup-x64.exe',
             },
             <String, dynamic>{
-              'name': 'Zuoyetie-1.9.0-Setup-x64.exe.sha256',
+              'name': 'Zuoyetie-9.9.0-Setup-x64.exe.sha256',
               'size': 96,
-              'browser_download_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/download/v1.9.0/Zuoyetie-1.9.0-Setup-x64.exe.sha256',
+              'browser_download_url': 'https://github.com/cyychenyiyicyy/zuoyetie/releases/download/v9.9.0/Zuoyetie-9.9.0-Setup-x64.exe.sha256',
             },
           ],
         },
@@ -116,8 +116,8 @@ void main() {
       );
       expect(stable.hasUpdate, isTrue);
       expect(stable.isPreRelease, isFalse);
-      expect(stable.latestVersion, '1.9.0');
-      expect(stable.recommendedAsset?.name, 'Zuoyetie-1.9.0-Setup-x64.exe');
+      expect(stable.latestVersion, '9.9.0');
+      expect(stable.recommendedAsset?.name, 'Zuoyetie-9.9.0-Setup-x64.exe');
       expect(stable.recommendedAsset?.sha256Url, endsWith('.sha256'));
 
       final preview = await repo.checkForUpdates(
@@ -126,7 +126,7 @@ void main() {
       );
       expect(preview.hasUpdate, isTrue);
       expect(preview.isPreRelease, isTrue);
-      expect(preview.latestVersion, '2.0.0-beta.1');
+      expect(preview.latestVersion, '10.0.0-beta.1');
       expect(preview.platformAssets, hasLength(2));
       expect(preview.recommendedAsset?.name, endsWith('.deb'));
     });
