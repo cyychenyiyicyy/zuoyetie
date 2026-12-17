@@ -450,34 +450,36 @@ class _Md3OverviewDashboard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   // Row 1: MD3 Summary Header + Leave Attendance Card
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      Expanded(
-                        flex: 7,
-                        child: _Md3SummaryHeroCard(
-                          dateKey: dateKey,
-                          registeredCount: registeredItems.length,
-                          allItemsCount: allItemsCount,
-                          activeCount: activeCount,
-                          expectedCount: expectedCount,
-                          leaveCount: leaveSeats.length,
-                          totalMissing: totalMissing,
-                          completionPct: pct,
-                          completionRate: completionRate,
-                          fontPx: fontPx,
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Expanded(
+                          flex: 7,
+                          child: _Md3SummaryHeroCard(
+                            dateKey: dateKey,
+                            registeredCount: registeredItems.length,
+                            allItemsCount: allItemsCount,
+                            activeCount: activeCount,
+                            expectedCount: expectedCount,
+                            leaveCount: leaveSeats.length,
+                            totalMissing: totalMissing,
+                            completionPct: pct,
+                            completionRate: completionRate,
+                            fontPx: fontPx,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        flex: 4,
-                        child: _Md3LeaveCard(
-                          leaveSeats: leaveSeats,
-                          fontPx: fontPx,
-                          onTap: onOpenLeave,
+                        const SizedBox(width: 16),
+                        Expanded(
+                          flex: 4,
+                          child: _Md3LeaveCard(
+                            leaveSeats: leaveSeats,
+                            fontPx: fontPx,
+                            onTap: onOpenLeave,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 16),
 

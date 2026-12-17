@@ -513,17 +513,19 @@ class _Md3PluginCard extends StatelessWidget {
 
           // Collapsible MD3 Settings Body
           if (enabled && hasSettings && expanded)
-            Container(
-              decoration: BoxDecoration(
-                color: cs.surfaceContainer.withValues(alpha: 0.55),
-                border: Border(
-                  top: BorderSide(
-                    color: cs.outlineVariant.withValues(alpha: 0.45),
+            Material(
+              color: cs.surfaceContainer.withValues(alpha: 0.55),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(
+                      color: cs.outlineVariant.withValues(alpha: 0.45),
+                    ),
                   ),
                 ),
-              ),
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
-              child: Column(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+                  child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   Row(
@@ -560,7 +562,9 @@ class _Md3PluginCard extends StatelessWidget {
                       ),
                   ],
                 ],
+                ),
               ),
+            ),
             ),
         ],
       ),
