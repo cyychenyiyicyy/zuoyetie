@@ -1,0 +1,44 @@
+{
+  "name": "@zuoyetie/plugin-sdk",
+  "version": "2.0.0",
+  "description": "Official TypeScript & ESM Plugin SDK, JSON Schema, CLI toolkit, and AI Coding Skill for Zuoyetie (作业帖) Classroom Homework Board & Central Control.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./sdk/index.ts",
+      "import": "./sdk/index.mjs"
+    },
+    "./schema": "./schema/manifest.schema.json"
+  },
+  "bin": {
+    "zuoyetie-plugin-create": "./scripts/create-plugin.mjs",
+    "zuoyetie-plugin-validate": "./scripts/validate-plugin.mjs",
+    "zuoyetie-plugin-pack": "./scripts/pack-plugin.mjs"
+  },
+  "files": [
+    "sdk/",
+    "schema/",
+    "scripts/",
+    "skill/",
+    "examples/",
+    "AI-PROMPT.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "validate:examples": "node ./scripts/validate-plugin.mjs ./examples/study-sprint ./examples/class-schedule ./examples/homework-stats --smoke",
+    "pack:examples": "node ./scripts/pack-plugin.mjs ./examples/study-sprint && node ./scripts/pack-plugin.mjs ./examples/class-schedule && node ./scripts/pack-plugin.mjs ./examples/homework-stats"
+  },
+  "keywords": [
+    "zuoyetie",
+    "plugin-sdk",
+    "classroom",
+    "material-design-3",
+    "ai-skill",
+    "education"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

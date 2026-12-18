@@ -22,6 +22,7 @@ import '../../domain/entities/homework_db.dart';
 import '../../domain/entities/homework_item.dart';
 import '../../domain/entities/subject_profile.dart';
 import '../../domain/entities/card_style.dart';
+import '../../domain/entities/central_control_models.dart';
 import '../../domain/repositories/ai_service_repository.dart';
 import '../../domain/repositories/cloud_sync_repository.dart';
 import '../../domain/repositories/homework_repository.dart';
@@ -122,6 +123,8 @@ final cloudSyncRepositoryProvider = Provider<CloudSyncRepository>((ref) {
 final aiServiceRepositoryProvider = Provider<AiServiceRepository>((ref) {
   return TieCloudAiRepository(
     subjects: () => ref.read(homeworkControllerProvider).db.subjects,
+    centralControlProvider: () =>
+        ref.read(homeworkControllerProvider).db.control,
   );
 });
 
@@ -152,12 +155,21 @@ class HomeworkController extends Notifier<HomeworkState> {
   http.Client? _feed;
   String get _webRoot =>
       Uri.base.resolve('.').toString().replaceFirst(RegExp(r'/$'), '');
-  bool get readOnly => kIsWeb && !state.db.sync.enabled;
+  bool get readOnly =>
+      (kIsWeb && !state.db.sync.enabled) ||
+      (state.db.control.isActive && state.db.control.effectivePolicy.readOnlyMode);
 
-  Future<void> setStartupWindow(StartupWindow mode) => _commit(
-    state.db.copyWith(prefs: state.db.prefs.copyWith(startupWindow: mode)),
-    triggerSync: false,
-  );
+  Future<void> setStartupWindow(StartupWindow mode, {bool bypassLock = false}) async {
+    if (!bypassLock &&
+        state.db.control.isActive &&
+        state.db.control.effectivePolicy.lockStartupWindow) {
+      return;
+    }
+    await _commit(
+      state.db.copyWith(prefs: state.db.prefs.copyWith(startupWindow: mode)),
+      triggerSync: false,
+    );
+  }
 
   // Only the current browser tab knows the credential. Reloading returns to
   // spectator mode. Start from a fresh snapshot, never push a stale guest view.
@@ -322,6 +334,9 @@ class HomeworkController extends Notifier<HomeworkState> {
   }
 
   (SyncIndicatorStatus, String) _computeInitialSyncStatus(HomeworkDb db) {
+    if (db.control.isActive) {
+      return (SyncIndicatorStatus.pending, db.control.displayServiceTitle);
+    }
     if (!db.sync.enabled || !db.sync.isConfigured) {
       return (SyncIndicatorStatus.off, db.sync.isConfigured ? '已暂停' : '未连接');
     }
@@ -465,6 +480,10 @@ class HomeworkController extends Notifier<HomeworkState> {
   }
 
   Future<void> cycleTheme() async {
+    if (state.db.control.isActive &&
+        state.db.control.effectivePolicy.lockTheme) {
+      return;
+    }
     final next = switch (state.db.prefs.theme) {
       'light' => 'dark',
       'dark' => 'christmas',
@@ -473,7 +492,12 @@ class HomeworkController extends Notifier<HomeworkState> {
     await setTheme(next);
   }
 
-  Future<void> setTheme(String themeId) async {
+  Future<void> setTheme(String themeId, {bool bypassLock = false}) async {
+    if (!bypassLock &&
+        state.db.control.isActive &&
+        state.db.control.effectivePolicy.lockTheme) {
+      return;
+    }
     if (themeId != 'light' && themeId != 'dark' && themeId != 'christmas') {
       return;
     }
@@ -484,7 +508,12 @@ class HomeworkController extends Notifier<HomeworkState> {
   }
 
   /// Called ONLY on slider release (`onChangeEnd`) or keyboard step, keeping drag 60fps.
-  Future<void> setZoomScale(double scale) async {
+  Future<void> setZoomScale(double scale, {bool bypassLock = false}) async {
+    if (!bypassLock &&
+        state.db.control.isActive &&
+        state.db.control.effectivePolicy.lockScale) {
+      return;
+    }
     final clamped = scale.clamp(AppConstants.minScale, AppConstants.maxScale);
     final snapped =
         (clamped / AppConstants.scaleStep).round() * AppConstants.scaleStep;
@@ -797,6 +826,7 @@ class HomeworkController extends Notifier<HomeworkState> {
   }
 
   Future<void> updateSyncConfig(SyncConfig config) async {
+    if (state.db.control.isActive) return; // Managed by Central Control
     final nextDb = state.db.copyWith(sync: config);
     final status = _computeInitialSyncStatus(nextDb);
     state = state.copyWith(syncStatus: status.$1, syncStatusText: status.$2);
@@ -805,8 +835,58 @@ class HomeworkController extends Notifier<HomeworkState> {
   }
 
   Future<void> updateAiConfig(AiConfig config) async {
+    if (state.db.control.isActive) return; // Managed by Central Control
     await _commit(state.db.copyWith(ai: config), triggerSync: false);
     _scheduleAiOrderRefresh();
+  }
+
+  Future<void> updateCentralControlConfig(
+    CentralControlConfig config, {
+    bool resetSyncBaseline = false,
+  }) async {
+    var nextDb = state.db.copyWith(
+      control: config,
+      sync: resetSyncBaseline
+          ? state.db.sync.copyWith(baseline: const <String, dynamic>{})
+          : state.db.sync,
+    );
+    if (config.isActive) {
+      nextDb = _applyPolicyToDb(nextDb, config.effectivePolicy);
+    }
+    final status = _computeInitialSyncStatus(nextDb);
+    state = state.copyWith(syncStatus: status.$1, syncStatusText: status.$2);
+    await _commit(nextDb, triggerSync: false);
+    _startSync();
+    _scheduleAiOrderRefresh();
+  }
+
+  HomeworkDb _applyPolicyToDb(HomeworkDb db, CentralPolicy policy) {
+    var prefs = db.prefs;
+    if (policy.theme == 'light' ||
+        policy.theme == 'dark' ||
+        policy.theme == 'christmas') {
+      prefs = prefs.copyWith(theme: policy.theme);
+    }
+    if (policy.scale != null) {
+      prefs = prefs.copyWith(scale: policy.scale!);
+    }
+    if (policy.startupWindow.isNotEmpty) {
+      final sw = StartupWindow.values.firstWhere(
+        (v) => v.name == policy.startupWindow,
+        orElse: () => prefs.startupWindow,
+      );
+      prefs = prefs.copyWith(startupWindow: sw);
+    }
+    var checkin = db.checkin;
+    if (policy.seatCount != null || policy.excludedSeats != null) {
+      checkin = checkin.copyWith(
+        seatConfig: checkin.seatConfig.copyWith(
+          seatCount: policy.seatCount ?? checkin.seatConfig.seatCount,
+          excludedSeats: policy.excludedSeats ?? checkin.seatConfig.excludedSeats,
+        ),
+      );
+    }
+    return db.copyWith(prefs: prefs, checkin: checkin);
   }
 
   Future<void> updateUpdatePrefs(UpdatePrefs prefs) async {
@@ -835,23 +915,31 @@ class HomeworkController extends Notifier<HomeworkState> {
     _pollTimer?.cancel();
     _feed?.close();
     _feed = null;
-    if (kIsWeb || (state.db.sync.enabled && state.db.sync.isConfigured)) {
+    final control = state.db.control;
+    if (kIsWeb ||
+        (!control.isActive &&
+            state.db.sync.enabled &&
+            !state.db.sync.isWebDavMode &&
+            state.db.sync.isConfigured)) {
       final client = _feed = http.Client();
       if (readOnly) state = state.copyWith(syncStatusText: '连接中');
       unawaited(
         _listenForChanges(kIsWeb ? _webRoot : state.db.sync.serverUrl, client),
       );
     }
-    if (!state.db.sync.enabled || !state.db.sync.isConfigured) return;
+    if (!state.db.isEffectiveSyncActive) return;
+    final pollSec = control.isActive
+        ? control.effectivePolicy.syncIntervalSec.clamp(5, 300)
+        : 30;
     _pollTimer = Timer.periodic(
-      const Duration(seconds: 30),
+      Duration(seconds: pollSec),
       (_) => unawaited(syncNow()),
     );
     unawaited(syncNow());
   }
 
   void _scheduleAutoSync() {
-    if (!state.db.sync.enabled || !state.db.sync.isConfigured) return;
+    if (!state.db.isEffectiveSyncActive) return;
     state = state.copyWith(
       syncStatus: SyncIndicatorStatus.pending,
       syncStatusText: '待同步',
@@ -865,7 +953,7 @@ class HomeworkController extends Notifier<HomeworkState> {
 
   Future<void> syncNow() async {
     final sent = state.db;
-    if (!sent.sync.enabled || !sent.sync.isConfigured) return;
+    if (!sent.isEffectiveSyncActive) return;
     if (_syncing) {
       _scheduleAutoSync();
       return;
@@ -874,11 +962,15 @@ class HomeworkController extends Notifier<HomeworkState> {
     _autoSyncTimer?.cancel();
     state = state.copyWith(
       syncStatus: SyncIndicatorStatus.syncing,
-      syncStatusText: '同步中',
+      syncStatusText: sent.control.isActive ? '集控同步中' : '同步中',
     );
     try {
       final result = await _syncRepo.synchronize(sent);
-      if (!ref.mounted || !identical(sent.sync, state.db.sync)) return;
+      if (!ref.mounted ||
+          (!identical(sent.sync, state.db.sync) &&
+              !identical(sent.control, state.db.control))) {
+        return;
+      }
       final current = state.db;
       final merged = result.mergedDb;
       if (!result.ok || merged == null) {
@@ -901,6 +993,9 @@ class HomeworkController extends Notifier<HomeworkState> {
       ).$1.copyWith(sync: merged.sync.copyWith(lastMsg: result.message));
       final remoteChanged =
           _syncRepo.computeSyncHash(current) != _syncRepo.computeSyncHash(next);
+      final okLabel = current.control.isActive
+          ? current.control.displayServiceTitle
+          : (current.sync.isWebDavMode ? 'WebDAV 已同步' : '已同步');
       if (remoteChanged ||
           current.sync.baseline.isEmpty ||
           changed ||
@@ -912,14 +1007,14 @@ class HomeworkController extends Notifier<HomeworkState> {
           db: next,
           clearUndo: remoteChanged,
           syncStatus: SyncIndicatorStatus.ok,
-          syncStatusText: '已同步',
+          syncStatusText: okLabel,
         );
         await _repo.save(next);
       } else {
         state = state.copyWith(
           db: next,
           syncStatus: SyncIndicatorStatus.ok,
-          syncStatusText: '已同步',
+          syncStatusText: okLabel,
         );
       }
       if (changed && ref.mounted) _scheduleAutoSync();
@@ -939,7 +1034,7 @@ class HomeworkController extends Notifier<HomeworkState> {
     _aiOrderTimer?.cancel();
     final db = state.db;
     final dk = state.activeDate;
-    if (!db.ai.isReady('llm')) return;
+    if (!db.isAiReady('llm')) return;
     if (db.aiHidden?.date == dk) return;
     final dayMap = db.dayMap(dk);
     final activeSubjects = dayMap.length;
@@ -950,7 +1045,7 @@ class HomeworkController extends Notifier<HomeworkState> {
 
     _aiOrderTimer = Timer(AppConstants.aiOrderDebounce, () async {
       final freshDb = state.db;
-      if (!freshDb.ai.isReady('llm')) return;
+      if (!freshDb.isAiReady('llm')) return;
       final cached = await _aiRepo.generateDailyOrder(
         config: freshDb.ai,
         db: freshDb,

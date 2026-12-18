@@ -106,12 +106,16 @@ class UpdateReleaseAsset {
     required this.downloadUrl,
     this.size = 0,
     this.sha256Url = '',
+    this.expectedSha256 = '',
+    this.serverDownloadUrl = '',
   });
 
   final String name;
   final String downloadUrl;
   final int size;
   final String sha256Url;
+  final String expectedSha256;
+  final String serverDownloadUrl;
 }
 
 class UpdateDownloadProgress {

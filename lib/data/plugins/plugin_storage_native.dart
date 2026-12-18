@@ -211,6 +211,69 @@ Future<bool> deleteDiskPlugin(
   return true;
 }
 
+/// Atomically installs a plugin from a remote Central Control JSON bundle
+/// (`{ manifest: {...}, files: { "manifest.json": "...", "runtime.mjs": "..." } }`).
+Future<ZuoyetiePluginManifest?> installPluginFromBundle(
+  String pluginsDir,
+  Map<String, dynamic> bundle,
+) async {
+  final rawManifest = bundle['manifest'];
+  if (rawManifest is! Map) return null;
+  final parsed = ZuoyetiePluginManifest.fromJson(rawManifest);
+  if (parsed == null) return null;
+  final safeId = _sanitizePluginDirName(parsed.id);
+  if (safeId == null) return null;
+
+  final root = Directory(pluginsDir);
+  if (!await root.exists()) {
+    await root.create(recursive: true);
+  }
+  final targetDir = Directory(p.join(pluginsDir, safeId));
+  if (!_isStrictChildPath(pluginsDir, targetDir.path)) return null;
+
+  final stageDir = Directory(
+    p.join(
+      pluginsDir,
+      '.remote-$safeId-${DateTime.now().microsecondsSinceEpoch}',
+    ),
+  );
+  await stageDir.create(recursive: true);
+  try {
+    final rawFiles = bundle['files'];
+    var wroteManifest = false;
+    if (rawFiles is Map) {
+      for (final e in rawFiles.entries) {
+        final rel = e.key.toString().replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
+        if (rel.isEmpty || rel.contains('..') || rel.startsWith('.')) continue;
+        final content = e.value?.toString() ?? '';
+        final outFile = File(p.join(stageDir.path, rel));
+        if (!_isStrictChildPath(stageDir.path, outFile.path)) continue;
+        await outFile.parent.create(recursive: true);
+        await outFile.writeAsString(content, flush: true);
+        if (rel == 'manifest.json') wroteManifest = true;
+      }
+    }
+    if (!wroteManifest) {
+      await File(p.join(stageDir.path, 'manifest.json')).writeAsString(
+        const JsonEncoder.withIndent('  ').convert(rawManifest),
+        flush: true,
+      );
+    }
+    if (await targetDir.exists()) {
+      await targetDir.delete(recursive: true);
+    }
+    await stageDir.rename(targetDir.path);
+    return ZuoyetiePluginManifest.fromJson(rawManifest, sourceDir: targetDir.path);
+  } catch (_) {
+    if (await stageDir.exists()) {
+      try {
+        await stageDir.delete(recursive: true);
+      } catch (_) {}
+    }
+    return null;
+  }
+}
+
 Future<PluginActionResult?> invokeNodePluginRuntime({
   required String pluginDir,
   required String scriptRelPath,

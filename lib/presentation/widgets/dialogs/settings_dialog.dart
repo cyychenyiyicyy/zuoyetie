@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../application/providers/desktop_shell_controller.dart';
 import '../../../application/providers/homework_controller.dart';
 import '../../../core/constants/app_constants.dart';
+import 'central_control_settings_section.dart';
 import 'checkin_settings_section.dart';
 import 'cloud_ai_settings_section.dart';
 import 'plugin_settings_section.dart';
@@ -38,7 +39,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   @override
   void initState() {
     super.initState();
-    _tab = widget.initialTab.clamp(0, 9);
+    _tab = widget.initialTab.clamp(0, 10);
   }
 
   @override
@@ -123,6 +124,15 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                           ),
                           if (!kIsWeb)
                             _RailTab(
+                              icon: Icons.admin_panel_settings_rounded,
+                              label: hwState.db.control.isActive
+                                  ? '集控中心 · 已连接'
+                                  : '集控中心',
+                              selected: _tab == 10,
+                              onTap: () => setState(() => _tab = 10),
+                            ),
+                          if (!kIsWeb)
+                            _RailTab(
                               icon: Icons.cloud_sync_rounded,
                               label: '作业同步',
                               selected: _tab == 2,
@@ -192,6 +202,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                             'AI 接入',
                             '班级与登记',
                             '插件扩展',
+                            '集控中心',
                           ][_tab],
                           style: TextStyle(
                             fontSize: 22,
@@ -217,10 +228,18 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                                 1 => const SubjectSettings(),
                                 5 => const UsageSettings(),
                                 6 => const AboutSection(),
-                                2 => const CloudAiSettingsSection(),
-                                7 => const CloudAiSettingsSection(aiOnly: true),
+                                2 => CloudAiSettingsSection(
+                                  onOpenCentralControl: () =>
+                                      setState(() => _tab = 10),
+                                ),
+                                7 => CloudAiSettingsSection(
+                                  aiOnly: true,
+                                  onOpenCentralControl: () =>
+                                      setState(() => _tab = 10),
+                                ),
                                 8 => const CheckinSettingsSection(),
                                 9 => const PluginSettingsSection(),
+                                10 => const CentralControlSettingsSection(),
                                 _ => _buildDataTab(hwState, t),
                               },
                             ),
@@ -240,6 +259,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   Widget _buildDisplayTab(HomeworkDb db, ZuoyetieTokens t) {
     final ctrl = ref.read(homeworkControllerProvider.notifier);
     final shellCtrl = ref.read(desktopShellControllerProvider.notifier);
+    final policy = db.control.isActive ? db.control.effectivePolicy : null;
+    final themeLocked = policy?.lockTheme == true;
+    final scaleLocked = policy?.lockScale == true;
+    final startupLocked = policy?.lockStartupWindow == true;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -248,67 +271,86 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
           contentPadding: EdgeInsets.zero,
           leading: Icon(Icons.dashboard_customize_outlined, color: t.primary),
           title: const Text('卡片样式'),
-          subtitle: const Text('为每个科目单独设计背景，拖动元素调整布局'),
+          subtitle: Text(
+            policy?.allowCardStudio == false
+                ? '集控策略已锁定卡片工坊'
+                : '为每个科目单独设计背景，拖动元素调整布局',
+          ),
           trailing: FilledButton.tonal(
-            onPressed: () => setState(() => _tab = 4),
+            onPressed: policy?.allowCardStudio == false
+                ? null
+                : () => setState(() => _tab = 4),
             child: const Text('设计卡片'),
           ),
         ),
         const Divider(height: 24),
-        const Text('界面主题', style: TextStyle(fontWeight: FontWeight.w700)),
+        Text(
+          themeLocked ? '界面主题（已由集控锁定）' : '界面主题',
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
         const SizedBox(height: 10),
-        Row(
-          children: <Widget>[
-            _ThemePreviewCard(
-              id: 'light',
-              title: '白板（浅色）',
-              subtitle: '日间高对比护眼绿',
-              bg: ZuoyetieTokens.light.surface,
-              accent: ZuoyetieTokens.light.primary,
-              selected: db.prefs.theme == 'light',
-              onTap: () => ctrl.setTheme('light'),
+        IgnorePointer(
+          ignoring: themeLocked,
+          child: Opacity(
+            opacity: themeLocked ? 0.55 : 1.0,
+            child: Row(
+              children: <Widget>[
+                _ThemePreviewCard(
+                  id: 'light',
+                  title: '白板（浅色）',
+                  subtitle: '日间高对比护眼绿',
+                  bg: ZuoyetieTokens.light.surface,
+                  accent: ZuoyetieTokens.light.primary,
+                  selected: db.prefs.theme == 'light',
+                  onTap: () => ctrl.setTheme('light'),
+                ),
+                const SizedBox(width: 12),
+                _ThemePreviewCard(
+                  id: 'dark',
+                  title: '黑板（深色）',
+                  subtitle: '教室低眩光深色板面',
+                  bg: ZuoyetieTokens.dark.surface,
+                  accent: ZuoyetieTokens.dark.primary,
+                  selected: db.prefs.theme == 'dark',
+                  onTap: () => ctrl.setTheme('dark'),
+                ),
+                const SizedBox(width: 12),
+                _ThemePreviewCard(
+                  id: 'christmas',
+                  title: '暖冬圣诞（节日）',
+                  subtitle: '姜饼松枝与全套圣诞卡片',
+                  bg: ZuoyetieTokens.christmas.surface,
+                  accent: ZuoyetieTokens.christmas.primary,
+                  selected: db.prefs.theme == 'christmas',
+                  onTap: () => ctrl.setTheme('christmas'),
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            _ThemePreviewCard(
-              id: 'dark',
-              title: '黑板（深色）',
-              subtitle: '教室低眩光深色板面',
-              bg: ZuoyetieTokens.dark.surface,
-              accent: ZuoyetieTokens.dark.primary,
-              selected: db.prefs.theme == 'dark',
-              onTap: () => ctrl.setTheme('dark'),
-            ),
-            const SizedBox(width: 12),
-            _ThemePreviewCard(
-              id: 'christmas',
-              title: '暖冬圣诞（节日）',
-              subtitle: '姜饼松枝与全套圣诞卡片',
-              bg: ZuoyetieTokens.christmas.surface,
-              accent: ZuoyetieTokens.christmas.primary,
-              selected: db.prefs.theme == 'christmas',
-              onTap: () => ctrl.setTheme('christmas'),
-            ),
-          ],
+          ),
         ),
         const SizedBox(height: 16),
         const Divider(),
         ListTile(
           title: Text(
-            '整屏字号（${((_previewScale ?? db.prefs.scale) * 100).round()}%）',
+            '整屏字号（${((_previewScale ?? db.prefs.scale) * 100).round()}%）${scaleLocked ? ' · 集控已锁定' : ''}',
           ),
           subtitle: Slider(
             value: _previewScale ?? db.prefs.scale,
             min: AppConstants.minScale,
             max: AppConstants.maxScale,
             divisions: 50,
-            onChanged: (v) => setState(() => _previewScale = v),
-            onChangeEnd: (v) {
-              setState(() => _previewScale = null);
-              ctrl.setZoomScale(v);
-            },
+            onChanged: scaleLocked ? null : (v) => setState(() => _previewScale = v),
+            onChangeEnd: scaleLocked
+                ? null
+                : (v) {
+                    setState(() => _previewScale = null);
+                    ctrl.setZoomScale(v);
+                  },
           ),
           trailing: TextButton(
-            onPressed: () => ctrl.setZoomScale(AppConstants.defaultScale),
+            onPressed: scaleLocked
+                ? null
+                : () => ctrl.setZoomScale(AppConstants.defaultScale),
             child: const Text('恢复 100%'),
           ),
         ),
@@ -316,7 +358,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         if (!kIsWeb)
           ListTile(
             leading: Icon(Icons.open_in_full_rounded, color: t.primary),
-            title: const Text('启动时窗口状态'),
+            title: Text(startupLocked ? '启动时窗口状态（集控已锁定）' : '启动时窗口状态'),
             subtitle: const Text('下次打开看板时生效，后台启动仍保持静默'),
             trailing: DropdownButton<StartupWindow>(
               value: db.prefs.startupWindow,
@@ -334,9 +376,11 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                   child: Text('全屏'),
                 ),
               ],
-              onChanged: (v) {
-                if (v != null) ctrl.setStartupWindow(v);
-              },
+              onChanged: startupLocked
+                  ? null
+                  : (v) {
+                      if (v != null) ctrl.setStartupWindow(v);
+                    },
             ),
           ),
         if (!kIsWeb)
@@ -346,12 +390,18 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
               color: t.primary,
             ),
             title: const Text('切换小窗置顶模式'),
-            subtitle: const Text('浮在课件上方，随时展开完整看板'),
+            subtitle: Text(
+              policy?.allowMiniMode == false
+                  ? '集控策略已禁用小窗模式'
+                  : '浮在课件上方，随时展开完整看板',
+            ),
             trailing: FilledButton.tonal(
-              onPressed: () {
-                Navigator.of(context).pop();
-                shellCtrl.toggleMiniMode();
-              },
+              onPressed: policy?.allowMiniMode == false
+                  ? null
+                  : () {
+                      Navigator.of(context).pop();
+                      shellCtrl.toggleMiniMode();
+                    },
               child: const Text('打开小窗'),
             ),
           ),
@@ -456,7 +506,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                   backgroundColor: t.error,
                   foregroundColor: Colors.white,
                 ),
-                onPressed: () async {
+                onPressed: hwState.db.control.isActive &&
+                        !hwState.db.control.effectivePolicy.allowWipeData
+                    ? null
+                    : () async {
                   final ok = await showZuoyetieDialog<bool>(
                     context: context,
                     builder: (ctx) => AlertDialog(

@@ -17,6 +17,8 @@ class WindowTitleBar extends StatelessWidget {
     required this.onMinimize,
     required this.onToggleMaximize,
     required this.onClose,
+    this.centralBadge = '',
+    this.customBadge = '',
   });
 
   final bool isMaximized;
@@ -25,6 +27,8 @@ class WindowTitleBar extends StatelessWidget {
   final VoidCallback onMinimize;
   final VoidCallback onToggleMaximize;
   final VoidCallback onClose;
+  final String centralBadge;
+  final String customBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -105,6 +109,48 @@ class WindowTitleBar extends StatelessWidget {
                                 letterSpacing: 0.3,
                               ),
                             ),
+                            if (centralBadge.isNotEmpty) ...<Widget>[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: t.primaryContainer.withValues(alpha: 0.8),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  centralBadge,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: t.onPrimaryContainer,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            if (customBadge.isNotEmpty) ...<Widget>[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: t.secondaryContainer,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  customBadge,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: t.onSecondaryContainer,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                 ),

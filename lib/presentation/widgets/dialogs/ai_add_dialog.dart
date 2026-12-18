@@ -264,7 +264,7 @@ class _AiAddDialogState extends ConsumerState<AiAddDialog> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: <Widget>[
-                  if (db.ai.isReady('llm'))
+                  if (db.isAiReady('llm'))
                     OutlinedButton(
                       onPressed: _busy || _transcriptCtrl.text.trim().isEmpty
                           ? null

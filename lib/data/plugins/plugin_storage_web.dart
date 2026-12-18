@@ -19,6 +19,11 @@ Future<bool> deleteDiskPlugin(
   String? sourceDir,
 }) async => false;
 
+Future<ZuoyetiePluginManifest?> installPluginFromBundle(
+  String pluginsDir,
+  Map<String, dynamic> bundle,
+) async => null;
+
 Future<PluginActionResult?> invokeNodePluginRuntime({
   required String pluginDir,
   required String scriptRelPath,

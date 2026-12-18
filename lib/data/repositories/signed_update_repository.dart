@@ -184,6 +184,8 @@ class SignedUpdateRepository implements UpdateRepository {
     required String destinationDir,
     bool useMirror = false,
     String customMirror = '',
+    String authBearerToken = '',
+    bool preferServerDownload = true,
     void Function(UpdateDownloadProgress progress)? onProgress,
     bool Function()? isCancelled,
   }) async {
@@ -193,11 +195,28 @@ class SignedUpdateRepository implements UpdateRepository {
     final safeName = p.basename(asset.name);
     final finalPath = p.join(dir.path, safeName);
     final partPath = '$finalPath.part';
-    final candidates = buildCandidateUrls(
+    final candidates = <({String label, String url, bool sendAuth})>[];
+    if (preferServerDownload && asset.serverDownloadUrl.trim().isNotEmpty) {
+      candidates.add((
+        label: '集控服务器高速通道',
+        url: asset.serverDownloadUrl.trim(),
+        sendAuth: true,
+      ));
+    }
+    for (final c in buildCandidateUrls(
       asset.downloadUrl,
       useMirror: useMirror,
       customMirror: customMirror,
-    );
+    )) {
+      candidates.add((label: c.label, url: c.url, sendAuth: false));
+    }
+    if (!preferServerDownload && asset.serverDownloadUrl.trim().isNotEmpty) {
+      candidates.add((
+        label: '集控服务器（回退）',
+        url: asset.serverDownloadUrl.trim(),
+        sendAuth: true,
+      ));
+    }
     if (candidates.isEmpty) {
       throw Exception('下载地址为空');
     }
@@ -218,6 +237,7 @@ class SignedUpdateRepository implements UpdateRepository {
           sourceLabel: candidate.label,
           expectedSize: asset.size,
           partFile: partFile,
+          bearerToken: candidate.sendAuth ? authBearerToken : '',
           onProgress: onProgress,
           isCancelled: isCancelled,
         );
@@ -242,19 +262,22 @@ class SignedUpdateRepository implements UpdateRepository {
     final actualHex = _bytesToHex(digest.bytes);
 
     var shaVerified = false;
-    if (asset.sha256Url.isNotEmpty) {
-      final expectedHex = await _fetchExpectedSha256(
+    String? expectedHex = asset.expectedSha256.trim().isNotEmpty
+        ? asset.expectedSha256.trim().toLowerCase()
+        : null;
+    if (expectedHex == null && asset.sha256Url.isNotEmpty) {
+      expectedHex = await _fetchExpectedSha256(
         asset.sha256Url,
         useMirror: useMirror,
         customMirror: customMirror,
       );
-      if (expectedHex != null && expectedHex.isNotEmpty) {
-        if (actualHex.toLowerCase() != expectedHex.toLowerCase()) {
-          await partFile.delete();
-          throw Exception('安装包 SHA-256 校验失败，已自动清理损坏文件，请重新下载');
-        }
-        shaVerified = true;
+    }
+    if (expectedHex != null && expectedHex.isNotEmpty) {
+      if (actualHex.toLowerCase() != expectedHex.toLowerCase()) {
+        await partFile.delete();
+        throw Exception('安装包 SHA-256 校验失败，已自动清理损坏文件，请重新下载');
       }
+      shaVerified = true;
     }
 
     final destFile = File(finalPath);
@@ -276,11 +299,15 @@ class SignedUpdateRepository implements UpdateRepository {
     required String sourceLabel,
     required int expectedSize,
     required File partFile,
+    String bearerToken = '',
     void Function(UpdateDownloadProgress progress)? onProgress,
     bool Function()? isCancelled,
   }) async {
     final req = http.Request('GET', Uri.parse(url));
     req.headers['User-Agent'] = 'Zuoyetie-Updater/${AppConstants.appVersion}';
+    if (bearerToken.trim().isNotEmpty) {
+      req.headers['Authorization'] = 'Bearer ${bearerToken.trim()}';
+    }
     final streamed = await _client.send(req).timeout(const Duration(seconds: 25));
     if (streamed.statusCode != 200) {
       await streamed.stream.drain<void>();

@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zuoyetie.dev/schema/plugin-manifest.v2.json",
+  "title": "Zuoyetie Plugin Manifest v2",
+  "description": "Declarative manifest schema for Zuoyetie (作业帖) Classroom Homework Board & Central Control plugins.",
+  "type": "object",
+  "required": ["schemaVersion", "id", "name", "version", "permissions"],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "enum": [1, 2],
+      "default": 2
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,64}$",
+      "description": "Unique namespaced plugin identifier, e.g. community.class-schedule"
+    },
+    "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+.*$" },
+    "author": { "type": "string" },
+    "description": { "type": "string", "maxLength": 300 },
+    "icon": { "type": "string" },
+    "homepage": { "type": "string" },
+    "minAppVersion": { "type": "string" },
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "defaultEnabled": { "type": "boolean", "default": true },
+    "runtimeScript": {
+      "type": "string",
+      "description": "Optional relative path to a Node.js ESM runtime script (e.g. runtime.mjs). Requires runtime:node permission."
+    },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "homework:read",
+          "homework:write",
+          "subjects:read",
+          "checkin:read",
+          "checkin:write",
+          "dock:page",
+          "dock:button",
+          "dock:capsule",
+          "banner:top",
+          "board:widget",
+          "settings:register",
+          "ui:notify",
+          "ui:modal",
+          "clipboard:write",
+          "storage:kv",
+          "network:fetch",
+          "timer:schedule",
+          "theme:read",
+          "runtime:node"
+        ]
+      }
+    },
+    "dockPages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "title", "body"],
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "icon": { "type": "string" },
+          "title": { "type": "string" },
+          "subtitle": { "type": "string" },
+          "body": { "$ref": "#/$defs/uiNode" }
+        }
+      }
+    },
+    "dockButtons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "actionId"],
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "icon": { "type": "string" },
+          "tooltip": { "type": "string" },
+          "actionId": { "type": "string" },
+          "actionParams": { "type": "object" },
+          "modalTitle": { "type": "string" },
+          "modalBody": { "$ref": "#/$defs/uiNode" }
+        }
+      }
+    },
+    "dockCapsules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title"],
+        "properties": {
+          "id": { "type": "string" },
+          "icon": { "type": "string" },
+          "title": { "type": "string" },
+          "subtitle": { "type": "string" },
+          "tooltip": { "type": "string" },
+          "tone": { "type": "string", "enum": ["neutral", "primary", "secondary", "tertiary"] },
+          "actionId": { "type": "string" },
+          "actionParams": { "type": "object" },
+          "modalTitle": { "type": "string" },
+          "modalBody": { "$ref": "#/$defs/uiNode" }
+        }
+      }
+    },
+    "settings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "type", "label"],
+        "properties": {
+          "key": { "type": "string" },
+          "type": {
+            "type": "string",
+            "enum": ["toggle", "text", "multiline", "number", "select", "slider", "time", "color", "list", "action"]
+          },
+          "label": { "type": "string" },
+          "subtitle": { "type": "string" },
+          "defaultValue": {},
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["value", "label"],
+              "properties": {
+                "value": { "type": "string" },
+                "label": { "type": "string" }
+              }
+            }
+          },
+          "min": { "type": "number" },
+          "max": { "type": "number" },
+          "step": { "type": "number" },
+          "actionId": { "type": "string" },
+          "actionLabel": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "uiNode": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "column", "row", "wrap", "grid", "statGrid", "card", "tabs", "accordion",
+            "scrollBox", "spacer", "statCard", "section", "notice", "listTile", "kvList",
+            "table", "timeline", "countdown", "barChart", "ringProgress", "tagGroup",
+            "avatar", "emptyState", "badge", "progress", "divider", "button",
+            "textInput", "switchInput", "sliderInput", "selectInput", "checkboxList",
+            "homeworkSummary", "checkinSummary", "text"
+          ]
+        },
+        "props": { "type": "object" },
+        "children": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/uiNode" }
+        }
+      }
+    }
+  }
+}

@@ -2,8 +2,31 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
-/// Maps a string icon token declared in plugin manifests / UI DSL to a Material
-/// [IconData]. Keeps plugin icons 100% consistent with Zuoyetie's rounded style.
+/// Complete catalog of Zuoyetie Plugin v2 permissions with human-readable Chinese labels.
+const Map<String, String> kPluginPermissionLabels = <String, String>{
+  'homework:read': '读取每日作业与科目',
+  'homework:write': '新增或修改作业条目',
+  'subjects:read': '读取科目、作业本与常用词',
+  'checkin:read': '读取作业登记与请假统计',
+  'checkin:write': '修改作业登记与请假状态',
+  'dock:page': '注册底栏独立页面',
+  'dock:button': '注册底栏快捷按钮',
+  'dock:capsule': '注册底栏实时信息胶囊',
+  'banner:top': '显示顶部信息提示条',
+  'board:widget': '在看板区域渲染插件微件',
+  'settings:register': '注册插件设置表单',
+  'ui:notify': '弹出底部轻提示条',
+  'ui:modal': '弹出自定义 MD3 对话框',
+  'clipboard:write': '复制文本到剪贴板',
+  'storage:kv': '读写插件私有持久化存储',
+  'network:fetch': '运行时发起网络请求',
+  'timer:schedule': '定时自动刷新数据',
+  'theme:read': '读取当前主题与集控学校信息',
+  'runtime:node': '运行本地 TypeScript/Node.js 脚本',
+};
+
+/// Maps 75+ string icon tokens declared in plugin manifests / UI DSL to Material
+/// Rounded [IconData], keeping all plugins 100% visually consistent with MD3.
 IconData resolvePluginIcon(String? name) {
   return switch (name) {
     'extension' || 'plugin' => Icons.extension_rounded,
@@ -19,6 +42,8 @@ IconData resolvePluginIcon(String? name) {
     'school' => Icons.school_rounded,
     'dashboard' => Icons.dashboard_rounded,
     'analytics' || 'chart' => Icons.insights_rounded,
+    'barChart' => Icons.bar_chart_rounded,
+    'pieChart' => Icons.pie_chart_rounded,
     'settings' || 'tune' => Icons.tune_rounded,
     'rocket' => Icons.rocket_launch_rounded,
     'flag' => Icons.flag_rounded,
@@ -26,24 +51,79 @@ IconData resolvePluginIcon(String? name) {
     'info' => Icons.info_outline_rounded,
     'tree' || 'park' => Icons.park_rounded,
     'gift' => Icons.card_giftcard_rounded,
-    'groups' => Icons.groups_rounded,
+    'groups' || 'team' => Icons.groups_rounded,
+    'person' || 'student' => Icons.person_rounded,
     'edit' => Icons.edit_note_rounded,
     'check' => Icons.check_circle_outline_rounded,
+    'done' => Icons.task_alt_rounded,
     'refresh' => Icons.refresh_rounded,
+    'sync' => Icons.sync_rounded,
     'sun' || 'sunny' || 'weather' => Icons.wb_sunny_rounded,
+    'moon' || 'night' => Icons.dark_mode_rounded,
     'cloud' || 'cloudy' => Icons.cloud_rounded,
     'rain' => Icons.water_drop_rounded,
     'snow' => Icons.ac_unit_rounded,
     'thermometer' || 'temp' => Icons.thermostat_rounded,
     'air' || 'wind' => Icons.air_rounded,
     'clock' || 'time' => Icons.schedule_rounded,
+    'alarm' => Icons.alarm_rounded,
     'pin' || 'location' => Icons.location_on_rounded,
+    'campaign' || 'announce' => Icons.campaign_rounded,
+    'warning' || 'alert' => Icons.warning_amber_rounded,
+    'error' => Icons.error_outline_rounded,
+    'verified' || 'shield' => Icons.verified_user_rounded,
+    'lock' => Icons.lock_outline_rounded,
+    'key' => Icons.vpn_key_rounded,
+    'add' || 'plus' => Icons.add_circle_outline_rounded,
+    'remove' || 'delete' => Icons.delete_outline_rounded,
+    'search' => Icons.search_rounded,
+    'filter' => Icons.filter_list_rounded,
+    'list' => Icons.view_list_rounded,
+    'table' => Icons.table_chart_rounded,
+    'grid' => Icons.grid_view_rounded,
+    'timeline' => Icons.timeline_rounded,
+    'trophy' || 'award' => Icons.emoji_events_rounded,
+    'celebration' => Icons.celebration_rounded,
+    'heart' || 'favorite' => Icons.favorite_rounded,
+    'thumbUp' => Icons.thumb_up_rounded,
+    'music' || 'audio' => Icons.music_note_rounded,
+    'mic' || 'voice' => Icons.mic_rounded,
+    'volume' || 'speaker' => Icons.volume_up_rounded,
+    'play' => Icons.play_arrow_rounded,
+    'pause' => Icons.pause_rounded,
+    'stop' => Icons.stop_rounded,
+    'science' => Icons.science_rounded,
+    'math' || 'calculate' => Icons.calculate_rounded,
+    'language' || 'translate' => Icons.translate_rounded,
+    'palette' || 'art' => Icons.palette_rounded,
+    'sports' => Icons.sports_basketball_rounded,
+    'link' => Icons.link_rounded,
+    'wifi' || 'network' => Icons.wifi_rounded,
+    'download' => Icons.download_rounded,
+    'upload' => Icons.upload_rounded,
+    'folder' => Icons.folder_rounded,
+    'document' || 'file' => Icons.description_rounded,
+    'note' => Icons.sticky_note_2_rounded,
+    'qr' => Icons.qr_code_2_rounded,
+    'help' => Icons.help_outline_rounded,
+    'lightbulb' || 'idea' => Icons.lightbulb_outline_rounded,
     _ => Icons.extension_rounded,
   };
 }
 
 /// Supported setting control types that a plugin can register into Settings.
-enum PluginSettingType { toggle, text, number, select, slider, action }
+enum PluginSettingType {
+  toggle,
+  text,
+  multiline,
+  number,
+  select,
+  slider,
+  time,
+  color,
+  list,
+  action,
+}
 
 class PluginSettingOption {
   const PluginSettingOption({required this.value, required this.label});
@@ -99,9 +179,13 @@ class PluginSettingSpec {
     final rawType = (m['type'] ?? 'toggle').toString().toLowerCase();
     final type = switch (rawType) {
       'text' || 'string' => PluginSettingType.text,
+      'multiline' || 'textarea' => PluginSettingType.multiline,
       'number' || 'int' => PluginSettingType.number,
       'select' || 'enum' => PluginSettingType.select,
       'slider' || 'range' => PluginSettingType.slider,
+      'time' => PluginSettingType.time,
+      'color' => PluginSettingType.color,
+      'list' || 'tags' => PluginSettingType.list,
       'action' || 'button' => PluginSettingType.action,
       _ => PluginSettingType.toggle,
     };
@@ -275,8 +359,7 @@ class PluginDockButtonSpec {
   };
 }
 
-/// A compact live-info pill registered by a plugin into the bottom dock bar
-/// (for example: today's weather, class countdown, or duty reminder).
+/// A compact live-info pill registered by a plugin into the bottom dock bar.
 class PluginDockCapsuleSpec {
   const PluginDockCapsuleSpec({
     required this.id,
@@ -347,6 +430,11 @@ class PluginActionResult {
     this.modalTitle,
     this.modalBody,
     this.settingPatches = const <String, dynamic>{},
+    this.storagePatches = const <String, dynamic>{},
+    this.addHomework,
+    this.navigateDate,
+    this.pageBodyOverride,
+    this.overridePageKey,
   });
 
   final String? notice;
@@ -356,10 +444,17 @@ class PluginActionResult {
   final String? modalTitle;
   final PluginUiNode? modalBody;
   final Map<String, dynamic> settingPatches;
+  final Map<String, dynamic> storagePatches;
+  final Map<String, dynamic>? addHomework;
+  final String? navigateDate;
+  final PluginUiNode? pageBodyOverride;
+  final String? overridePageKey;
 
   factory PluginActionResult.fromJson(dynamic raw) {
     if (raw is! Map) return const PluginActionResult();
     final patches = raw['settingPatches'];
+    final storage = raw['storagePatches'];
+    final addHw = raw['addHomework'];
     return PluginActionResult(
       notice: raw['notice']?.toString(),
       isError: raw['isError'] == true,
@@ -372,11 +467,20 @@ class PluginActionResult {
       settingPatches: patches is Map
           ? Map<String, dynamic>.from(patches)
           : const <String, dynamic>{},
+      storagePatches: storage is Map
+          ? Map<String, dynamic>.from(storage)
+          : const <String, dynamic>{},
+      addHomework: addHw is Map ? Map<String, dynamic>.from(addHw) : null,
+      navigateDate: raw['navigateDate']?.toString(),
+      pageBodyOverride: raw['pageBodyOverride'] != null
+          ? PluginUiNode.fromJson(raw['pageBodyOverride'])
+          : null,
+      overridePageKey: raw['overridePageKey']?.toString(),
     );
   }
 }
 
-/// Complete plugin manifest loaded from built-in specs or `<dataDir>/plugins/`.
+/// Complete plugin manifest loaded from built-in specs, `<dataDir>/plugins/`, or Central Control.
 class ZuoyetiePluginManifest {
   const ZuoyetiePluginManifest({
     required this.id,
@@ -394,6 +498,7 @@ class ZuoyetiePluginManifest {
     this.sourceDir,
     this.isBuiltin = false,
     this.defaultEnabled = true,
+    this.refreshIntervalSec = 0,
   });
 
   final String id;
@@ -411,10 +516,18 @@ class ZuoyetiePluginManifest {
   final String? sourceDir;
   final bool isBuiltin;
   final bool defaultEnabled;
+  final int refreshIntervalSec;
 
   String fullPageKey(String pageId) => '$id::$pageId';
   String fullButtonKey(String buttonId) => '$id::$buttonId';
   String fullCapsuleKey(String capsuleId) => '$id::$capsuleId';
+
+  bool hasPermission(String permission) {
+    if (permissions.contains('*') || permissions.contains(permission)) {
+      return true;
+    }
+    return false;
+  }
 
   Map<String, dynamic> defaultSettingsMap() => <String, dynamic>{
     for (final s in settings)
@@ -492,11 +605,14 @@ class ZuoyetiePluginManifest {
       sourceDir: sourceDir,
       isBuiltin: isBuiltin,
       defaultEnabled: raw['defaultEnabled'] != false,
+      refreshIntervalSec: raw['refreshIntervalSec'] is num
+          ? (raw['refreshIntervalSec'] as num).toInt().clamp(0, 86400)
+          : 0,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-    'schemaVersion': 1,
+    'schemaVersion': 2,
     'id': id,
     'name': name,
     'version': version,
@@ -510,6 +626,7 @@ class ZuoyetiePluginManifest {
     'settings': settings.map((s) => s.toJson()).toList(),
     if (runtimeScript != null && runtimeScript!.isNotEmpty)
       'runtimeScript': runtimeScript,
+    if (refreshIntervalSec > 0) 'refreshIntervalSec': refreshIntervalSec,
     'defaultEnabled': defaultEnabled,
   };
 }

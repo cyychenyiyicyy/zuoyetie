@@ -1,0 +1,113 @@
+#!/usr/bin/env node
+/**
+ * Strictly validates one or more Zuoyetie v2 plugin directories.
+ * Usage:
+ *   node plugins-sdk/scripts/validate-plugin.mjs <plugin-dir> [more-dirs...] [--smoke]
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { validateManifest } from '../sdk/index.mjs';
+
+const rawArgs = process.argv.slice(2);
+const smoke = rawArgs.includes('--smoke');
+const targets = rawArgs.filter((a) => !a.startsWith('--'));
+
+if (targets.length === 0) {
+  console.error('Usage: node plugins-sdk/scripts/validate-plugin.mjs <plugin-dir> [...] [--smoke]');
+  process.exit(1);
+}
+
+let failures = 0;
+
+for (const target of targets) {
+  const dir = path.resolve(target);
+  const manifestPath = path.join(dir, 'manifest.json');
+  console.log(`\nValidating ${dir} ...`);
+  if (!fs.existsSync(manifestPath)) {
+    console.error(`  FAIL  Missing manifest.json`);
+    failures++;
+    continue;
+  }
+
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  } catch (err) {
+    console.error(`  FAIL  Invalid JSON: ${err.message}`);
+    failures++;
+    continue;
+  }
+
+  const res = validateManifest(manifest);
+  for (const w of res.warnings) {
+    console.warn(`  WARN  ${w}`);
+  }
+  for (const e of res.errors) {
+    console.error(`  FAIL  ${e}`);
+  }
+
+  let runtimeOk = true;
+  if (manifest.runtimeScript) {
+    const runtimeFull = path.resolve(dir, manifest.runtimeScript);
+    const rel = path.relative(dir, runtimeFull);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) {
+      console.error(`  FAIL  runtimeScript escapes plugin directory: ${manifest.runtimeScript}`);
+      runtimeOk = false;
+    } else if (!fs.existsSync(runtimeFull)) {
+      console.error(`  FAIL  Missing declared runtimeScript: ${manifest.runtimeScript}`);
+      runtimeOk = false;
+    } else {
+      const syntax = spawnSync(process.execPath, ['--check', runtimeFull], { encoding: 'utf8' });
+      if (syntax.status !== 0) {
+        console.error(`  FAIL  runtimeScript syntax check failed:\n${syntax.stderr}`);
+        runtimeOk = false;
+      } else if (smoke) {
+        const sampleReq = JSON.stringify({
+          pluginId: manifest.id,
+          actionId: '__smoke__',
+          payload: {
+            params: {},
+            activeDate: '2026-12-18',
+            settings: Object.fromEntries((manifest.settings || []).map((s) => [s.key, s.defaultValue])),
+            storage: {},
+            homeworkCount: 3,
+            subjectCount: 2,
+            homework: {
+              math: [{ id: '1', book: '练习册', detail: 'P12-14', due: '明早', note: '', ts: 1 }],
+              chinese: [{ id: '2', book: '背诵', detail: '古诗两首', due: '', note: '', ts: 2 }],
+            },
+            checkin: { leaveSeats: [3], registeredItems: ['math:1'], missingByItem: { 'math:1': [7, 12] } },
+            context: { theme: 'light', scale: 1, orgName: '测试中学', className: '高一1班', enrolled: true },
+          },
+        });
+        const run = spawnSync(process.execPath, [runtimeFull], {
+          input: sampleReq,
+          encoding: 'utf8',
+          timeout: 5000,
+        });
+        if (run.status !== 0) {
+          console.error(`  FAIL  runtimeScript smoke run exited ${run.status}: ${run.stderr}`);
+          runtimeOk = false;
+        } else {
+          try {
+            const parsed = JSON.parse((run.stdout || '').trim());
+            if (typeof parsed !== 'object' || parsed === null) throw new Error('Output must be JSON object');
+            console.log(`  PASS  runtimeScript smoke test returned valid JSON`);
+          } catch (err) {
+            console.error(`  FAIL  runtimeScript stdout is not valid JSON: ${err.message} (got: ${run.stdout})`);
+            runtimeOk = false;
+          }
+        }
+      }
+    }
+  }
+
+  if (res.ok && runtimeOk) {
+    console.log(`  PASS  ${manifest.id} v${manifest.version} (${manifest.permissions?.length || 0} permissions)`);
+  } else {
+    failures++;
+  }
+}
+
+process.exit(failures > 0 ? 1 : 0);

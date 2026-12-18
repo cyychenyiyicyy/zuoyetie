@@ -8,6 +8,7 @@ import '../../core/utils/id_generator.dart';
 import 'homework_item.dart';
 import 'subject_profile.dart';
 import 'card_style.dart';
+import 'central_control_models.dart';
 import 'checkin_models.dart';
 
 enum StartupWindow { normal, maximized, fullscreen }
@@ -101,16 +102,35 @@ class CardBgConfig {
 class SyncConfig {
   const SyncConfig({
     this.on = 0,
+    this.mode = 'server', // 'server' | 'webdav'
     this.serverUrl = '',
     this.authCode = '',
+    this.webdavUrl = '',
+    this.webdavUsername = '',
+    this.webdavPassword = '',
+    this.webdavPath = '/zuoyetie/homework.json',
     this.baseline = const {},
     this.lastMsg = '',
   });
   final int on;
+  final String mode;
   final String serverUrl, authCode, lastMsg;
+  final String webdavUrl, webdavUsername, webdavPassword, webdavPath;
   final Map<String, dynamic> baseline;
   bool get enabled => on == 1;
-  bool get isConfigured {
+  bool get isWebDavMode => mode == 'webdav';
+
+  String get normalizedWebDavUrl =>
+      webdavUrl.trim().replaceAll(RegExp(r'/+$'), '');
+
+  bool get isWebDavConfigured {
+    final uri = Uri.tryParse(normalizedWebDavUrl);
+    return uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.host.isNotEmpty;
+  }
+
+  bool get isServerConfigured {
     final uri = Uri.tryParse(serverUrl);
     return uri != null &&
         (uri.scheme == 'https' ||
@@ -125,33 +145,64 @@ class SyncConfig {
         authCode.trim().isNotEmpty;
   }
 
+  bool get isConfigured => isWebDavMode ? isWebDavConfigured : isServerConfigured;
+
   SyncConfig copyWith({
     int? on,
+    String? mode,
+    String? serverUrl,
+    String? authCode,
+    String? webdavUrl,
+    String? webdavUsername,
+    String? webdavPassword,
+    String? webdavPath,
     Map<String, dynamic>? baseline,
     String? lastMsg,
   }) => SyncConfig(
     on: on ?? this.on,
-    serverUrl: serverUrl,
-    authCode: authCode,
+    mode: mode ?? this.mode,
+    serverUrl: serverUrl ?? this.serverUrl,
+    authCode: authCode ?? this.authCode,
+    webdavUrl: webdavUrl ?? this.webdavUrl,
+    webdavUsername: webdavUsername ?? this.webdavUsername,
+    webdavPassword: webdavPassword ?? this.webdavPassword,
+    webdavPath: webdavPath ?? this.webdavPath,
     baseline: baseline ?? this.baseline,
     lastMsg: lastMsg ?? this.lastMsg,
   );
   Map<String, dynamic> toJson() => {
     'on': on,
+    'mode': mode,
     'serverUrl': serverUrl,
     'authCode': authCode,
+    if (webdavUrl.trim().isNotEmpty) 'webdavUrl': normalizedWebDavUrl,
+    if (webdavUsername.trim().isNotEmpty) 'webdavUsername': webdavUsername.trim(),
+    if (webdavPassword.isNotEmpty) 'webdavPassword': webdavPassword,
+    if (webdavPath.trim().isNotEmpty) 'webdavPath': webdavPath.trim(),
     'baseline': baseline,
     'lastMsg': lastMsg,
   };
   factory SyncConfig.fromJson(dynamic raw) {
-    if (raw is! Map || raw['serverUrl'] is! String) return const SyncConfig();
+    if (raw is! Map) return const SyncConfig();
+    final rawMode = (raw['mode'] ?? '').toString().trim().toLowerCase();
+    final isWebDav = rawMode == 'webdav' ||
+        (rawMode.isEmpty && raw['webdavUrl'] is String && (raw['webdavUrl'] as String).trim().isNotEmpty);
+    if (!isWebDav && raw['serverUrl'] is! String) return const SyncConfig();
     return SyncConfig(
       on: raw['on'] == 1 ? 1 : 0,
-      serverUrl: raw['serverUrl'].toString().trim().replaceAll(
+      mode: isWebDav ? 'webdav' : 'server',
+      serverUrl: (raw['serverUrl'] ?? '').toString().trim().replaceAll(
         RegExp(r'/+$'),
         '',
       ),
       authCode: (raw['authCode'] ?? '').toString().trim(),
+      webdavUrl: (raw['webdavUrl'] ?? '').toString().trim().replaceAll(
+        RegExp(r'/+$'),
+        '',
+      ),
+      webdavUsername: (raw['webdavUsername'] ?? '').toString().trim(),
+      webdavPassword: (raw['webdavPassword'] ?? '').toString(),
+      webdavPath: (raw['webdavPath'] ?? '/zuoyetie/homework.json').toString().trim(),
       baseline: raw['baseline'] is Map<String, dynamic>
           ? raw['baseline'] as Map<String, dynamic>
           : const {},
@@ -691,6 +742,7 @@ class HomeworkDb {
     this.ai = const AiConfig(),
     this.update = const UpdatePrefs(),
     this.checkin = const CheckinData(),
+    this.control = const CentralControlConfig(),
   });
 
   final int version;
@@ -733,6 +785,20 @@ class HomeworkDb {
   final AiConfig ai;
   final UpdatePrefs update;
   final CheckinData checkin;
+  final CentralControlConfig control;
+
+  /// Effective AI readiness taking Central Control automatic takeover into account.
+  bool isAiReady(String type) {
+    if (control.isActive) {
+      if (!control.aiStatus.enabled) return false;
+      return type == 'asr' ? control.aiStatus.asrReady : control.aiStatus.llmReady;
+    }
+    return ai.isReady(type);
+  }
+
+  /// Whether cloud homework synchronization is actively enabled (either via Central Control takeover or manual sync).
+  bool get isEffectiveSyncActive =>
+      control.isActive || (sync.enabled && sync.isConfigured);
 
   factory HomeworkDb.blank() => const HomeworkDb();
 
@@ -794,6 +860,7 @@ class HomeworkDb {
     AiConfig? ai,
     UpdatePrefs? update,
     CheckinData? checkin,
+    CentralControlConfig? control,
   }) {
     return HomeworkDb(
       version: version ?? this.version,
@@ -813,17 +880,19 @@ class HomeworkDb {
       ai: ai ?? this.ai,
       update: update ?? this.update,
       checkin: checkin ?? this.checkin,
+      control: control ?? this.control,
     );
   }
 
-  /// Strips secrets (`sync` & `ai`) for JSON export and cloud sync.
+  /// Strips secrets (`sync`, `ai` & `control`) for JSON export and cloud sync.
   Map<String, dynamic> toSafeExportJson({
     bool includeSyncMeta = false,
     bool withImages = true,
   }) {
     final json = toJson(withImages: withImages)
       ..remove('sync')
-      ..remove('ai');
+      ..remove('ai')
+      ..remove('control');
 
     if (includeSyncMeta) {
       json['_exportedAt'] = DateTime.now().toUtc().toIso8601String();
@@ -901,6 +970,7 @@ class HomeworkDb {
       'ai': ai.toJson(),
       'update': update.toJson(),
       if (!checkin.isDefaultEmpty) 'checkin': checkin.toJson(),
+      if (control.enrolled) 'control': control.toJson(),
     };
   }
 
@@ -1098,6 +1168,7 @@ class HomeworkDb {
       ai: AiConfig.fromJson(raw['ai']),
       update: UpdatePrefs.fromJson(raw['update']),
       checkin: CheckinData.fromJson(raw['checkin']),
+      control: CentralControlConfig.fromJson(raw['control']),
     );
   }
 }

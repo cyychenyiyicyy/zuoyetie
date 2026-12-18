@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../../application/providers/central_control_controller.dart';
 import '../../../application/providers/homework_controller.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
@@ -87,9 +88,16 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
       _downloaded = null;
       _progress = null;
     });
-    final res = await ref
-        .read(updateRepositoryProvider)
-        .checkForUpdates(
+    final control = ref.read(homeworkControllerProvider).db.control;
+    UpdateCheckResult? managedRes;
+    if (control.isActive) {
+      await ref.read(centralControlControllerProvider.notifier).refreshState();
+      managedRes = ref
+          .read(centralControlControllerProvider.notifier)
+          .buildManagedUpdateCheckResult();
+    }
+    final res = managedRes ??
+        await ref.read(updateRepositoryProvider).checkForUpdates(
           includePreRelease: prefs.checkPreview,
           useMirror: prefs.useMirror,
           customMirror: prefs.customMirror,
@@ -121,6 +129,7 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
     final asset = _selectedAsset ?? _result?.recommendedAsset;
     if (asset == null || _downloading) return;
 
+    final control = ref.read(homeworkControllerProvider).db.control;
     setState(() {
       _downloading = true;
       _cancelRequested = false;
@@ -130,7 +139,9 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
         receivedBytes: 0,
         totalBytes: asset.size,
         bytesPerSecond: 0,
-        sourceLabel: prefs.useMirror ? '正在连接加速节点...' : '正在连接 GitHub...',
+        sourceLabel: control.isActive && asset.serverDownloadUrl.isNotEmpty
+            ? '正在连接集控服务器高速通道...'
+            : (prefs.useMirror ? '正在连接加速节点...' : '正在连接 GitHub...'),
       );
     });
 
@@ -143,6 +154,10 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
             destinationDir: destDir,
             useMirror: prefs.useMirror,
             customMirror: prefs.customMirror,
+            authBearerToken: control.isActive ? control.deviceToken : '',
+            preferServerDownload: control.isActive
+                ? control.updateDirective.preferServerDownload
+                : false,
             isCancelled: () => _cancelRequested,
             onProgress: (p) {
               if (mounted) {
@@ -230,7 +245,9 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
 
   @override
   Widget build(BuildContext context) {
-    final prefs = ref.watch(homeworkControllerProvider).db.update;
+    final hwState = ref.watch(homeworkControllerProvider);
+    final prefs = hwState.db.update;
+    final control = hwState.db.control;
     final ctrl = ref.read(homeworkControllerProvider.notifier);
     final t = ZuoyetieTokens.of(context);
     final res = _result;
@@ -287,6 +304,32 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
             ],
           ),
           const SizedBox(height: 8),
+          if (control.isActive)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: t.primaryContainer.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Icon(Icons.bolt_rounded, size: 17, color: t.onPrimaryContainer),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '集控更新通道（${control.orgName}）· 默认优先从集控服务器高速下载安装包',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: t.onPrimaryContainer,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           Material(
             type: MaterialType.transparency,
             child: Column(

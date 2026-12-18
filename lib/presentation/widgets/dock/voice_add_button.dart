@@ -76,10 +76,15 @@ class _VoiceAddButtonState extends ConsumerState<VoiceAddButton>
     final state = ref.read(homeworkControllerProvider);
     _ai = state.db.ai;
     _date = state.activeDate;
-    if (!_ai.isReady('asr')) {
+    if (state.db.control.isActive &&
+        !state.db.control.effectivePolicy.allowVoiceAi) {
+      showZuoyetieSnackBar(context, '学校集控已禁用语音口述添加作业', isError: true);
+      return;
+    }
+    if (!state.db.isAiReady('asr')) {
       showZuoyetieSnackBar(
         context,
-        '请先配置语音识别接口',
+        state.db.control.isActive ? '集控服务器暂未启用语音识别服务' : '请先配置语音识别接口',
         actionLabel: '去设置',
         onAction: widget.openSettings,
       );
@@ -144,7 +149,7 @@ class _VoiceAddButtonState extends ConsumerState<VoiceAddButton>
         return;
       }
       List<AiParsedItem> items = const [];
-      if (_ai.isReady('llm')) {
+      if (ref.read(homeworkControllerProvider).db.isAiReady('llm')) {
         try {
           items =
               (await ref

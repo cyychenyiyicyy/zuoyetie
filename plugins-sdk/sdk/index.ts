@@ -1,46 +1,159 @@
+/**
+ * @zuoyetie/plugin-sdk v2.0.0
+ * Full TypeScript types and MD3 declarative UI builders for Zuoyetie (作业帖) plugins.
+ * Zero runtime dependencies. Compatible with local import & Central Control remote push.
+ */
+
 export type PluginIconName =
   | 'extension'
+  | 'plugin'
   | 'calendar'
+  | 'schedule'
   | 'timer'
+  | 'countdown'
+  | 'cleaning'
   | 'duty'
   | 'checklist'
+  | 'task'
   | 'copy'
+  | 'export'
   | 'share'
+  | 'star'
   | 'sparkle'
+  | 'notifications'
   | 'bell'
   | 'book'
   | 'school'
   | 'dashboard'
   | 'analytics'
+  | 'chart'
+  | 'barChart'
+  | 'pieChart'
+  | 'settings'
   | 'tune'
   | 'rocket'
   | 'flag'
   | 'bolt'
   | 'info'
   | 'tree'
+  | 'park'
   | 'gift'
   | 'groups'
+  | 'team'
+  | 'person'
+  | 'student'
   | 'edit'
   | 'check'
+  | 'done'
   | 'refresh'
+  | 'sync'
   | 'sun'
+  | 'sunny'
   | 'weather'
+  | 'moon'
+  | 'night'
   | 'cloud'
+  | 'cloudy'
   | 'rain'
   | 'snow'
   | 'thermometer'
+  | 'temp'
   | 'air'
+  | 'wind'
   | 'clock'
-  | 'pin';
+  | 'time'
+  | 'alarm'
+  | 'pin'
+  | 'location'
+  | 'campaign'
+  | 'announce'
+  | 'warning'
+  | 'alert'
+  | 'error'
+  | 'verified'
+  | 'shield'
+  | 'lock'
+  | 'key'
+  | 'add'
+  | 'plus'
+  | 'remove'
+  | 'delete'
+  | 'search'
+  | 'filter'
+  | 'list'
+  | 'table'
+  | 'grid'
+  | 'timeline'
+  | 'trophy'
+  | 'award'
+  | 'celebration'
+  | 'heart'
+  | 'favorite'
+  | 'thumbUp'
+  | 'music'
+  | 'audio'
+  | 'mic'
+  | 'voice'
+  | 'volume'
+  | 'speaker'
+  | 'play'
+  | 'pause'
+  | 'stop'
+  | 'science'
+  | 'math'
+  | 'calculate'
+  | 'language'
+  | 'translate'
+  | 'palette'
+  | 'art'
+  | 'sports'
+  | 'link'
+  | 'open'
+  | 'download'
+  | 'upload'
+  | 'cloudSync'
+  | 'wifi'
+  | 'folder'
+  | 'file'
+  | 'note'
+  | 'tag'
+  | 'bookmark'
+  | 'help';
 
 export type PluginPermission =
   | 'homework:read'
+  | 'homework:write'
+  | 'subjects:read'
+  | 'checkin:read'
+  | 'checkin:write'
   | 'dock:page'
   | 'dock:button'
   | 'dock:capsule'
+  | 'banner:top'
+  | 'board:widget'
   | 'settings:register'
   | 'ui:notify'
+  | 'ui:modal'
+  | 'clipboard:write'
+  | 'storage:kv'
+  | 'network:fetch'
+  | 'timer:schedule'
+  | 'theme:read'
   | 'runtime:node';
+
+export type PluginTone = 'neutral' | 'primary' | 'secondary' | 'tertiary' | 'error';
+
+export type PluginSettingType =
+  | 'toggle'
+  | 'text'
+  | 'multiline'
+  | 'number'
+  | 'select'
+  | 'slider'
+  | 'time'
+  | 'color'
+  | 'list'
+  | 'action';
 
 export interface PluginSettingOption {
   value: string;
@@ -49,10 +162,10 @@ export interface PluginSettingOption {
 
 export interface PluginSettingSpec {
   key: string;
-  type: 'toggle' | 'text' | 'number' | 'select' | 'slider' | 'action';
+  type: PluginSettingType;
   label: string;
   subtitle?: string;
-  defaultValue?: string | number | boolean;
+  defaultValue?: string | number | boolean | string[];
   options?: PluginSettingOption[];
   min?: number;
   max?: number;
@@ -61,22 +174,45 @@ export interface PluginSettingSpec {
   actionLabel?: string;
 }
 
+export type PluginUiNodeType =
+  | 'column'
+  | 'row'
+  | 'wrap'
+  | 'grid'
+  | 'statGrid'
+  | 'card'
+  | 'tabs'
+  | 'accordion'
+  | 'scrollBox'
+  | 'spacer'
+  | 'statCard'
+  | 'section'
+  | 'notice'
+  | 'listTile'
+  | 'kvList'
+  | 'table'
+  | 'timeline'
+  | 'countdown'
+  | 'barChart'
+  | 'ringProgress'
+  | 'tagGroup'
+  | 'avatar'
+  | 'emptyState'
+  | 'badge'
+  | 'progress'
+  | 'divider'
+  | 'button'
+  | 'textInput'
+  | 'switchInput'
+  | 'sliderInput'
+  | 'selectInput'
+  | 'checkboxList'
+  | 'homeworkSummary'
+  | 'checkinSummary'
+  | 'text';
+
 export interface PluginUiNode {
-  type:
-    | 'column'
-    | 'row'
-    | 'wrap'
-    | 'statGrid'
-    | 'statCard'
-    | 'section'
-    | 'notice'
-    | 'listTile'
-    | 'text'
-    | 'badge'
-    | 'progress'
-    | 'divider'
-    | 'button'
-    | 'homeworkSummary';
+  type: PluginUiNodeType;
   props?: Record<string, unknown>;
   children?: PluginUiNode[];
 }
@@ -115,13 +251,16 @@ export interface PluginDockCapsuleSpec {
 }
 
 export interface ZuoyetiePluginManifest {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   id: string;
   name: string;
   version: string;
   author: string;
   description?: string;
   icon?: PluginIconName;
+  homepage?: string;
+  minAppVersion?: string;
+  tags?: string[];
   permissions: PluginPermission[];
   dockPages?: PluginDockPageSpec[];
   dockButtons?: PluginDockButtonSpec[];
@@ -131,15 +270,38 @@ export interface ZuoyetiePluginManifest {
   defaultEnabled?: boolean;
 }
 
+export interface HomeworkItemPayload {
+  id: string;
+  book: string;
+  detail: string;
+  due: string;
+  note: string;
+  ts: number;
+}
+
 export interface PluginRuntimeRequest {
   pluginId: string;
   actionId: string;
   payload: {
-    params: Record<string, unknown>;
+    params: Record<string, unknown> & { form?: Record<string, unknown> };
     activeDate: string;
     settings: Record<string, unknown>;
+    storage: Record<string, unknown>;
     homeworkCount: number;
     subjectCount: number;
+    homework?: Record<string, HomeworkItemPayload[]>;
+    checkin?: {
+      leaveSeats: number[];
+      registeredItems: string[];
+      missingByItem: Record<string, number[]>;
+    };
+    context?: {
+      theme: string;
+      scale: number;
+      orgName: string;
+      className: string;
+      enrolled: boolean;
+    };
   };
 }
 
@@ -151,15 +313,27 @@ export interface PluginActionResult {
   modalTitle?: string;
   modalBody?: PluginUiNode;
   settingPatches?: Record<string, unknown>;
+  storagePatches?: Record<string, unknown>;
+  addHomework?: {
+    subject: string;
+    book: string;
+    detail?: string;
+    due?: string;
+    note?: string;
+    date?: string;
+  };
+  navigateDate?: string;
+  pageBodyOverride?: PluginUiNode;
+  overridePageKey?: string;
 }
 
 export function definePlugin(
-  manifest: Omit<ZuoyetiePluginManifest, 'schemaVersion'>,
+  manifest: Omit<ZuoyetiePluginManifest, 'schemaVersion'> & { schemaVersion?: 1 | 2 },
 ): ZuoyetiePluginManifest {
-  return { schemaVersion: 1, ...manifest };
+  return { schemaVersion: 2, ...manifest };
 }
 
-/** Ergonomic unified-style UI builders matching Zuoyetie MD3 tokens. */
+/** Ergonomic unified Material Design 3 declarative UI builders matching Zuoyetie tokens. */
 export const ui = {
   column(children: PluginUiNode[], gap = 14): PluginUiNode {
     return { type: 'column', props: { gap }, children };
@@ -167,15 +341,50 @@ export const ui = {
   row(children: PluginUiNode[], gap = 10): PluginUiNode {
     return { type: 'row', props: { gap }, children };
   },
-  statGrid(children: PluginUiNode[]): PluginUiNode {
-    return { type: 'statGrid', children };
+  wrap(children: PluginUiNode[], gap = 10): PluginUiNode {
+    return { type: 'wrap', props: { gap }, children };
+  },
+  grid(children: PluginUiNode[], columns = 3, gap = 14): PluginUiNode {
+    return { type: 'grid', props: { columns, gap }, children };
+  },
+  statGrid(children: PluginUiNode[], columns = 4): PluginUiNode {
+    return { type: 'statGrid', props: { columns }, children };
+  },
+  card(
+    children: PluginUiNode[],
+    variant: 'filled' | 'outlined' | 'primary' = 'filled',
+  ): PluginUiNode {
+    return { type: 'card', props: { variant }, children };
+  },
+  tabs(
+    tabs: Array<{ label: string; icon?: PluginIconName; body: PluginUiNode }>,
+  ): PluginUiNode {
+    return {
+      type: 'tabs',
+      children: tabs.map((t) => ({
+        ...t.body,
+        props: { ...(t.body.props || {}), label: t.label, icon: t.icon },
+      })),
+    };
+  },
+  accordion(
+    props: { title: string; subtitle?: string; icon?: PluginIconName; expanded?: boolean },
+    children: PluginUiNode[],
+  ): PluginUiNode {
+    return { type: 'accordion', props, children };
+  },
+  scrollBox(children: PluginUiNode[], maxHeight = 260): PluginUiNode {
+    return { type: 'scrollBox', props: { maxHeight }, children };
+  },
+  spacer(height = 12): PluginUiNode {
+    return { type: 'spacer', props: { height } };
   },
   statCard(props: {
     icon: PluginIconName;
     label: string;
     value: string;
     hint?: string;
-    tone?: 'primary' | 'secondary' | 'tertiary';
+    tone?: 'primary' | 'secondary' | 'tertiary' | 'error';
   }): PluginUiNode {
     return { type: 'statCard', props };
   },
@@ -189,8 +398,80 @@ export const ui = {
     title: string;
     body?: string;
     icon?: PluginIconName;
+    tone?: 'primary' | 'tertiary' | 'error';
   }): PluginUiNode {
     return { type: 'notice', props };
+  },
+  listTile(props: {
+    title: string;
+    subtitle?: string;
+    icon?: PluginIconName;
+    badge?: string;
+    tone?: PluginTone;
+    actionId?: string;
+    actionParams?: Record<string, unknown>;
+  }): PluginUiNode {
+    return { type: 'listTile', props };
+  },
+  kvList(items: Array<{ key: string; value: string }>): PluginUiNode {
+    return { type: 'kvList', props: { items } };
+  },
+  table(columns: string[], rows: string[][]): PluginUiNode {
+    return { type: 'table', props: { columns, rows } };
+  },
+  timeline(
+    items: Array<{
+      time: string;
+      title: string;
+      subtitle?: string;
+      status?: 'done' | 'active' | 'upcoming';
+    }>,
+  ): PluginUiNode {
+    return { type: 'timeline', props: { items } };
+  },
+  countdown(props: {
+    title: string;
+    subtitle?: string;
+    targetDate?: string;
+    fallbackDays?: number | string;
+  }): PluginUiNode {
+    return { type: 'countdown', props };
+  },
+  barChart(
+    items: Array<{ label: string; value: number | string; display?: string }>,
+  ): PluginUiNode {
+    return { type: 'barChart', props: { items } };
+  },
+  ringProgress(props: {
+    value: number | string;
+    label: string;
+    hint?: string;
+  }): PluginUiNode {
+    return { type: 'ringProgress', props };
+  },
+  tagGroup(
+    tags: Array<string | { label: string; tone?: PluginTone }>,
+  ): PluginUiNode {
+    return { type: 'tagGroup', props: { tags } };
+  },
+  avatar(props: { label: string; icon?: PluginIconName }): PluginUiNode {
+    return { type: 'avatar', props };
+  },
+  emptyState(props: {
+    title: string;
+    subtitle?: string;
+    icon?: PluginIconName;
+  }): PluginUiNode {
+    return { type: 'emptyState', props };
+  },
+  badge(text: string, tone?: PluginTone): PluginUiNode {
+    return { type: 'badge', props: { text, tone } };
+  },
+  progress(value: number | string): PluginUiNode {
+    return { type: 'progress', props: { value } };
+  },
+  divider(): PluginUiNode {
+    return { type: 'divider' };
   },
   button(props: {
     label: string;
@@ -201,10 +482,63 @@ export const ui = {
   }): PluginUiNode {
     return { type: 'button', props };
   },
+  textInput(props: {
+    name: string;
+    label: string;
+    placeholder?: string;
+    defaultValue?: string;
+    multiline?: boolean;
+  }): PluginUiNode {
+    return { type: 'textInput', props };
+  },
+  switchInput(props: {
+    name: string;
+    label: string;
+    subtitle?: string;
+    storageKey?: string;
+    defaultValue?: boolean;
+  }): PluginUiNode {
+    return { type: 'switchInput', props };
+  },
+  sliderInput(props: {
+    name: string;
+    label: string;
+    min?: number;
+    max?: number;
+    defaultValue?: number;
+  }): PluginUiNode {
+    return { type: 'sliderInput', props };
+  },
+  selectInput(props: {
+    name: string;
+    label: string;
+    options: PluginSettingOption[];
+    defaultValue?: string;
+  }): PluginUiNode {
+    return { type: 'selectInput', props };
+  },
+  checkboxList(props: {
+    storageKey?: string;
+    items: Array<{ id: string; label: string; subtitle?: string }>;
+  }): PluginUiNode {
+    return { type: 'checkboxList', props };
+  },
   homeworkSummary(): PluginUiNode {
     return { type: 'homeworkSummary' };
   },
-  text(text: string, opts?: { size?: number; bold?: boolean; muted?: boolean }): PluginUiNode {
+  checkinSummary(): PluginUiNode {
+    return { type: 'checkinSummary' };
+  },
+  text(
+    text: string,
+    opts?: { size?: number; bold?: boolean; muted?: boolean },
+  ): PluginUiNode {
     return { type: 'text', props: { text, ...opts } };
   },
 };
+
+export declare function readRuntimeRequest(): Promise<PluginRuntimeRequest>;
+export declare function respond(result: PluginActionResult): void;
+export declare function defineRuntime(
+  handler: (req: PluginRuntimeRequest) => PluginActionResult | Promise<PluginActionResult>,
+): Promise<void>;

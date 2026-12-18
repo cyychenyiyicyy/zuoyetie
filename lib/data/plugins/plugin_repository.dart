@@ -8,10 +8,12 @@ class PersistedPluginState {
   const PersistedPluginState({
     this.enabledMap = const <String, bool>{},
     this.settingsMap = const <String, Map<String, dynamic>>{},
+    this.storageMap = const <String, Map<String, dynamic>>{},
   });
 
   final Map<String, bool> enabledMap;
   final Map<String, Map<String, dynamic>> settingsMap;
+  final Map<String, Map<String, dynamic>> storageMap;
 
   factory PersistedPluginState.fromJson(dynamic raw) {
     if (raw is! Map) return const PersistedPluginState();
@@ -21,22 +23,29 @@ class PersistedPluginState {
         if (e.value is bool) enabled[e.key.toString()] = e.value as bool;
       }
     }
-    final settings = <String, Map<String, dynamic>>{};
-    if (raw['settings'] is Map) {
-      for (final e in (raw['settings'] as Map).entries) {
-        if (e.value is Map) {
-          settings[e.key.toString()] = Map<String, dynamic>.from(
-            e.value as Map,
-          );
+    Map<String, Map<String, dynamic>> parseNested(dynamic src) {
+      final out = <String, Map<String, dynamic>>{};
+      if (src is Map) {
+        for (final e in src.entries) {
+          if (e.value is Map) {
+            out[e.key.toString()] = Map<String, dynamic>.from(e.value as Map);
+          }
         }
       }
+      return out;
     }
-    return PersistedPluginState(enabledMap: enabled, settingsMap: settings);
+
+    return PersistedPluginState(
+      enabledMap: enabled,
+      settingsMap: parseNested(raw['settings']),
+      storageMap: parseNested(raw['storage']),
+    );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'enabled': enabledMap,
     'settings': settingsMap,
+    if (storageMap.isNotEmpty) 'storage': storageMap,
   };
 }
 
@@ -82,6 +91,14 @@ class PluginRepository {
   Future<bool> removeDiskPlugin(String pluginId, {String? sourceDir}) async {
     final dir = await pluginsDirProvider();
     return storage_impl.deleteDiskPlugin(dir, pluginId, sourceDir: sourceDir);
+  }
+
+  /// Atomically installs a remote plugin bundle delivered by Central Control.
+  Future<ZuoyetiePluginManifest?> installFromBundle(
+    Map<String, dynamic> bundle,
+  ) async {
+    final dir = await pluginsDirProvider();
+    return storage_impl.installPluginFromBundle(dir, bundle);
   }
 
   /// Invokes a TypeScript/JS plugin's compiled `runtime.js` via Node when

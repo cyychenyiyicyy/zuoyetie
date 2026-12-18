@@ -1,33 +1,50 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "community.study-sprint",
   "name": "自习冲刺与专注计次",
-  "version": "1.0.0",
-  "author": "Zuoyetie TypeScript SDK Example",
-  "description": "演示用 TypeScript 注册底栏胶囊切页、底栏按钮、统一风格 UI 与动态 Node 运行时。",
+  "version": "2.0.0",
+  "author": "Zuoyetie Plugin SDK v2",
+  "description": "展示 v2 选项卡、交互式核对清单、实时倒计时、私有存储与 Node 运行时联动。",
   "icon": "rocket",
+  "tags": ["自习", "专注", "打卡"],
   "permissions": [
     "homework:read",
     "dock:page",
     "dock:button",
+    "dock:capsule",
     "settings:register",
     "ui:notify",
+    "ui:modal",
+    "storage:kv",
+    "theme:read",
     "runtime:node"
   ],
   "runtimeScript": "runtime.mjs",
+  "dockCapsules": [
+    {
+      "id": "sprint-pill",
+      "icon": "rocket",
+      "title": "自习 {{storage.completedRounds}} 轮",
+      "subtitle": "每轮 {{settings.focusMinutes}} 分",
+      "tone": "secondary",
+      "actionId": "openPage",
+      "actionParams": { "pageKey": "community.study-sprint::sprint" }
+    }
+  ],
   "dockPages": [
     {
       "id": "sprint",
       "label": "自习冲刺",
       "icon": "rocket",
       "title": "晚自习专注冲刺台",
-      "subtitle": "结合今日作业量规划每节自习节奏",
+      "subtitle": "{{control.orgName}} · {{control.className}} · {{date.display}}",
       "body": {
         "type": "column",
         "props": { "gap": 14 },
         "children": [
           {
             "type": "statGrid",
+            "props": { "columns": 3 },
             "children": [
               {
                 "type": "statCard",
@@ -44,8 +61,8 @@
                 "props": {
                   "icon": "check",
                   "label": "已完成冲刺轮次",
-                  "value": "{{settings.completedRounds}} 轮",
-                  "hint": "点击下方按钮自动累加",
+                  "value": "{{storage.completedRounds}} / {{settings.dailyGoal}} 轮",
+                  "hint": "进度自动保存在插件私有存储",
                   "tone": "secondary"
                 }
               },
@@ -62,39 +79,76 @@
             ]
           },
           {
-            "type": "section",
-            "props": { "title": "快捷控制", "icon": "bolt" },
+            "type": "tabs",
             "children": [
               {
-                "type": "row",
-                "props": { "gap": 10 },
+                "type": "column",
+                "props": { "label": "冲刺控制", "icon": "bolt", "gap": 12 },
                 "children": [
                   {
-                    "type": "button",
-                    "props": {
-                      "label": "完成一轮冲刺 (+1)",
-                      "icon": "check",
-                      "variant": "filled",
-                      "actionId": "completeRound"
-                    }
+                    "type": "section",
+                    "props": { "title": "快捷控制与目标进度", "icon": "rocket", "badge": "{{settings.sprintPhase}}" },
+                    "children": [
+                      {
+                        "type": "row",
+                        "props": { "gap": 10 },
+                        "children": [
+                          {
+                            "type": "button",
+                            "props": {
+                              "label": "完成一轮冲刺 (+1)",
+                              "icon": "check",
+                              "variant": "filled",
+                              "actionId": "completeRound"
+                            }
+                          },
+                          {
+                            "type": "button",
+                            "props": {
+                              "label": "生成今晚学习简报",
+                              "icon": "analytics",
+                              "variant": "tonal",
+                              "actionId": "buildReport"
+                            }
+                          },
+                          {
+                            "type": "button",
+                            "props": {
+                              "label": "重置今日轮次",
+                              "icon": "refresh",
+                              "variant": "outlined",
+                              "actionId": "resetRounds"
+                            }
+                          }
+                        ]
+                      }
+                    ]
                   },
                   {
-                    "type": "button",
-                    "props": {
-                      "label": "重置今日轮次",
-                      "icon": "refresh",
-                      "variant": "outlined",
-                      "actionId": "resetRounds"
-                    }
+                    "type": "section",
+                    "props": { "title": "晚自习节奏检查项", "icon": "checklist" },
+                    "children": [
+                      {
+                        "type": "checkboxList",
+                        "props": {
+                          "storageKey": "sprint_checklist",
+                          "items": [
+                            { "id": "desk", "label": "桌面清理完成，只留本节作业资料", "subtitle": "开场前 2 分钟" },
+                            { "id": "hard", "label": "优先攻克数学/理科重点作业", "subtitle": "精力最集中阶段" },
+                            { "id": "recite", "label": "整理错题与明早背诵任务", "subtitle": "收尾前 15 分钟" }
+                          ]
+                        }
+                      }
+                    ]
                   }
                 ]
+              },
+              {
+                "type": "section",
+                "props": { "label": "今日作业对照", "icon": "book", "title": "今日作业清单", "badge": "{{homework.totalCount}} 项" },
+                "children": [{ "type": "homeworkSummary" }]
               }
             ]
-          },
-          {
-            "type": "section",
-            "props": { "title": "今日作业对照", "icon": "checklist" },
-            "children": [{ "type": "homeworkSummary" }]
           }
         ]
       }
@@ -120,10 +174,21 @@
       "step": 5
     },
     {
-      "key": "completedRounds",
+      "key": "dailyGoal",
       "type": "number",
-      "label": "已完成轮次",
-      "defaultValue": 0
+      "label": "每日目标冲刺轮次",
+      "defaultValue": 4
+    },
+    {
+      "key": "sprintPhase",
+      "type": "select",
+      "label": "自习时段",
+      "defaultValue": "晚自习",
+      "options": [
+        { "value": "午间自习", "label": "午间自习" },
+        { "value": "晚自习", "label": "晚自习" },
+        { "value": "考前冲刺", "label": "考前冲刺" }
+      ]
     }
   ]
 }

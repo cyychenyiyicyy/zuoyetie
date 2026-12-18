@@ -6,13 +6,17 @@ import '../../domain/entities/checkin_models.dart';
 import '../../domain/entities/homework_db.dart';
 import '../../domain/entities/homework_item.dart';
 import '../../domain/repositories/cloud_sync_repository.dart';
+import 'webdav_sync_repository.dart';
 
 /// A class shares only homework and subject identities. Keep the last agreed
 /// snapshot locally so deletion is distinguishable from an offline addition.
 class ServerCloudSyncRepository implements CloudSyncRepository {
   ServerCloudSyncRepository({http.Client? client})
-    : _client = client ?? http.Client();
+    : _client = client ?? http.Client() {
+    _webdav = WebDavSyncRepository(client: _client);
+  }
   final http.Client _client;
+  late final WebDavSyncRepository _webdav;
   void close() => _client.close();
 
   static Map<String, dynamic> payload(HomeworkDb db) => {
@@ -199,17 +203,18 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
     return List<String>.unmodifiable(list);
   }
 
-  Future<http.Response> _request(
-    SyncConfig config, [
+  Future<http.Response> _requestEndpoint({
+    required String url,
+    required String bearerToken,
     Map<String, dynamic>? body,
-  ]) {
+  }) {
     final req =
         http.Request(
             body == null ? 'GET' : 'PUT',
-            Uri.parse('${config.serverUrl}/v1/homework'),
+            Uri.parse(url),
           )
           ..followRedirects = false
-          ..headers['Authorization'] = 'Bearer ${config.authCode}';
+          ..headers['Authorization'] = 'Bearer $bearerToken';
     if (body != null) {
       req.headers['Content-Type'] = 'application/json';
       req.bodyBytes = utf8.encode(jsonEncode(body));
@@ -223,7 +228,7 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
   static CloudSyncResult _failure(int status) => CloudSyncResult(
     ok: false,
     message: switch (status) {
-      401 || 403 => '授权码无效，请重新输入',
+      401 || 403 => '凭证无效或已被吊销，请重新连接',
       429 => '授权尝试过多，请稍后再试',
       413 => '班级作业已超过服务端容量',
       409 => '其他设备正在修改，请稍后重试',
@@ -233,14 +238,51 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
 
   @override
   Future<CloudSyncResult> synchronize(HomeworkDb db) async {
+    // 1. Automatic Central Control Takeover
+    if (db.control.isActive) {
+      return _synchronizeServerEndpoint(
+        db: db,
+        endpointUrl: '${db.control.normalizedServerUrl}/api/v1/device/homework',
+        bearerToken: db.control.deviceToken,
+        readOnly: db.control.effectivePolicy.readOnlyMode,
+        labelPrefix: '集控已同步',
+      );
+    }
+
+    // 2. Standalone WebDAV Cloud Sync
     final config = db.sync;
+    if (config.isWebDavMode) {
+      return _webdav.synchronize(db);
+    }
+
+    // 3. Standalone Custom Sync Server
     if (!config.isConfigured) {
       return const CloudSyncResult(ok: false, message: '请填写 HTTPS 地址和授权码');
     }
+    return _synchronizeServerEndpoint(
+      db: db,
+      endpointUrl: '${config.serverUrl}/v1/homework',
+      bearerToken: config.authCode,
+      readOnly: false,
+      labelPrefix: '已同步',
+    );
+  }
+
+  Future<CloudSyncResult> _synchronizeServerEndpoint({
+    required HomeworkDb db,
+    required String endpointUrl,
+    required String bearerToken,
+    required bool readOnly,
+    required String labelPrefix,
+  }) async {
+    final config = db.sync;
     try {
       final previous = HomeworkDb.fromJson(config.baseline);
       for (var attempt = 0; attempt < 3; attempt++) {
-        final response = await _request(config);
+        final response = await _requestEndpoint(
+          url: endpointUrl,
+          bearerToken: bearerToken,
+        );
         if (response.statusCode != 200) return _failure(response.statusCode);
         final raw = jsonDecode(utf8.decode(response.bodyBytes));
         if (raw is! Map<String, dynamic> ||
@@ -253,17 +295,18 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
         final remote = HomeworkDb.fromJson(raw);
         final (merged, added) = mergeRemoteDays(db, remote, previous: previous);
         final next = payload(merged);
-        if (computeSyncHash(remote) != jsonEncode(next)) {
-          final result = await _request(config, {
-            ...next,
-            'revision': raw['revision'],
-          });
+        if (!readOnly && computeSyncHash(remote) != jsonEncode(next)) {
+          final result = await _requestEndpoint(
+            url: endpointUrl,
+            bearerToken: bearerToken,
+            body: {...next, 'revision': raw['revision']},
+          );
           if (result.statusCode == 409) continue;
           if (result.statusCode != 200) return _failure(result.statusCode);
         }
         return CloudSyncResult(
           ok: true,
-          message: added > 0 ? '已同步，新增 $added 条作业' : '已同步',
+          message: added > 0 ? '$labelPrefix，新增 $added 条作业' : labelPrefix,
           mergedDb: merged.copyWith(sync: config.copyWith(baseline: next)),
           addedCount: added,
         );

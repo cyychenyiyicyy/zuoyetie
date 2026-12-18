@@ -11,6 +11,8 @@ import '../../../application/providers/homework_controller.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/id_generator.dart';
+import '../../../data/repositories/webdav_sync_repository.dart';
+import '../../../domain/entities/central_control_models.dart';
 import '../../../domain/entities/homework_db.dart';
 import '../../common/modal_dialog_helper.dart';
 import '../../common/zuoyetie_snackbar.dart';
@@ -54,8 +56,13 @@ const String _kAiConfigExampleJson = '''{
 /// - Scheme 1: OpenAI-compatible LLM & ASR multi-provider with ordered fallback + JSON import/export
 /// - Scheme 2: Self-hosted Cloud Server (Server URL + Auth Code)
 class CloudAiSettingsSection extends ConsumerStatefulWidget {
-  const CloudAiSettingsSection({super.key, this.aiOnly = false});
+  const CloudAiSettingsSection({
+    super.key,
+    this.aiOnly = false,
+    this.onOpenCentralControl,
+  });
   final bool aiOnly;
+  final VoidCallback? onOpenCentralControl;
 
   @override
   ConsumerState<CloudAiSettingsSection> createState() =>
@@ -66,12 +73,19 @@ class _CloudAiSettingsSectionState
     extends ConsumerState<CloudAiSettingsSection> {
   bool _busy = false;
   String _aiMsg = '';
+  String _webdavMsg = '';
   bool _obscureAuthCode = true;
+  bool _obscureWebdavPass = true;
+  String _syncModeDraft = 'server';
 
   final TextEditingController _cloudUrlCtrl = TextEditingController();
   final TextEditingController _cloudAuthCtrl = TextEditingController();
   final TextEditingController _syncUrl = TextEditingController();
   final TextEditingController _syncCode = TextEditingController();
+  final TextEditingController _webdavUrlCtrl = TextEditingController();
+  final TextEditingController _webdavUserCtrl = TextEditingController();
+  final TextEditingController _webdavPassCtrl = TextEditingController();
+  final TextEditingController _webdavPathCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -85,6 +99,13 @@ class _CloudAiSettingsSectionState
     _cloudAuthCtrl.text = db.ai.cloudAuthCode;
     _syncUrl.text = db.sync.serverUrl;
     _syncCode.text = db.sync.authCode;
+    _syncModeDraft = db.sync.mode;
+    _webdavUrlCtrl.text = db.sync.webdavUrl;
+    _webdavUserCtrl.text = db.sync.webdavUsername;
+    _webdavPassCtrl.text = db.sync.webdavPassword;
+    _webdavPathCtrl.text = db.sync.webdavPath.isNotEmpty
+        ? db.sync.webdavPath
+        : '/zuoyetie/homework.json';
   }
 
   @override
@@ -93,6 +114,10 @@ class _CloudAiSettingsSectionState
     _cloudAuthCtrl.dispose();
     _syncUrl.dispose();
     _syncCode.dispose();
+    _webdavUrlCtrl.dispose();
+    _webdavUserCtrl.dispose();
+    _webdavPassCtrl.dispose();
+    _webdavPathCtrl.dispose();
     super.dispose();
   }
 
@@ -565,6 +590,155 @@ class _CloudAiSettingsSectionState
     );
   }
 
+  Widget _buildCentralTakeoverCard({
+    required CentralControlConfig control,
+    required bool isAi,
+    required HomeworkState hwState,
+    required HomeworkController ctrl,
+    required ZuoyetieTokens t,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    return Card(
+      key: ValueKey(isAi ? 'central-takeover-ai' : 'central-takeover-sync'),
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: cs.primaryContainer.withValues(alpha: t.isDark ? 0.36 : 0.48),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: cs.primary.withValues(alpha: 0.35)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: cs.primary,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    isAi ? Icons.auto_awesome_rounded : Icons.cloud_done_rounded,
+                    color: cs.onPrimary,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        isAi ? 'AI 服务已由集控中心自动接管' : '云同步服务已由集控中心自动接管',
+                        style: TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '当前服务：${control.displayServiceTitle}（手动设置已锁定）',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: cs.surface,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(Icons.lock_rounded, size: 14, color: cs.primary),
+                      const SizedBox(width: 4),
+                      Text(
+                        '集控托管',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: cs.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text(
+              isAi
+                  ? (control.aiStatus.enabled
+                        ? '语音转写（ASR: ${control.aiStatus.asrReady ? control.aiStatus.asrModel : '未启用'}）与作业整理模型（LLM: ${control.aiStatus.llmReady ? control.aiStatus.llmModel : '未启用'}）均由学校集控服务器统一代理。如需恢复自行配置，请先退出集控。'
+                        : '集控服务器当前未开启云端 AI 服务。加入集控状态下不可手动填写个人接口，请联系管理员在集控后台开启 AI 代理。')
+                  : '本机作业、科目与登记数据自动与集控班级「${control.className}」双向同步（当前状态：${hwState.syncStatusText}）。如需切换为 WebDAV 或自建同步服务器，请先退出集控。',
+              style: TextStyle(
+                fontSize: 13,
+                color: cs.onSurfaceVariant,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: <Widget>[
+                if (!isAi)
+                  FilledButton.tonalIcon(
+                    onPressed: hwState.syncStatus == SyncIndicatorStatus.syncing
+                        ? null
+                        : () => ctrl.syncNow(),
+                    icon: const Icon(Icons.sync_rounded, size: 18),
+                    label: const Text('立即同步班级作业'),
+                  ),
+                if (widget.onOpenCentralControl != null)
+                  FilledButton.icon(
+                    onPressed: widget.onOpenCentralControl,
+                    icon: const Icon(Icons.admin_panel_settings_rounded, size: 18),
+                    label: const Text('前往集控中心'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _testWebDav(HomeworkDb db) async {
+    final cfg = db.sync.copyWith(
+      mode: 'webdav',
+      webdavUrl: _webdavUrlCtrl.text.trim().replaceAll(RegExp(r'/+$'), ''),
+      webdavUsername: _webdavUserCtrl.text.trim(),
+      webdavPassword: _webdavPassCtrl.text,
+      webdavPath: _webdavPathCtrl.text.trim(),
+    );
+    setState(() {
+      _busy = true;
+      _webdavMsg = '正在测试 WebDAV 连接...';
+    });
+    final repo = WebDavSyncRepository();
+    try {
+      final res = await repo.testConnection(cfg);
+      if (mounted) {
+        setState(() => _webdavMsg = res.message);
+        showZuoyetieSnackBar(context, res.message, isError: !res.ok);
+      }
+    } finally {
+      repo.close();
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final hwState = ref.watch(homeworkControllerProvider);
@@ -573,100 +747,287 @@ class _CloudAiSettingsSectionState
     final ctrl = ref.read(homeworkControllerProvider.notifier);
     final t = ZuoyetieTokens.of(context);
 
+    // Automatic Central Control Takeover: lock both Cloud Sync & AI when enrolled!
+    if (db.control.isActive) {
+      return _buildCentralTakeoverCard(
+        control: db.control,
+        isAi: widget.aiOnly,
+        hwState: hwState,
+        ctrl: ctrl,
+        t: t,
+      );
+    }
+
     if (!widget.aiOnly) {
-      return _SectionBox(
-        title: '连接班级',
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('请使用与手机相同的地址和授权码。连接后会合并并上传本机所有日期的作业和科目。'),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _syncUrl,
-              onChanged: (_) {
-                if (_syncCode.text == db.sync.authCode) {
-                  _syncCode.clear();
-                }
-              },
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.dns_outlined),
-                labelText: '服务端地址',
-                hintText: 'https://homework.example.org',
+      final isWebDav = _syncModeDraft == 'webdav';
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          SegmentedButton<String>(
+            showSelectedIcon: false,
+            segments: const <ButtonSegment<String>>[
+              ButtonSegment<String>(
+                value: 'webdav',
+                icon: Icon(Icons.cloud_queue_rounded, size: 18),
+                label: Text('WebDAV 通用云同步'),
               ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _syncCode,
-              obscureText: true,
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.key_rounded),
-                labelText: '授权码',
+              ButtonSegment<String>(
+                value: 'server',
+                icon: Icon(Icons.dns_outlined, size: 18),
+                label: Text('独立同步服务器'),
               ),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 10,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                FilledButton.icon(
-                  icon: const Icon(Icons.sync),
-                  label: const Text('连接并同步'),
-                  onPressed: hwState.syncStatus == SyncIndicatorStatus.syncing
-                      ? null
-                      : () async {
-                          final url = _syncUrl.text.trim().replaceAll(
-                            RegExp(r'/+$'),
-                            '',
-                          );
-                          final code = _syncCode.text.trim();
-                          final config = SyncConfig(
-                            serverUrl: url,
-                            authCode: code,
-                            on: 1,
-                            baseline:
-                                db.sync.serverUrl == url &&
-                                    db.sync.authCode == code
-                                ? db.sync.baseline
-                                : const {},
-                          );
-                          if (!config.isConfigured) {
-                            showZuoyetieSnackBar(
-                              context,
-                              '请填写完整 HTTPS 地址和授权码',
-                              isError: true,
-                            );
-                            return;
-                          }
-                          await ctrl.updateSyncConfig(config);
-                        },
-                ),
-                if (db.sync.enabled)
-                  TextButton(
-                    onPressed: () =>
-                        ctrl.updateSyncConfig(db.sync.copyWith(on: 0)),
-                    child: const Text('暂停同步'),
+            ],
+            selected: <String>{_syncModeDraft},
+            onSelectionChanged: (next) {
+              if (next.isNotEmpty) {
+                setState(() {
+                  _syncModeDraft = next.first;
+                  _webdavMsg = '';
+                });
+              }
+            },
+          ),
+          const SizedBox(height: 14),
+          if (isWebDav)
+            _SectionBox(
+              title: 'WebDAV 通用云同步（坚果云 / Nextcloud / AList / NAS）',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(
+                    '支持任意标准 WebDAV 服务，自动进行三方安全合并同步，无需部署专用服务端。',
+                    style: TextStyle(fontSize: 13, color: t.onSurfaceVariant),
                   ),
-                Text(
-                  hwState.syncStatus == SyncIndicatorStatus.error
-                      ? db.sync.lastMsg
-                      : hwState.syncStatusText,
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const ValueKey('webdav-url-input'),
+                    controller: _webdavUrlCtrl,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.cloud_outlined),
+                      labelText: 'WebDAV 服务器地址',
+                      hintText: '例如：https://dav.jianguoyun.com/dav',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('webdav-user-input'),
+                          controller: _webdavUserCtrl,
+                          decoration: const InputDecoration(
+                            prefixIcon: Icon(Icons.person_outline_rounded),
+                            labelText: '用户名 / 账号',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('webdav-pass-input'),
+                          controller: _webdavPassCtrl,
+                          obscureText: _obscureWebdavPass,
+                          decoration: InputDecoration(
+                            prefixIcon: const Icon(Icons.key_rounded),
+                            labelText: '密码 / 应用专用密码',
+                            isDense: true,
+                            suffixIcon: IconButton(
+                              onPressed: () => setState(
+                                () => _obscureWebdavPass = !_obscureWebdavPass,
+                              ),
+                              icon: Icon(
+                                _obscureWebdavPass
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                                size: 18,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const ValueKey('webdav-path-input'),
+                    controller: _webdavPathCtrl,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.folder_outlined),
+                      labelText: '远端同步文件路径',
+                      hintText: '/zuoyetie/homework.json',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: <Widget>[
+                      FilledButton.icon(
+                        key: const ValueKey('webdav-connect-btn'),
+                        icon: const Icon(Icons.sync_rounded),
+                        label: const Text('连接并同步 WebDAV'),
+                        onPressed:
+                            hwState.syncStatus == SyncIndicatorStatus.syncing ||
+                                _busy
+                            ? null
+                            : () async {
+                                final url = _webdavUrlCtrl.text
+                                    .trim()
+                                    .replaceAll(RegExp(r'/+$'), '');
+                                final path = WebDavSyncRepository
+                                    .normalizeRemotePath(_webdavPathCtrl.text);
+                                final config = db.sync.copyWith(
+                                  on: 1,
+                                  mode: 'webdav',
+                                  webdavUrl: url,
+                                  webdavUsername: _webdavUserCtrl.text.trim(),
+                                  webdavPassword: _webdavPassCtrl.text,
+                                  webdavPath: path,
+                                  baseline:
+                                      db.sync.mode == 'webdav' &&
+                                          db.sync.webdavUrl == url &&
+                                          db.sync.webdavPath == path
+                                      ? db.sync.baseline
+                                      : const <String, dynamic>{},
+                                );
+                                if (!config.isWebDavConfigured) {
+                                  showZuoyetieSnackBar(
+                                    context,
+                                    '请填写有效的 WebDAV 地址（以 http:// 或 https:// 开头）',
+                                    isError: true,
+                                  );
+                                  return;
+                                }
+                                await ctrl.updateSyncConfig(config);
+                              },
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : () => _testWebDav(db),
+                        icon: const Icon(Icons.bolt_rounded, size: 17),
+                        label: const Text('测试连接'),
+                      ),
+                      if (db.sync.enabled && db.sync.isWebDavMode)
+                        TextButton(
+                          onPressed: () =>
+                              ctrl.updateSyncConfig(db.sync.copyWith(on: 0)),
+                          child: const Text('暂停同步'),
+                        ),
+                      Text(
+                        _webdavMsg.isNotEmpty
+                            ? _webdavMsg
+                            : (hwState.syncStatus == SyncIndicatorStatus.error
+                                  ? db.sync.lastMsg
+                                  : hwState.syncStatusText),
+                        style: TextStyle(fontSize: 12.5, color: t.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            )
+          else
+            _SectionBox(
+              title: '连接独立同步服务器',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('适用于独立单班同步；如需全校多班集控管理，请前往「集控中心」。'),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _syncUrl,
+                    onChanged: (_) {
+                      if (_syncCode.text == db.sync.authCode) {
+                        _syncCode.clear();
+                      }
+                    },
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.dns_outlined),
+                      labelText: '服务端地址',
+                      hintText: 'https://homework.example.org',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _syncCode,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.key_rounded),
+                      labelText: '授权码',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      FilledButton.icon(
+                        icon: const Icon(Icons.sync),
+                        label: const Text('连接并同步'),
+                        onPressed:
+                            hwState.syncStatus == SyncIndicatorStatus.syncing
+                            ? null
+                            : () async {
+                                final url = _syncUrl.text.trim().replaceAll(
+                                  RegExp(r'/+$'),
+                                  '',
+                                );
+                                final code = _syncCode.text.trim();
+                                final config = db.sync.copyWith(
+                                  mode: 'server',
+                                  serverUrl: url,
+                                  authCode: code,
+                                  on: 1,
+                                  baseline:
+                                      db.sync.mode == 'server' &&
+                                          db.sync.serverUrl == url &&
+                                          db.sync.authCode == code
+                                      ? db.sync.baseline
+                                      : const {},
+                                );
+                                if (!config.isConfigured) {
+                                  showZuoyetieSnackBar(
+                                    context,
+                                    '请填写完整 HTTPS 地址和授权码',
+                                    isError: true,
+                                  );
+                                  return;
+                                }
+                                await ctrl.updateSyncConfig(config);
+                              },
+                      ),
+                      if (db.sync.enabled && !db.sync.isWebDavMode)
+                        TextButton(
+                          onPressed: () =>
+                              ctrl.updateSyncConfig(db.sync.copyWith(on: 0)),
+                          child: const Text('暂停同步'),
+                        ),
+                      Text(
+                        hwState.syncStatus == SyncIndicatorStatus.error
+                            ? db.sync.lastMsg
+                            : hwState.syncStatusText,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: Text('还没有服务端？'),
+                    children: [
+                      SelectableText(
+                        '部署指南  https://github.com/cyychenyiyicyy/zuoyetie-server',
+                      ),
+                      SizedBox(height: 12),
+                    ],
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 12),
-            const ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              title: Text('还没有服务端？'),
-              children: [
-                SelectableText(
-                  '部署指南  https://github.com/cyychenyiyicyy/zuoyetie-server',
-                ),
-                SizedBox(height: 12),
-              ],
-            ),
-          ],
-        ),
+        ],
       );
     }
     return Column(

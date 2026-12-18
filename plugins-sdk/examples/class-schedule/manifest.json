@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 2,
+  "id": "community.class-schedule",
+  "name": "班级课程表与作息时间轴",
+  "version": "2.0.0",
+  "author": "Zuoyetie Plugin SDK v2",
+  "description": "纯声明式零脚本插件：展示 MD3 时间轴、课程表表格、可折叠说明与底栏作息胶囊。",
+  "icon": "schedule",
+  "tags": ["课程表", "作息", "时间轴"],
+  "permissions": [
+    "dock:page",
+    "dock:capsule",
+    "settings:register",
+    "ui:modal",
+    "theme:read"
+  ],
+  "dockCapsules": [
+    {
+      "id": "bell-pill",
+      "icon": "clock",
+      "title": "{{settings.semesterTitle}}",
+      "subtitle": "作息 {{settings.scheduleMode}}",
+      "tone": "tertiary",
+      "actionId": "openPage",
+      "actionParams": { "pageKey": "community.class-schedule::timetable" }
+    }
+  ],
+  "dockPages": [
+    {
+      "id": "timetable",
+      "label": "课程表",
+      "icon": "schedule",
+      "title": "{{control.className}} 课程表与作息",
+      "subtitle": "{{settings.semesterTitle}} · {{settings.scheduleMode}} · {{date.display}}",
+      "body": {
+        "type": "column",
+        "props": { "gap": 14 },
+        "children": [
+          {
+            "type": "countdown",
+            "props": {
+              "title": "距离 {{settings.milestoneName}} 还有",
+              "subtitle": "目标日期：{{settings.milestoneDate}}",
+              "targetDate": "{{settings.milestoneDate}}",
+              "fallbackDays": 45
+            }
+          },
+          {
+            "type": "tabs",
+            "children": [
+              {
+                "type": "section",
+                "props": { "label": "全周课程表", "icon": "table", "title": "周一至周五标准课表", "badge": "{{settings.scheduleMode}}" },
+                "children": [
+                  {
+                    "type": "table",
+                    "props": {
+                      "columns": ["节次", "周一", "周二", "周三", "周四", "周五"],
+                      "rows": [
+                        ["第 1 节", "语文", "数学", "英语", "数学", "语文"],
+                        ["第 2 节", "数学", "英语", "语文", "物理", "数学"],
+                        ["第 3 节", "英语", "物理", "数学", "语文", "英语"],
+                        ["第 4 节", "物理", "化学", "生物", "英语", "化学"],
+                        ["第 5 节", "历史", "语文", "物理", "政治", "体育"],
+                        ["第 6 节", "体育", "地理", "化学", "历史", "班会"]
+                      ]
+                    }
+                  },
+                  {
+                    "type": "tagGroup",
+                    "props": {
+                      "tags": [
+                        { "label": "课前 2 分钟预备铃", "tone": "primary" },
+                        { "label": "大课间 09:50 - 10:20", "tone": "secondary" },
+                        { "label": "眼保健操 15:30", "tone": "tertiary" }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "section",
+                "props": { "label": "今日作息轴", "icon": "timeline", "title": "校园作息时间轴" },
+                "children": [
+                  {
+                    "type": "timeline",
+                    "props": {
+                      "items": [
+                        { "time": "07:35", "title": "晨读开始", "subtitle": "周一/三/五语文，周二/四英语", "status": "done" },
+                        { "time": "08:10", "title": "上午正课（1-4 节）", "subtitle": "第 2 节后统一大课间跑操", "status": "active" },
+                        { "time": "12:00", "title": "午餐与午休", "subtitle": "12:50 - 13:40 教室安静午休", "status": "upcoming" },
+                        { "time": "14:00", "title": "下午正课（5-7 节）", "subtitle": "15:30 眼保健操", "status": "upcoming" },
+                        { "time": "17:40", "title": "作业核对与放学", "subtitle": "对照作业帖整理书包与值日", "status": "upcoming" }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "accordion",
+            "props": {
+              "title": "作息调整与调课说明",
+              "subtitle": "点击展开查看本学期通知",
+              "icon": "info"
+            },
+            "children": [
+              {
+                "type": "text",
+                "props": {
+                  "text": "{{settings.customNotice}}",
+                  "size": 13.5
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "settings": [
+    {
+      "key": "semesterTitle",
+      "type": "text",
+      "label": "学期标题",
+      "defaultValue": "2026-2027 第一学期"
+    },
+    {
+      "key": "scheduleMode",
+      "type": "select",
+      "label": "作息季节表",
+      "defaultValue": "冬季作息",
+      "options": [
+        { "value": "夏季作息", "label": "夏季作息" },
+        { "value": "冬季作息", "label": "冬季作息" },
+        { "value": "考前作息", "label": "考前作息" }
+      ]
+    },
+    {
+      "key": "milestoneName",
+      "type": "text",
+      "label": "重要节点名称",
+      "defaultValue": "期末统考"
+    },
+    {
+      "key": "milestoneDate",
+      "type": "text",
+      "label": "节点日期 (YYYY-MM-DD)",
+      "defaultValue": "2027-01-20"
+    },
+    {
+      "key": "customNotice",
+      "type": "multiline",
+      "label": "调课补充说明",
+      "defaultValue": "如需按班级定制课表，可在集控后台或本地 manifest.json 中直接修改行列配置。"
+    }
+  ]
+}

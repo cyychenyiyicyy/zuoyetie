@@ -7,15 +7,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../application/providers/ai_lab_controller.dart';
+import '../../application/providers/central_control_controller.dart';
 import '../../application/providers/desktop_shell_controller.dart';
 import '../../application/providers/homework_controller.dart';
 import '../../application/providers/plugin_controller.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/zuoyetie_tokens.dart';
 import '../../core/utils/date_utils.dart';
+import '../../domain/entities/central_control_models.dart';
 import '../../domain/entities/plugin_models.dart';
 import '../common/modal_dialog_helper.dart';
 import '../common/zuoyetie_snackbar.dart';
+import '../widgets/board/central_overlays.dart';
 import '../widgets/board/checkin_board.dart';
 import '../widgets/board/christmas_atmosphere.dart';
 import '../widgets/board/homework_board.dart';
@@ -50,6 +53,8 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
   bool _ringOpen = false;
   bool _zoomPopoverOpen = false;
   bool _checkinEditing = false;
+  bool _popupDialogShowing = false;
+  bool _forcedUpdateDialogShowing = false;
   Offset _fabCenter = Offset.zero;
 
   /// Smooth local preview scale during slider drag (ZERO disk writes or full-tree rebuilds!)
@@ -302,7 +307,15 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                           db: hwState.db,
                           activeDate: hwState.activeDate,
                           onAction: (actionId, params) {
-                            Navigator.of(dialogCtx).pop();
+                            const stayOpen = <String>{
+                              'setStorage',
+                              'incrementStorage',
+                              'toggleChecklistItem',
+                              'resetStorage',
+                            };
+                            if (!stayOpen.contains(actionId)) {
+                              Navigator.of(dialogCtx).pop();
+                            }
                             unawaited(
                               _dispatchPluginAction(plugin, actionId, params),
                             );
@@ -375,9 +388,51 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     return KeyEventResult.ignored;
   }
 
+  Future<void> _showPendingPopupIfNeeded(CentralCommand? cmd) async {
+    if (cmd == null || _popupDialogShowing || !mounted) return;
+    _popupDialogShowing = true;
+    final orgName = ref.read(homeworkControllerProvider).db.control.orgName;
+    try {
+      await showZuoyetieDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => CentralRemotePopupDialog(
+          command: cmd,
+          orgName: orgName,
+          onAcknowledge: () => ref
+              .read(centralControlControllerProvider.notifier)
+              .acknowledgePopup(cmd.id),
+        ),
+      );
+    } finally {
+      _popupDialogShowing = false;
+      if (mounted) {
+        final next = ref.read(centralControlControllerProvider).activePopup;
+        if (next != null && next.id != cmd.id) {
+          unawaited(_showPendingPopupIfNeeded(next));
+        }
+      }
+    }
+  }
+
+  Future<void> _showForcedUpdateIfNeeded() async {
+    if (_forcedUpdateDialogShowing || !mounted) return;
+    _forcedUpdateDialogShowing = true;
+    try {
+      await showZuoyetieDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const CentralForcedUpdateDialog(),
+      );
+    } finally {
+      _forcedUpdateDialogShowing = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final hwState = ref.watch(homeworkControllerProvider);
+    final ccState = ref.watch(centralControlControllerProvider);
     final shellState = ref.watch(desktopShellControllerProvider);
     final pluginState = ref.watch(pluginControllerProvider);
     final pluginCtrl = ref.read(pluginControllerProvider.notifier);
@@ -387,6 +442,40 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     );
     final hwCtrl = ref.read(homeworkControllerProvider.notifier);
     final shellCtrl = ref.read(desktopShellControllerProvider.notifier);
+
+    ref.listen<CentralCommand?>(
+      centralControlControllerProvider.select((s) => s.activePopup),
+      (prev, next) {
+        if (next != null && next.id != prev?.id && mounted) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) unawaited(_showPendingPopupIfNeeded(next));
+          });
+        }
+      },
+    );
+
+    ref.listen<bool>(
+      centralControlControllerProvider.select((s) => s.forcedUpdateRequired),
+      (prev, requiredNow) {
+        if (requiredNow && mounted && !_forcedUpdateDialogShowing) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) unawaited(_showForcedUpdateIfNeeded());
+          });
+        }
+      },
+    );
+
+    ref.listen<String>(
+      centralControlControllerProvider.select((s) => s.revokedNotice),
+      (prev, msg) {
+        if (msg.isNotEmpty && msg != prev && mounted) {
+          showZuoyetieSnackBar(context, msg, isError: true);
+          ref
+              .read(centralControlControllerProvider.notifier)
+              .clearRevokedNotice();
+        }
+      },
+    );
 
     ref.listen<UndoSnapshot?>(
       homeworkControllerProvider.select((s) => s.pendingUndo),
@@ -429,6 +518,14 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     final activeCounts = <String, int>{
       for (final e in hwState.activeDayMap.entries) e.key: e.value.length,
     };
+    final centralCfg = hwState.db.control;
+    final activeAnnouncements = centralCfg.isActive
+        ? centralCfg.announcements
+              .where((a) => !ccState.dismissedAnnouncementIds.contains(a.id))
+              .toList()
+        : const <CentralAnnouncement>[];
+    final boardTopOffset =
+        AppConstants.titleBarHeight + (activeAnnouncements.isNotEmpty ? 44.0 : 0.0);
 
     return Focus(
       focusNode: _shortcutFocus,
@@ -441,7 +538,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
           children: <Widget>[
             // Main Full-Height Board, Check-In Workspace, or Active Plugin Page
             Positioned.fill(
-              top: AppConstants.titleBarHeight,
+              top: boardTopOffset,
               child: activePluginPage != null
                   ? (t.isChristmas
                         ? ChristmasAtmosphereBackdrop(
@@ -584,6 +681,12 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                     : WindowTitleBar(
                         isMaximized: shellState.isMaximized,
                         isFullScreen: shellState.isFullScreen,
+                        centralBadge: centralCfg.isActive
+                            ? centralCfg.displayServiceTitle
+                            : '',
+                        customBadge: centralCfg.isActive
+                            ? centralCfg.effectivePolicy.customTitleBadge
+                            : '',
                         onStartDrag: shellCtrl.startWindowDrag,
                         onMinimize: shellCtrl.minimizeWindow,
                         onToggleMaximize: shellCtrl.toggleMaximize,
@@ -591,6 +694,21 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                       ),
               ),
             ),
+
+            // Top Central Control Announcement Marquee Bar
+            if (activeAnnouncements.isNotEmpty)
+              Positioned(
+                top: AppConstants.titleBarHeight,
+                left: 0,
+                right: 0,
+                child: CentralAnnouncementMarqueeBar(
+                  announcements: activeAnnouncements,
+                  orgName: centralCfg.orgName,
+                  onDismiss: (id) => ref
+                      .read(centralControlControllerProvider.notifier)
+                      .dismissAnnouncement(id),
+                ),
+              ),
 
             // Dual-Ring Subject Picker Overlay (no blackout, ambient radial shadow plates)
             Positioned.fill(
@@ -699,10 +817,32 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                     readOnly: _locked,
                     onOpenSyncSettings: kIsWeb
                         ? _access
-                        : () => _openSettings(initialTab: 2),
-                    onOpenAiLab: _openAiLab,
+                        : () => _openSettings(
+                            initialTab: centralCfg.isActive ? 10 : 2,
+                          ),
+                    onOpenAiLab: () {
+                      if (centralCfg.isActive &&
+                          !centralCfg.effectivePolicy.allowAiLab) {
+                        showZuoyetieSnackBar(
+                          context,
+                          '学校集控策略已禁用全天课堂 AI 识别',
+                          isError: true,
+                        );
+                        return;
+                      }
+                      _openAiLab();
+                    },
                     onCopyYesterday: _copyYesterday,
                     onClearDay: () async {
+                      if (centralCfg.isActive &&
+                          !centralCfg.effectivePolicy.allowClearDay) {
+                        showZuoyetieSnackBar(
+                          context,
+                          '学校集控策略已禁止一键清空当日作业',
+                          isError: true,
+                        );
+                        return;
+                      }
                       if (hwState.activeTotalCount > 0 &&
                           await confirmAction(
                             context,
@@ -713,20 +853,40 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                         await hwCtrl.clearCurrentDay();
                       }
                     },
-                    onToggleZoomPopover: () =>
-                        setState(() => _zoomPopoverOpen = !_zoomPopoverOpen),
+                    onToggleZoomPopover: () {
+                      if (centralCfg.isActive &&
+                          centralCfg.effectivePolicy.lockScale) {
+                        showZuoyetieSnackBar(context, '字号缩放已由集控锁定');
+                        return;
+                      }
+                      setState(() => _zoomPopoverOpen = !_zoomPopoverOpen);
+                    },
                     onZoomPreviewChanged: (v) => _draggingScale.value = v,
                     onZoomCommitted: (v) {
                       _draggingScale.value = null;
                       unawaited(hwCtrl.setZoomScale(v));
                     },
-                    onCycleTheme: hwCtrl.cycleTheme,
+                    onCycleTheme: () {
+                      if (centralCfg.isActive &&
+                          centralCfg.effectivePolicy.lockTheme) {
+                        showZuoyetieSnackBar(context, '界面主题已由集控锁定');
+                        return;
+                      }
+                      hwCtrl.cycleTheme();
+                    },
                     onOpenSettings: () => _openSettings(initialTab: 0),
                     onOpenSeatSettings: () => _openSettings(initialTab: 8),
                     showWindowTools: kIsWeb || shellState.isDesktopSupported,
                     onToggleFullScreen: shellCtrl.toggleFullScreen,
                     onOpenOverview: _openOverview,
-                    onToggleMiniMode: shellCtrl.toggleMiniMode,
+                    onToggleMiniMode: () {
+                      if (centralCfg.isActive &&
+                          !centralCfg.effectivePolicy.allowMiniMode) {
+                        showZuoyetieSnackBar(context, '小窗模式已由集控禁用');
+                        return;
+                      }
+                      shellCtrl.toggleMiniMode();
+                    },
                     onOpenAiSettings: kIsWeb
                         ? _access
                         : () => _openSettings(initialTab: 7),

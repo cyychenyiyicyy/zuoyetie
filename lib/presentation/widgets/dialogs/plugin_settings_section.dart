@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../application/providers/homework_controller.dart';
 import '../../../application/providers/plugin_controller.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
+import '../../../domain/entities/central_control_models.dart';
 import '../../../domain/entities/plugin_models.dart';
 import '../../common/zuoyetie_snackbar.dart';
 
@@ -76,6 +77,12 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
     final capsuleCount = state.dockCapsules.length;
     final pageCount = state.dockPages.length;
     final btnCount = state.dockButtons.length;
+    final control = hwState.db.control;
+    final allowLocalPlugins =
+        !control.isActive || control.effectivePolicy.allowLocalPlugins;
+    final managedById = <String, ManagedPluginDirective>{
+      for (final d in control.managedPlugins) d.id: d,
+    };
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -148,9 +155,11 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                       ),
                       const SizedBox(width: 8),
                       FilledButton.icon(
-                        onPressed: () => _importPlugin(context),
+                        onPressed: allowLocalPlugins
+                            ? () => _importPlugin(context)
+                            : null,
                         icon: const Icon(Icons.add_rounded, size: 18),
-                        label: const Text('导入插件'),
+                        label: Text(allowLocalPlugins ? '导入插件' : '集控已禁导入'),
                       ),
                     ],
                   ],
@@ -262,44 +271,54 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
           )
         else
           for (final plugin in filtered) ...<Widget>[
-            _Md3PluginCard(
-              plugin: plugin,
-              enabled: state.isEnabled(plugin),
-              expanded: _expandedIds.contains(plugin.id),
-              values: state.settingsFor(plugin),
-              onToggleExpand: () => setState(() {
-                if (!_expandedIds.remove(plugin.id)) {
-                  _expandedIds.add(plugin.id);
-                }
-              }),
-              onToggle: (v) {
-                ctrl.setPluginEnabled(plugin.id, v);
-                if (v) setState(() => _expandedIds.add(plugin.id));
-              },
-              onUpdateSetting: (k, v) =>
-                  ctrl.updatePluginSetting(plugin.id, k, v),
-              onRemove: plugin.isBuiltin
-                  ? null
-                  : () async {
-                      final ok = await ctrl.removePlugin(plugin.id);
-                      if (ok && context.mounted) {
-                        showZuoyetieSnackBar(context, '已卸载插件「${plugin.name}」');
-                      }
-                    },
-              onTriggerAction: (actionId) async {
-                final res = await ctrl.runAction(
+            Builder(
+              builder: (_) {
+                final managed = managedById[plugin.id];
+                final isRequiredManaged =
+                    control.isActive && managed != null && managed.mode == 'required';
+                return _Md3PluginCard(
                   plugin: plugin,
-                  actionId: actionId,
-                  db: hwState.db,
-                  activeDate: hwState.activeDate,
+                  enabled: state.isEnabled(plugin),
+                  expanded: _expandedIds.contains(plugin.id),
+                  values: state.settingsFor(plugin),
+                  isManagedByCentral: control.isActive && managed != null,
+                  toggleLocked: isRequiredManaged,
+                  onToggleExpand: () => setState(() {
+                    if (!_expandedIds.remove(plugin.id)) {
+                      _expandedIds.add(plugin.id);
+                    }
+                  }),
+                  onToggle: (v) {
+                    if (isRequiredManaged) return;
+                    ctrl.setPluginEnabled(plugin.id, v);
+                    if (v) setState(() => _expandedIds.add(plugin.id));
+                  },
+                  onUpdateSetting: (k, v) =>
+                      ctrl.updatePluginSetting(plugin.id, k, v),
+                  onRemove: plugin.isBuiltin || !allowLocalPlugins || isRequiredManaged
+                      ? null
+                      : () async {
+                          final ok = await ctrl.removePlugin(plugin.id);
+                          if (ok && context.mounted) {
+                            showZuoyetieSnackBar(context, '已卸载插件「${plugin.name}」');
+                          }
+                        },
+                  onTriggerAction: (actionId) async {
+                    final res = await ctrl.runAction(
+                      plugin: plugin,
+                      actionId: actionId,
+                      db: hwState.db,
+                      activeDate: hwState.activeDate,
+                    );
+                    if (res.notice != null && context.mounted) {
+                      showZuoyetieSnackBar(
+                        context,
+                        res.notice!,
+                        isError: res.isError,
+                      );
+                    }
+                  },
                 );
-                if (res.notice != null && context.mounted) {
-                  showZuoyetieSnackBar(
-                    context,
-                    res.notice!,
-                    isError: res.isError,
-                  );
-                }
               },
             ),
             const SizedBox(height: 12),
@@ -359,6 +378,8 @@ class _Md3PluginCard extends StatelessWidget {
     required this.onToggle,
     required this.onUpdateSetting,
     required this.onTriggerAction,
+    this.isManagedByCentral = false,
+    this.toggleLocked = false,
     this.onRemove,
   });
 
@@ -370,6 +391,8 @@ class _Md3PluginCard extends StatelessWidget {
   final ValueChanged<bool> onToggle;
   final void Function(String key, dynamic value) onUpdateSetting;
   final ValueChanged<String> onTriggerAction;
+  final bool isManagedByCentral;
+  final bool toggleLocked;
   final VoidCallback? onRemove;
 
   @override
@@ -461,6 +484,12 @@ class _Md3PluginCard extends StatelessWidget {
                           spacing: 6,
                           runSpacing: 6,
                           children: <Widget>[
+                            if (isManagedByCentral)
+                              _CapabilityPill(
+                                label: toggleLocked ? '集控强制托管' : '集控下发',
+                                bg: cs.primaryContainer,
+                                fg: cs.onPrimaryContainer,
+                              ),
                             if (plugin.isBuiltin)
                               _CapabilityPill(
                                 label: '官方内置',
@@ -508,7 +537,10 @@ class _Md3PluginCard extends StatelessWidget {
                         color: cs.onSurfaceVariant,
                       ),
                     ),
-                  Switch(value: enabled, onChanged: onToggle),
+                  Switch(
+                    value: enabled,
+                    onChanged: toggleLocked ? null : onToggle,
+                  ),
                 ],
               ),
             ),
@@ -828,7 +860,14 @@ class _Md3SettingItem extends StatelessWidget {
         );
 
       case PluginSettingType.text:
+      case PluginSettingType.multiline:
       case PluginSettingType.number:
+      case PluginSettingType.time:
+      case PluginSettingType.color:
+      case PluginSettingType.list:
+        final displayVal = value is List
+            ? value.map((e) => e.toString()).join(', ')
+            : '${value ?? ''}';
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Row(
@@ -861,8 +900,10 @@ class _Md3SettingItem extends StatelessWidget {
               Expanded(
                 flex: 3,
                 child: _InlineTextSettingField(
-                  initialValue: '${value ?? ''}',
+                  initialValue: displayVal,
                   isNumber: spec.type == PluginSettingType.number,
+                  isMultiline: spec.type == PluginSettingType.multiline,
+                  isList: spec.type == PluginSettingType.list,
                   onSubmitted: onChanged,
                 ),
               ),
@@ -877,11 +918,15 @@ class _InlineTextSettingField extends StatefulWidget {
   const _InlineTextSettingField({
     required this.initialValue,
     required this.isNumber,
+    this.isMultiline = false,
+    this.isList = false,
     required this.onSubmitted,
   });
 
   final String initialValue;
   final bool isNumber;
+  final bool isMultiline;
+  final bool isList;
   final ValueChanged<dynamic> onSubmitted;
 
   @override
@@ -917,6 +962,13 @@ class _InlineTextSettingFieldState extends State<_InlineTextSettingField> {
     if (widget.isNumber) {
       final parsed = num.tryParse(raw.trim());
       if (parsed != null) widget.onSubmitted(parsed);
+    } else if (widget.isList) {
+      final items = raw
+          .split(RegExp(r'[,，\n]'))
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .toList();
+      widget.onSubmitted(items);
     } else {
       widget.onSubmitted(raw);
     }
@@ -927,6 +979,7 @@ class _InlineTextSettingFieldState extends State<_InlineTextSettingField> {
     final cs = Theme.of(context).colorScheme;
     return TextField(
       controller: _ctrl,
+      maxLines: widget.isMultiline ? 3 : 1,
       keyboardType: widget.isNumber ? TextInputType.number : TextInputType.text,
       decoration: InputDecoration(
         isDense: true,

@@ -14,6 +14,8 @@ abstract class UpdateRepository {
     required String destinationDir,
     bool useMirror = false,
     String customMirror = '',
+    String authBearerToken = '',
+    bool preferServerDownload = true,
     void Function(UpdateDownloadProgress progress)? onProgress,
     bool Function()? isCancelled,
   });

@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 2,
+  "id": "community.homework-stats",
+  "name": "作业负荷与提交率分析",
+  "version": "2.0.0",
+  "author": "Zuoyetie Plugin SDK v2",
+  "description": "结合 homework:read 与 checkin:read 权限实时统计各科作业量柱状图、交齐率环形图与动态页面刷新。",
+  "icon": "analytics",
+  "tags": ["统计", "图表", "作业负荷"],
+  "permissions": [
+    "homework:read",
+    "checkin:read",
+    "dock:page",
+    "dock:button",
+    "settings:register",
+    "ui:notify",
+    "ui:modal",
+    "clipboard:write",
+    "theme:read",
+    "runtime:node"
+  ],
+  "runtimeScript": "runtime.mjs",
+  "dockPages": [
+    {
+      "id": "analytics",
+      "label": "作业分析",
+      "icon": "analytics",
+      "title": "班级作业负荷与提交分析",
+      "subtitle": "{{control.orgName}} · {{control.className}} · {{date.display}}",
+      "body": {
+        "type": "column",
+        "props": { "gap": 14 },
+        "children": [
+          {
+            "type": "statGrid",
+            "props": { "columns": 3 },
+            "children": [
+              {
+                "type": "statCard",
+                "props": {
+                  "icon": "book",
+                  "label": "当日作业总数",
+                  "value": "{{homework.totalCount}} 项",
+                  "hint": "建议上限 {{settings.maxRecommendedItems}} 项",
+                  "tone": "primary"
+                }
+              },
+              {
+                "type": "statCard",
+                "props": {
+                  "icon": "school",
+                  "label": "涉及学科数",
+                  "value": "{{homework.subjectCount}} 科",
+                  "hint": "{{date.key}}",
+                  "tone": "secondary"
+                }
+              },
+              {
+                "type": "statCard",
+                "props": {
+                  "icon": "groups",
+                  "label": "未交累计人次",
+                  "value": "{{checkin.missingCount}} 人次",
+                  "hint": "请假 {{checkin.leaveCount}} / 总座 {{checkin.seatCount}}",
+                  "tone": "tertiary"
+                }
+              }
+            ]
+          },
+          { "type": "checkinSummary" },
+          {
+            "type": "section",
+            "props": { "title": "实时学科柱状图分析", "icon": "barChart" },
+            "children": [
+              {
+                "type": "row",
+                "props": { "gap": 10 },
+                "children": [
+                  {
+                    "type": "button",
+                    "props": {
+                      "label": "生成各科作业量图表",
+                      "icon": "barChart",
+                      "variant": "filled",
+                      "actionId": "refreshCharts"
+                    }
+                  },
+                  {
+                    "type": "button",
+                    "props": {
+                      "label": "复制家长群统计简报",
+                      "icon": "copy",
+                      "variant": "tonal",
+                      "actionId": "copyStatsBrief"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "section",
+            "props": { "title": "当日明细对照", "icon": "checklist" },
+            "children": [{ "type": "homeworkSummary" }]
+          }
+        ]
+      }
+    }
+  ],
+  "dockButtons": [
+    {
+      "id": "quick-stats",
+      "label": "负荷分析",
+      "icon": "barChart",
+      "tooltip": "一键查看今日各科作业量分布",
+      "actionId": "refreshCharts"
+    }
+  ],
+  "settings": [
+    {
+      "key": "maxRecommendedItems",
+      "type": "slider",
+      "label": "每日建议作业总量阈值",
+      "subtitle": "超过此阈值时在分析报告中提醒均衡负担",
+      "defaultValue": 10,
+      "min": 4,
+      "max": 20,
+      "step": 1
+    }
+  ]
+}

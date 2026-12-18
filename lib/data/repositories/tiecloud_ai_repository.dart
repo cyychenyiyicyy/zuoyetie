@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../../core/constants/app_constants.dart';
 import '../../core/constants/subjects.dart';
 import '../../domain/entities/ai_lab_models.dart';
+import '../../domain/entities/central_control_models.dart';
 import '../../domain/entities/homework_db.dart';
 import '../../domain/repositories/ai_service_repository.dart';
 
@@ -32,9 +33,13 @@ class _AiRoute {
 /// validation for AI Lab extraction.
 class TieCloudAiRepository implements AiServiceRepository {
   final List<SubjectConfig> Function()? subjects;
+  final CentralControlConfig Function()? centralControlProvider;
   List<SubjectConfig> get _subjects => subjects?.call() ?? kSubjects;
-  TieCloudAiRepository({http.Client? client, this.subjects})
-    : _client = client ?? http.Client();
+  TieCloudAiRepository({
+    http.Client? client,
+    this.subjects,
+    this.centralControlProvider,
+  }) : _client = client ?? http.Client();
 
   final http.Client _client;
   String _cloudAsrModel = AppConstants.aiDefaultAsrModel;
@@ -112,6 +117,34 @@ class TieCloudAiRepository implements AiServiceRepository {
   }
 
   List<_AiRoute> _resolveRoutes(AiConfig config, String type) {
+    final central = centralControlProvider?.call();
+    if (central != null && central.isActive) {
+      final ready = type == 'asr'
+          ? central.aiStatus.enabled && central.aiStatus.asrReady
+          : central.aiStatus.enabled && central.aiStatus.llmReady;
+      if (!ready && central.aiStatus.enabled == false) {
+        // Still allow direct attempt if server state not yet populated
+      }
+      final base = central.normalizedServerUrl;
+      return <_AiRoute>[
+        _AiRoute(
+          label: '集控 AI 代理（${central.orgName.isNotEmpty ? central.orgName : '集控服务'}）',
+          base: '$base/api/v1/device/ai',
+          key: central.deviceToken.trim(),
+          model: type == 'asr'
+              ? (central.aiStatus.asrModel.isNotEmpty
+                    ? central.aiStatus.asrModel
+                    : _cloudAsrModel)
+              : (central.aiStatus.llmModel.isNotEmpty
+                    ? central.aiStatus.llmModel
+                    : _cloudLlmModel),
+          endpointPath: type == 'asr'
+              ? '$base/api/v1/device/ai/speech_to_text'
+              : '$base/api/v1/device/ai/chat/completions',
+          isCloud: true,
+        ),
+      ];
+    }
     if (config.isCloudMode) {
       final server = config.normalizedCloudServerUrl;
       final cred = config.effectiveCloudCredential;
@@ -421,9 +454,14 @@ class TieCloudAiRepository implements AiServiceRepository {
         'response_format': const <String, String>{'type': 'json_object'},
     };
 
+    final chatUri = route.endpointPath.startsWith('http://') ||
+            route.endpointPath.startsWith('https://')
+        ? Uri.parse(route.endpointPath)
+        : resolveChatCompletionUri(route.base);
+
     final res = await _client
         .post(
-          resolveChatCompletionUri(route.base),
+          chatUri,
           headers: <String, String>{
             'Authorization': 'Bearer ${route.key}',
             'Content-Type': 'application/json',

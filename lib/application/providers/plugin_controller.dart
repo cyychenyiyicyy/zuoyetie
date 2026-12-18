@@ -52,6 +52,8 @@ class PluginRegistryState {
     this.plugins = const <ZuoyetiePluginManifest>[],
     this.enabledMap = const <String, bool>{},
     this.settingsMap = const <String, Map<String, dynamic>>{},
+    this.storageMap = const <String, Map<String, dynamic>>{},
+    this.dynamicPageBodies = const <String, PluginUiNode>{},
     this.activePageKey,
     this.lastError,
   });
@@ -60,6 +62,8 @@ class PluginRegistryState {
   final List<ZuoyetiePluginManifest> plugins;
   final Map<String, bool> enabledMap;
   final Map<String, Map<String, dynamic>> settingsMap;
+  final Map<String, Map<String, dynamic>> storageMap;
+  final Map<String, PluginUiNode> dynamicPageBodies;
   final String? activePageKey;
   final String? lastError;
 
@@ -72,6 +76,11 @@ class PluginRegistryState {
         ...?settingsMap[plugin.id],
       };
 
+  Map<String, dynamic> storageFor(ZuoyetiePluginManifest plugin) =>
+      Map<String, dynamic>.unmodifiable(
+        storageMap[plugin.id] ?? const <String, dynamic>{},
+      );
+
   List<ZuoyetiePluginManifest> get enabledPlugins =>
       plugins.where(isEnabled).toList();
 
@@ -80,7 +89,16 @@ class PluginRegistryState {
       for (final page in plugin.dockPages)
         RegisteredDockPage(
           plugin: plugin,
-          page: page,
+          page: dynamicPageBodies.containsKey(plugin.fullPageKey(page.id))
+              ? PluginDockPageSpec(
+                  id: page.id,
+                  label: page.label,
+                  icon: page.icon,
+                  title: page.title,
+                  subtitle: page.subtitle,
+                  body: dynamicPageBodies[plugin.fullPageKey(page.id)]!,
+                )
+              : page,
           pageKey: plugin.fullPageKey(page.id),
         ),
   ];
@@ -120,6 +138,8 @@ class PluginRegistryState {
     List<ZuoyetiePluginManifest>? plugins,
     Map<String, bool>? enabledMap,
     Map<String, Map<String, dynamic>>? settingsMap,
+    Map<String, Map<String, dynamic>>? storageMap,
+    Map<String, PluginUiNode>? dynamicPageBodies,
     String? activePageKey,
     bool clearActivePage = false,
     String? lastError,
@@ -130,6 +150,8 @@ class PluginRegistryState {
       plugins: plugins ?? this.plugins,
       enabledMap: enabledMap ?? this.enabledMap,
       settingsMap: settingsMap ?? this.settingsMap,
+      storageMap: storageMap ?? this.storageMap,
+      dynamicPageBodies: dynamicPageBodies ?? this.dynamicPageBodies,
       activePageKey: clearActivePage
           ? null
           : (activePageKey ?? this.activePageKey),
@@ -156,6 +178,7 @@ final pluginControllerProvider =
 class PluginController extends Notifier<PluginRegistryState> {
   final Set<String> _dirtyEnabledIds = <String>{};
   final Map<String, Set<String>> _dirtySettingKeys = <String, Set<String>>{};
+  final Map<String, Set<String>> _dirtyStorageKeys = <String, Set<String>>{};
   Future<void> _persistChain = Future<void>.value();
 
   @override
@@ -191,30 +214,45 @@ class PluginController extends Notifier<PluginRegistryState> {
             : (persisted.enabledMap[plugin.id] ?? plugin.defaultEnabled),
     };
 
-    final allSettingPluginIds = <String>{
-      ...persisted.settingsMap.keys,
-      ...state.settingsMap.keys,
-    };
-    final settings = <String, Map<String, dynamic>>{};
-    for (final id in allSettingPluginIds) {
-      final mergedPluginSettings = <String, dynamic>{
-        ...?persisted.settingsMap[id],
-      };
-      final dirtyKeys = _dirtySettingKeys[id];
-      final localMap = state.settingsMap[id];
-      if (dirtyKeys != null && localMap != null) {
-        for (final k in dirtyKeys) {
-          if (localMap.containsKey(k)) {
-            mergedPluginSettings[k] = localMap[k];
+    Map<String, Map<String, dynamic>> mergeScopedMaps(
+      Map<String, Map<String, dynamic>> disk,
+      Map<String, Map<String, dynamic>> mem,
+      Map<String, Set<String>> dirty,
+    ) {
+      final out = <String, Map<String, dynamic>>{};
+      for (final id in <String>{...disk.keys, ...mem.keys}) {
+        final combined = <String, dynamic>{...?disk[id]};
+        final dirtyKeys = dirty[id];
+        final localMap = mem[id];
+        if (dirtyKeys != null && localMap != null) {
+          for (final k in dirtyKeys) {
+            if (localMap.containsKey(k)) {
+              combined[k] = localMap[k];
+            } else {
+              combined.remove(k);
+            }
           }
         }
+        if (combined.isNotEmpty) out[id] = combined;
       }
-      if (mergedPluginSettings.isNotEmpty) {
-        settings[id] = mergedPluginSettings;
-      }
+      return out;
     }
 
-    final hadDirty = _dirtyEnabledIds.isNotEmpty || _dirtySettingKeys.isNotEmpty;
+    final settings = mergeScopedMaps(
+      persisted.settingsMap,
+      state.settingsMap,
+      _dirtySettingKeys,
+    );
+    final storage = mergeScopedMaps(
+      persisted.storageMap,
+      state.storageMap,
+      _dirtyStorageKeys,
+    );
+
+    final hadDirty =
+        _dirtyEnabledIds.isNotEmpty ||
+        _dirtySettingKeys.isNotEmpty ||
+        _dirtyStorageKeys.isNotEmpty;
 
     var nextActive = state.activePageKey;
     if (nextActive != null) {
@@ -233,6 +271,7 @@ class PluginController extends Notifier<PluginRegistryState> {
       plugins: merged,
       enabledMap: enabled,
       settingsMap: settings,
+      storageMap: storage,
       activePageKey: nextActive,
       clearActivePage: nextActive == null,
       clearError: true,
@@ -242,6 +281,9 @@ class PluginController extends Notifier<PluginRegistryState> {
       await _persist();
     }
   }
+
+  Map<String, dynamic> currentStorageFor(ZuoyetiePluginManifest plugin) =>
+      state.storageFor(plugin);
 
   void openPage(String? pageKey) {
     if (pageKey == null) {
@@ -288,6 +330,44 @@ class PluginController extends Notifier<PluginRegistryState> {
     }
   }
 
+  Future<void> updatePluginStorage(
+    String pluginId,
+    String key,
+    dynamic value,
+  ) async {
+    _dirtyStorageKeys.putIfAbsent(pluginId, () => <String>{}).add(key);
+    final nextStorage = <String, Map<String, dynamic>>{
+      for (final e in state.storageMap.entries)
+        e.key: Map<String, dynamic>.from(e.value),
+    };
+    final current = nextStorage.putIfAbsent(
+      pluginId,
+      () => <String, dynamic>{},
+    );
+    if (value == null) {
+      current.remove(key);
+    } else {
+      current[key] = value;
+    }
+    state = state.copyWith(storageMap: nextStorage);
+    if (state.loaded) {
+      await _persist();
+    }
+  }
+
+  Future<void> clearPluginStorage(String pluginId) async {
+    final existingKeys = state.storageMap[pluginId]?.keys ?? const <String>[];
+    _dirtyStorageKeys.putIfAbsent(pluginId, () => <String>{}).addAll(existingKeys);
+    final nextStorage = <String, Map<String, dynamic>>{
+      for (final e in state.storageMap.entries)
+        if (e.key != pluginId) e.key: Map<String, dynamic>.from(e.value),
+    };
+    state = state.copyWith(storageMap: nextStorage);
+    if (state.loaded) {
+      await _persist();
+    }
+  }
+
   Future<ZuoyetiePluginManifest?> importFromManifest(
     String manifestPath,
   ) async {
@@ -312,10 +392,15 @@ class PluginController extends Notifier<PluginRegistryState> {
     if (removed) {
       _dirtyEnabledIds.remove(pluginId);
       _dirtySettingKeys.remove(pluginId);
+      _dirtyStorageKeys.remove(pluginId);
       final nextEnabled = Map<String, bool>.from(state.enabledMap)
         ..remove(pluginId);
       final nextSettings = <String, Map<String, dynamic>>{
         for (final e in state.settingsMap.entries)
+          if (e.key != pluginId) e.key: Map<String, dynamic>.from(e.value),
+      };
+      final nextStorage = <String, Map<String, dynamic>>{
+        for (final e in state.storageMap.entries)
           if (e.key != pluginId) e.key: Map<String, dynamic>.from(e.value),
       };
       final activeKey = state.activePageKey;
@@ -324,6 +409,7 @@ class PluginController extends Notifier<PluginRegistryState> {
       state = state.copyWith(
         enabledMap: nextEnabled,
         settingsMap: nextSettings,
+        storageMap: nextStorage,
         clearActivePage: clearActive,
       );
       await _persist();
@@ -332,8 +418,8 @@ class PluginController extends Notifier<PluginRegistryState> {
     return removed;
   }
 
-  /// Resolves `{{settings.*}}`, `{{homework.*}}`, and `{{date.*}}` template
-  /// placeholders against live homework state and plugin settings.
+  /// Resolves `{{settings.*}}`, `{{storage.*}}`, `{{homework.*}}`, `{{checkin.*}}`,
+  /// `{{date.*}}`, `{{control.*}}`, and `{{theme.*}}` template placeholders.
   String resolveTemplate(
     String template, {
     required ZuoyetiePluginManifest plugin,
@@ -342,16 +428,34 @@ class PluginController extends Notifier<PluginRegistryState> {
   }) {
     if (!template.contains('{{')) return template;
     final settings = state.settingsFor(plugin);
+    final storage = state.storageFor(plugin);
     final dayMap = db.dayMap(activeDate);
     final total = db.totalCountForDate(activeDate);
+    final checkinRec = db.checkin.recordFor(activeDate);
+    var totalMissing = 0;
+    for (final list in checkinRec.missingByItem.values) {
+      totalMissing += list.length;
+    }
+
     final values = <String, String>{
       'date.key': activeDate,
       'date.display': ZuoyetieDateUtils.formatDisplay(activeDate),
       'homework.subjectCount': '${dayMap.length}',
       'homework.totalCount': '$total',
+      'checkin.leaveCount': '${checkinRec.leaveSeats.length}',
+      'checkin.missingCount': '$totalMissing',
+      'checkin.seatCount': '${db.checkin.seatConfig.seatCount}',
+      'control.enrolled': '${db.control.isActive}',
+      'control.orgName':
+          db.control.orgName.isNotEmpty ? db.control.orgName : '作业帖',
+      'control.className':
+          db.control.className.isNotEmpty ? db.control.className : '本机教室',
+      'theme.id': db.prefs.theme,
+      'theme.scale': '${(db.prefs.scale * 100).round()}%',
       'plugin.name': plugin.name,
       'plugin.version': plugin.version,
       for (final e in settings.entries) 'settings.${e.key}': '${e.value ?? ''}',
+      for (final e in storage.entries) 'storage.${e.key}': '${e.value ?? ''}',
     };
     return template.replaceAllMapped(RegExp(r'\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}'), (
       m,
@@ -396,8 +500,8 @@ class PluginController extends Notifier<PluginRegistryState> {
     return buf.toString().trim();
   }
 
-  /// Executes a plugin action (built-in host action or external Node TS/JS
-  /// runtime script when present).
+  /// Executes a plugin action (external Node TS/JS runtime when present, or built-in host actions)
+  /// with real permission enforcement.
   Future<PluginActionResult> runAction({
     required ZuoyetiePluginManifest plugin,
     required String actionId,
@@ -406,26 +510,57 @@ class PluginController extends Notifier<PluginRegistryState> {
     required String activeDate,
   }) async {
     final repo = ref.read(pluginRepositoryProvider);
-    final external = await repo.invokeExternalRuntime(
-      plugin: plugin,
-      actionId: actionId,
-      payload: <String, dynamic>{
-        'params': params,
-        'activeDate': activeDate,
-        'settings': state.settingsFor(plugin),
-        'homeworkCount': db.totalCountForDate(activeDate),
-        'subjectCount': db.dayMap(activeDate).length,
-      },
-    );
-    if (external != null) {
-      for (final e in external.settingPatches.entries) {
-        await updatePluginSetting(plugin.id, e.key, e.value);
+    final canReadHw =
+        plugin.permissions.isEmpty || plugin.hasPermission('homework:read');
+    final canReadCheckin = plugin.hasPermission('checkin:read');
+    final canReadTheme =
+        plugin.permissions.isEmpty || plugin.hasPermission('theme:read');
+
+    final runtimePayload = <String, dynamic>{
+      'params': params,
+      'activeDate': activeDate,
+      'settings': state.settingsFor(plugin),
+      'storage': state.storageFor(plugin),
+      'homeworkCount': canReadHw ? db.totalCountForDate(activeDate) : 0,
+      'subjectCount': canReadHw ? db.dayMap(activeDate).length : 0,
+      if (canReadHw)
+        'homework': <String, dynamic>{
+          for (final e in db.dayMap(activeDate).entries)
+            e.key: e.value.map((it) => it.toJson()).toList(),
+        },
+      if (canReadCheckin) 'checkin': db.checkin.recordFor(activeDate).toJson(),
+      if (canReadTheme)
+        'context': <String, dynamic>{
+          'theme': db.prefs.theme,
+          'scale': db.prefs.scale,
+          'orgName': db.control.orgName,
+          'className': db.control.className,
+          'enrolled': db.control.isActive,
+        },
+    };
+
+    if (plugin.runtimeScript != null &&
+        plugin.runtimeScript!.isNotEmpty &&
+        (plugin.permissions.isEmpty || plugin.hasPermission('runtime:node'))) {
+      final external = await repo.invokeExternalRuntime(
+        plugin: plugin,
+        actionId: actionId,
+        payload: runtimePayload,
+      );
+      if (external != null) {
+        return _applyActionSideEffects(plugin, external, activeDate);
       }
-      return external;
     }
 
     switch (actionId) {
       case 'copySummary':
+        if (plugin.permissions.isNotEmpty &&
+            !plugin.hasPermission('homework:read')) {
+          return const PluginActionResult(
+            notice: '插件缺少 homework:read 权限，已拦截读取作业',
+            isError: true,
+          );
+        }
         final text = buildHomeworkSummaryText(
           plugin: plugin,
           db: db,
@@ -444,6 +579,102 @@ class PluginController extends Notifier<PluginRegistryState> {
           activeDate: activeDate,
         );
         return PluginActionResult(notice: resolved);
+      case 'setStorage':
+        if (plugin.permissions.isNotEmpty && !plugin.hasPermission('storage:kv')) {
+          return const PluginActionResult(
+            notice: '插件缺少 storage:kv 权限',
+            isError: true,
+          );
+        }
+        final key = (params['key'] ?? '').toString().trim();
+        if (key.isNotEmpty) {
+          await updatePluginStorage(plugin.id, key, params['value']);
+        }
+        return PluginActionResult(
+          notice: params['notice']?.toString(),
+        );
+      case 'incrementStorage':
+        if (plugin.permissions.isNotEmpty && !plugin.hasPermission('storage:kv')) {
+          return const PluginActionResult(
+            notice: '插件缺少 storage:kv 权限',
+            isError: true,
+          );
+        }
+        final key = (params['key'] ?? 'counter').toString().trim();
+        final delta = params['delta'] is num ? (params['delta'] as num).toInt() : 1;
+        final curRaw = state.storageFor(plugin)[key];
+        final cur = curRaw is num ? curRaw.toInt() : int.tryParse('$curRaw') ?? 0;
+        await updatePluginStorage(plugin.id, key, cur + delta);
+        return PluginActionResult(notice: params['notice']?.toString());
+      case 'toggleChecklistItem':
+        if (plugin.permissions.isNotEmpty && !plugin.hasPermission('storage:kv')) {
+          return const PluginActionResult(
+            notice: '插件缺少 storage:kv 权限',
+            isError: true,
+          );
+        }
+        final listKey = (params['storageKey'] ?? 'checklist').toString();
+        final itemId = (params['itemId'] ?? '').toString();
+        if (itemId.isNotEmpty) {
+          final existing = state.storageFor(plugin)[listKey];
+          final checked = existing is List
+              ? existing.map((e) => e.toString()).toSet()
+              : <String>{};
+          if (!checked.remove(itemId)) checked.add(itemId);
+          await updatePluginStorage(plugin.id, listKey, checked.toList());
+        }
+        return const PluginActionResult();
+      case 'resetStorage':
+        await clearPluginStorage(plugin.id);
+        return const PluginActionResult(notice: '已重置插件本地状态');
+      case 'addHomework':
+        if (!plugin.hasPermission('homework:write')) {
+          return const PluginActionResult(
+            notice: '插件未声明 homework:write 权限，已拒绝写入作业',
+            isError: true,
+          );
+        }
+        final subject = (params['subject'] ?? 'other').toString().trim();
+        final book = resolveTemplate(
+          (params['book'] ?? '').toString().trim(),
+          plugin: plugin,
+          db: db,
+          activeDate: activeDate,
+        );
+        if (book.isEmpty) {
+          return const PluginActionResult(notice: '作业标题不能为空', isError: true);
+        }
+        await ref.read(homeworkControllerProvider.notifier).addHomework(
+          subjectId: subject,
+          book: book,
+          detail: resolveTemplate(
+            (params['detail'] ?? '').toString().trim(),
+            plugin: plugin,
+            db: db,
+            activeDate: activeDate,
+          ),
+          due: resolveTemplate(
+            (params['due'] ?? '').toString().trim(),
+            plugin: plugin,
+            db: db,
+            activeDate: activeDate,
+          ),
+          note: resolveTemplate(
+            (params['note'] ?? '').toString().trim(),
+            plugin: plugin,
+            db: db,
+            activeDate: activeDate,
+          ),
+          dateKey: params['date']?.toString() ?? activeDate,
+          manual: true,
+        );
+        return PluginActionResult(notice: '插件已添加作业：$book');
+      case 'navigateDate':
+        final target = (params['date'] ?? '').toString().trim();
+        if (ZuoyetieDateUtils.isValidDateKey(target)) {
+          ref.read(homeworkControllerProvider.notifier).setDate(target);
+        }
+        return const PluginActionResult();
       case 'openPage':
         final key = (params['pageKey'] ?? '').toString().trim();
         return PluginActionResult(openPageKey: key.isEmpty ? null : key);
@@ -455,11 +686,62 @@ class PluginController extends Notifier<PluginRegistryState> {
     }
   }
 
+  Future<PluginActionResult> _applyActionSideEffects(
+    ZuoyetiePluginManifest plugin,
+    PluginActionResult result,
+    String activeDate,
+  ) async {
+    for (final e in result.settingPatches.entries) {
+      await updatePluginSetting(plugin.id, e.key, e.value);
+    }
+    if (result.storagePatches.isNotEmpty &&
+        (plugin.permissions.isEmpty || plugin.hasPermission('storage:kv'))) {
+      for (final e in result.storagePatches.entries) {
+        await updatePluginStorage(plugin.id, e.key, e.value);
+      }
+    }
+    if (result.addHomework != null && plugin.hasPermission('homework:write')) {
+      final hw = result.addHomework!;
+      final book = (hw['book'] ?? '').toString().trim();
+      if (book.isNotEmpty) {
+        await ref.read(homeworkControllerProvider.notifier).addHomework(
+          subjectId: (hw['subject'] ?? 'other').toString().trim(),
+          book: book,
+          detail: (hw['detail'] ?? '').toString().trim(),
+          due: (hw['due'] ?? '').toString().trim(),
+          note: (hw['note'] ?? '').toString().trim(),
+          dateKey: hw['date']?.toString() ?? activeDate,
+          manual: true,
+        );
+      }
+    }
+    if (result.navigateDate != null &&
+        ZuoyetieDateUtils.isValidDateKey(result.navigateDate)) {
+      ref.read(homeworkControllerProvider.notifier).setDate(result.navigateDate!);
+    }
+    if (result.pageBodyOverride != null) {
+      final pageKey = result.overridePageKey ?? state.activePageKey;
+      if (pageKey != null && pageKey.startsWith('${plugin.id}::')) {
+        state = state.copyWith(
+          dynamicPageBodies: <String, PluginUiNode>{
+            ...state.dynamicPageBodies,
+            pageKey: result.pageBodyOverride!,
+          },
+        );
+      }
+    }
+    return result;
+  }
+
   Future<void> _persist() {
     final snapshot = PersistedPluginState(
       enabledMap: Map<String, bool>.from(state.enabledMap),
       settingsMap: <String, Map<String, dynamic>>{
         for (final e in state.settingsMap.entries)
+          e.key: Map<String, dynamic>.from(e.value),
+      },
+      storageMap: <String, Map<String, dynamic>>{
+        for (final e in state.storageMap.entries)
           e.key: Map<String, dynamic>.from(e.value),
       },
     );

@@ -99,9 +99,11 @@ class _VoiceTextFieldState extends ConsumerState<VoiceTextField> {
 
   @override
   Widget build(BuildContext context) {
-    final aiCfg = ref.watch(homeworkControllerProvider).db.ai;
-    final showMic =
-        widget.enableVoice && aiCfg.speechEnabled && aiCfg.isReady('asr');
+    final db = ref.watch(homeworkControllerProvider).db;
+    final showMic = widget.enableVoice &&
+        (db.control.isActive
+            ? db.control.effectivePolicy.allowVoiceAi && db.isAiReady('asr')
+            : db.ai.speechEnabled && db.ai.isReady('asr'));
     final t = ZuoyetieTokens.of(context);
 
     return TextField(

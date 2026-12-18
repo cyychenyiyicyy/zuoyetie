@@ -2,7 +2,7 @@ name: Zuoyetie Desktop CI (Linux & Windows)
 
 on:
   push:
-    branches: [main, 'feature/card-studio', 'codex/server-mobile-studio', 'fix/uos20-startup', 'feature/plugins-christmas']
+    branches: [main, 'feature/card-studio', 'codex/server-mobile-studio', 'fix/uos20-startup', 'feature/plugins-christmas', 'feature/central-control']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -38,6 +38,8 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
       - run: node tool/verify_project.cjs
+      - run: node --test companions/server/test.mjs
+      - run: node plugins-sdk/scripts/validate-plugin.mjs plugins-sdk/examples/study-sprint plugins-sdk/examples/class-schedule plugins-sdk/examples/homework-stats --smoke
       - run: node installer/handoff-test.cjs
       - run: bash installer/launcher-test.sh
       - name: Verify static analysis

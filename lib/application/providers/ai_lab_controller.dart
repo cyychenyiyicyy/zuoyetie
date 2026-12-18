@@ -168,8 +168,10 @@ class AiLabController extends Notifier<AiLabState> {
         events: events,
       );
       if (prefs.autoStart) {
-        final aiCfg = ref.read(homeworkControllerProvider).db.ai;
-        if (aiCfg.isReady('asr') && aiCfg.isReady('llm')) {
+        final db = ref.read(homeworkControllerProvider).db;
+        final allowed =
+            !db.control.isActive || db.control.effectivePolicy.allowAiLab;
+        if (allowed && db.isAiReady('asr') && db.isAiReady('llm')) {
           unawaited(start());
         }
       }
@@ -212,11 +214,21 @@ class AiLabController extends Notifier<AiLabState> {
   }
 
   Future<void> start() async {
-    final aiCfg = ref.read(homeworkControllerProvider).db.ai;
-    if (!aiCfg.isReady('asr') || !aiCfg.isReady('llm')) {
+    final db = ref.read(homeworkControllerProvider).db;
+    if (db.control.isActive && !db.control.effectivePolicy.allowAiLab) {
       state = state.copyWith(
         phase: AiLabPhase.error,
-        lastError: '请先在「设置 → AI 接入」配置模型/语音接口或自部署云端服务',
+        lastError: '学校集控策略已禁用全天课堂 AI 识别',
+      );
+      _logEvent('error', state.lastError);
+      return;
+    }
+    if (!db.isAiReady('asr') || !db.isAiReady('llm')) {
+      state = state.copyWith(
+        phase: AiLabPhase.error,
+        lastError: db.control.isActive
+            ? '集控服务器尚未启用完整的语音与大模型 AI 服务'
+            : '请先在「设置 → AI 接入」配置模型/语音接口或自部署云端服务',
       );
       _logEvent('error', state.lastError);
       return;
