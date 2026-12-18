@@ -867,8 +867,8 @@ class _Md3SettingItem extends StatelessWidget {
       case PluginSettingType.time:
       case PluginSettingType.color:
       case PluginSettingType.list:
-        final displayVal = value is List
-            ? value.map((e) => e.toString()).join(', ')
+        final String displayVal = value is List<dynamic>
+            ? value.map((dynamic e) => e.toString()).join(', ')
             : '${value ?? ''}';
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),

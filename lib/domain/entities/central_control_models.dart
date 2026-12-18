@@ -1,7 +1,7 @@
-import 'dart:convert';
-
 /// Complete domain models for Zuoyetie Central Control (MDM) v2.0.
 library;
+
+import 'dart:convert';
 
 class CentralPolicy {
   const CentralPolicy({
