@@ -18,17 +18,19 @@ class PersistedPluginState {
   factory PersistedPluginState.fromJson(dynamic raw) {
     if (raw is! Map) return const PersistedPluginState();
     final enabled = <String, bool>{};
-    if (raw['enabled'] is Map) {
-      for (final e in (raw['enabled'] as Map).entries) {
+    if (raw['enabled'] is Map<dynamic, dynamic>) {
+      for (final e in (raw['enabled'] as Map<dynamic, dynamic>).entries) {
         if (e.value is bool) enabled[e.key.toString()] = e.value as bool;
       }
     }
     Map<String, Map<String, dynamic>> parseNested(dynamic src) {
       final out = <String, Map<String, dynamic>>{};
-      if (src is Map) {
+      if (src is Map<dynamic, dynamic>) {
         for (final e in src.entries) {
-          if (e.value is Map) {
-            out[e.key.toString()] = Map<String, dynamic>.from(e.value as Map);
+          if (e.value is Map<dynamic, dynamic>) {
+            out[e.key.toString()] = Map<String, dynamic>.from(
+              e.value as Map<dynamic, dynamic>,
+            );
           }
         }
       }

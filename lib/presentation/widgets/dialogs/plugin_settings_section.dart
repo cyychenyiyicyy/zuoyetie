@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -290,11 +292,11 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                   }),
                   onToggle: (v) {
                     if (isRequiredManaged) return;
-                    ctrl.setPluginEnabled(plugin.id, v);
+                    unawaited(ctrl.setPluginEnabled(plugin.id, v));
                     if (v) setState(() => _expandedIds.add(plugin.id));
                   },
                   onUpdateSetting: (k, v) =>
-                      ctrl.updatePluginSetting(plugin.id, k, v),
+                      unawaited(ctrl.updatePluginSetting(plugin.id, k, v)),
                   onRemove: plugin.isBuiltin || !allowLocalPlugins || isRequiredManaged
                       ? null
                       : () async {

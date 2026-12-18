@@ -458,7 +458,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
   }
 
   Widget _buildKvList(ZuoyetieTokens t, PluginUiNode n) {
-    final items = n.props['items'] is List ? n.props['items'] as List : const <dynamic>[];
+    final items = n.props['items'] is List<dynamic>
+        ? n.props['items'] as List<dynamic>
+        : const <dynamic>[];
     if (items.isEmpty) return const SizedBox.shrink();
     return Container(
       decoration: BoxDecoration(
@@ -468,13 +470,16 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
       child: Column(
         children: <Widget>[
           for (var i = 0; i < items.length; i++) ...<Widget>[
-            if (items[i] is Map)
+            if (items[i] is Map<dynamic, dynamic>)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 child: Row(
                   children: <Widget>[
                     Text(
-                      _txt((items[i] as Map)['key'] ?? (items[i] as Map)['label']),
+                      _txt(
+                        (items[i] as Map<dynamic, dynamic>)['key'] ??
+                            (items[i] as Map<dynamic, dynamic>)['label'],
+                      ),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -484,7 +489,7 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
                     const Spacer(),
                     Flexible(
                       child: Text(
-                        _txt((items[i] as Map)['value']),
+                        _txt((items[i] as Map<dynamic, dynamic>)['value']),
                         textAlign: TextAlign.right,
                         style: TextStyle(
                           fontSize: 13.5,
@@ -505,10 +510,12 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
   }
 
   Widget _buildTable(ZuoyetieTokens t, PluginUiNode n) {
-    final columns = n.props['columns'] is List
-        ? (n.props['columns'] as List).map(_txt).toList()
+    final columns = n.props['columns'] is List<dynamic>
+        ? (n.props['columns'] as List<dynamic>).map(_txt).toList()
         : const <String>[];
-    final rows = n.props['rows'] is List ? n.props['rows'] as List : const <dynamic>[];
+    final rows = n.props['rows'] is List<dynamic>
+        ? n.props['rows'] as List<dynamic>
+        : const <dynamic>[];
     if (columns.isEmpty) return const SizedBox.shrink();
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
@@ -555,23 +562,29 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
   }
 
   Widget _buildTimeline(ZuoyetieTokens t, PluginUiNode n) {
-    final items = n.props['items'] is List ? n.props['items'] as List : const <dynamic>[];
+    final items = n.props['items'] is List<dynamic>
+        ? n.props['items'] as List<dynamic>
+        : const <dynamic>[];
     if (items.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         for (var i = 0; i < items.length; i++)
-          if (items[i] is Map)
+          if (items[i] is Map<dynamic, dynamic>)
             _buildTimelineRow(
               t,
-              items[i] as Map,
+              items[i] as Map<dynamic, dynamic>,
               isLast: i == items.length - 1,
             ),
       ],
     );
   }
 
-  Widget _buildTimelineRow(ZuoyetieTokens t, Map item, {required bool isLast}) {
+  Widget _buildTimelineRow(
+    ZuoyetieTokens t,
+    Map<dynamic, dynamic> item, {
+    required bool isLast,
+  }) {
     final status = (item['status'] ?? 'upcoming').toString();
     final dotColor = switch (status) {
       'done' => const Color(0xFF2E9E5B),
@@ -662,7 +675,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
   }
 
   Widget _buildBarChart(ZuoyetieTokens t, PluginUiNode n) {
-    final items = n.props['items'] is List ? n.props['items'] as List : const <dynamic>[];
+    final items = n.props['items'] is List<dynamic>
+        ? n.props['items'] as List<dynamic>
+        : const <dynamic>[];
     if (items.isEmpty) return const SizedBox.shrink();
     var maxVal = 1.0;
     final parsed = <({String label, double value, String display})>[];
@@ -789,7 +804,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
   }
 
   Widget _buildTagGroup(ZuoyetieTokens t, PluginUiNode n) {
-    final tags = n.props['tags'] is List ? n.props['tags'] as List : const <dynamic>[];
+    final tags = n.props['tags'] is List<dynamic>
+        ? n.props['tags'] as List<dynamic>
+        : const <dynamic>[];
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -948,7 +965,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
 
   Widget _buildSelectInput(ZuoyetieTokens t, PluginUiNode n, String path) {
     final name = (n.props['name'] ?? path).toString();
-    final rawOpts = n.props['options'] is List ? n.props['options'] as List : const <dynamic>[];
+    final rawOpts = n.props['options'] is List<dynamic>
+        ? n.props['options'] as List<dynamic>
+        : const <dynamic>[];
     final opts = rawOpts.map(PluginSettingOption.fromJson).toList();
     if (opts.isEmpty) return const SizedBox.shrink();
     final cur = (_formValues[name] ?? n.props['defaultValue'] ?? opts.first.value)
@@ -978,7 +997,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
 
   Widget _buildCheckboxList(ZuoyetieTokens t, PluginUiNode n) {
     final storageKey = (n.props['storageKey'] ?? 'checklist').toString();
-    final rawItems = n.props['items'] is List ? n.props['items'] as List : const <dynamic>[];
+    final rawItems = n.props['items'] is List<dynamic>
+        ? n.props['items'] as List<dynamic>
+        : const <dynamic>[];
     final checkedRaw = widget.controller.currentStorageFor(widget.plugin)[storageKey];
     final checkedIds = checkedRaw is List
         ? checkedRaw.map((e) => e.toString()).toSet()

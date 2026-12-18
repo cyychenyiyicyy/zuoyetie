@@ -619,7 +619,9 @@ class CentralBootstrapInfo {
   final List<CentralClassSummary> classes;
 
   factory CentralBootstrapInfo.fromJson(String serverUrl, Map<String, dynamic> m) {
-    final enroll = m['enrollment'] is Map ? m['enrollment'] as Map : const <String, dynamic>{};
+    final enroll = m['enrollment'] is Map<dynamic, dynamic>
+        ? m['enrollment'] as Map<dynamic, dynamic>
+        : const <String, dynamic>{};
     final rawCls = m['classes'];
     return CentralBootstrapInfo(
       serverUrl: serverUrl.trim().replaceAll(RegExp(r'/+$'), ''),

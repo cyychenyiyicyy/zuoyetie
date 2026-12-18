@@ -81,7 +81,7 @@ void main() {
       const db = HomeworkDb(
         sync: SyncConfig(
           on: 1,
-          provider: SyncProviderType.webdav,
+          mode: 'webdav',
           webdavUrl: 'https://dav.jianguoyun.com/dav',
           webdavUsername: 'teacher@school.edu',
           webdavPassword: 'secret-app-password',
@@ -101,14 +101,16 @@ void main() {
 
       expect(db.control.isActive, isTrue);
       expect(db.isEffectiveSyncActive, isTrue);
-      expect(db.isAiReady(), isTrue);
+      expect(db.isAiReady('llm'), isTrue);
+      expect(db.isAiReady('asr'), isTrue);
 
       final exported = db.toSafeExportJson();
       expect(exported.containsKey('sync'), isFalse);
       expect(exported.containsKey('control'), isFalse);
 
       final roundTrip = HomeworkDb.fromJson(db.toJson());
-      expect(roundTrip.sync.provider, SyncProviderType.webdav);
+      expect(roundTrip.sync.mode, 'webdav');
+      expect(roundTrip.sync.isWebDavMode, isTrue);
       expect(roundTrip.sync.webdavUsername, 'teacher@school.edu');
       expect(roundTrip.control.enrolled, isTrue);
       expect(roundTrip.control.orgName, '示范中学');
@@ -163,7 +165,7 @@ void main() {
 
       const syncCfg = SyncConfig(
         on: 1,
-        provider: SyncProviderType.webdav,
+        mode: 'webdav',
         webdavUrl: 'https://dav.example.com/dav',
         webdavUsername: 'alice',
         webdavPassword: 'pwd',
@@ -212,7 +214,7 @@ void main() {
       const db = HomeworkDb(
         sync: SyncConfig(
           on: 1,
-          provider: SyncProviderType.webdav,
+          mode: 'webdav',
           webdavUrl: 'https://ignored.webdav.local/dav',
         ),
         control: CentralControlConfig(
@@ -389,7 +391,7 @@ void main() {
         'name': 'V2 组件展示',
         'version': '2.0.0',
         'permissions': <String>['homework:read', 'checkin:read', 'storage:kv'],
-      });
+      })!;
 
       final node = PluginUiNode.fromJson(<String, dynamic>{
         'type': 'column',

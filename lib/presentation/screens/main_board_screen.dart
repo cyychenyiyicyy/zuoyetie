@@ -872,7 +872,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                         showZuoyetieSnackBar(context, '界面主题已由集控锁定');
                         return;
                       }
-                      hwCtrl.cycleTheme();
+                      unawaited(hwCtrl.cycleTheme());
                     },
                     onOpenSettings: () => _openSettings(initialTab: 0),
                     onOpenSeatSettings: () => _openSettings(initialTab: 8),
@@ -885,7 +885,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                         showZuoyetieSnackBar(context, '小窗模式已由集控禁用');
                         return;
                       }
-                      shellCtrl.toggleMiniMode();
+                      unawaited(shellCtrl.toggleMiniMode());
                     },
                     onOpenAiSettings: kIsWeb
                         ? _access

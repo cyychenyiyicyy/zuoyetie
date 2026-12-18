@@ -1,6 +1,7 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
-
+import 'dart:async';
 import 'dart:io';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'about_section.dart';
 
@@ -344,7 +345,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 ? null
                 : (v) {
                     setState(() => _previewScale = null);
-                    ctrl.setZoomScale(v);
+                    unawaited(ctrl.setZoomScale(v));
                   },
           ),
           trailing: TextButton(
@@ -379,7 +380,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
               onChanged: startupLocked
                   ? null
                   : (v) {
-                      if (v != null) ctrl.setStartupWindow(v);
+                      if (v != null) unawaited(ctrl.setStartupWindow(v));
                     },
             ),
           ),
@@ -400,7 +401,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                   ? null
                   : () {
                       Navigator.of(context).pop();
-                      shellCtrl.toggleMiniMode();
+                      unawaited(shellCtrl.toggleMiniMode());
                     },
               child: const Text('打开小窗'),
             ),

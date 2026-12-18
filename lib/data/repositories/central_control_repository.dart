@@ -60,9 +60,15 @@ class CentralControlRepository {
     required Map<String, dynamic> raw,
     String fallbackDeviceId = '',
   }) {
-    final org = raw['org'] is Map ? raw['org'] as Map : const <String, dynamic>{};
-    final cls = raw['class'] is Map ? raw['class'] as Map : const <String, dynamic>{};
-    final dev = raw['device'] is Map ? raw['device'] as Map : const <String, dynamic>{};
+    final org = raw['org'] is Map<dynamic, dynamic>
+        ? raw['org'] as Map<dynamic, dynamic>
+        : const <String, dynamic>{};
+    final cls = raw['class'] is Map<dynamic, dynamic>
+        ? raw['class'] as Map<dynamic, dynamic>
+        : const <String, dynamic>{};
+    final dev = raw['device'] is Map<dynamic, dynamic>
+        ? raw['device'] as Map<dynamic, dynamic>
+        : const <String, dynamic>{};
     final rawAnns = raw['announcements'];
     final rawPlugs = raw['plugins'];
     final rawCmds = raw['pendingCommands'];
@@ -81,17 +87,17 @@ class CentralControlRepository {
       policyVersion: raw['policyVersion'] is num ? (raw['policyVersion'] as num).toInt() : 0,
       lastSyncedAt: DateTime.now().millisecondsSinceEpoch,
       effectivePolicy: CentralPolicy.fromJson(raw['policy']),
-      announcements: rawAnns is List
+      announcements: rawAnns is List<dynamic>
           ? rawAnns.map(CentralAnnouncement.fromJson).where((a) => a.text.isNotEmpty).toList()
           : const <CentralAnnouncement>[],
-      managedPlugins: rawPlugs is List
+      managedPlugins: rawPlugs is List<dynamic>
           ? rawPlugs.map(ManagedPluginDirective.fromJson).where((p) => p.id.isNotEmpty).toList()
           : const <ManagedPluginDirective>[],
       updateDirective: CentralUpdateDirective.fromJson(raw['update']),
       aiStatus: CentralAiStatus.fromJson(raw['ai']),
     );
 
-    final cmds = rawCmds is List
+    final cmds = rawCmds is List<dynamic>
         ? rawCmds.map(CentralCommand.fromJson).where((c) => c.id.isNotEmpty).toList()
         : const <CentralCommand>[];
 
@@ -418,7 +424,9 @@ class CentralControlRepository {
           Map<String, dynamic> decoded = const <String, dynamic>{};
           try {
             final parsed = jsonDecode(raw);
-            if (parsed is Map) decoded = Map<String, dynamic>.from(parsed);
+            if (parsed is Map<dynamic, dynamic>) {
+              decoded = Map<String, dynamic>.from(parsed);
+            }
           } catch (_) {}
           yield CentralSseEvent(event: currentEvent, data: decoded);
         }

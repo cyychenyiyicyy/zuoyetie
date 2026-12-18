@@ -696,7 +696,7 @@ class _CloudAiSettingsSectionState
                   FilledButton.tonalIcon(
                     onPressed: hwState.syncStatus == SyncIndicatorStatus.syncing
                         ? null
-                        : () => ctrl.syncNow(),
+                        : () => unawaited(ctrl.syncNow()),
                     icon: const Icon(Icons.sync_rounded, size: 18),
                     label: const Text('立即同步班级作业'),
                   ),
@@ -906,14 +906,15 @@ class _CloudAiSettingsSectionState
                               },
                       ),
                       OutlinedButton.icon(
-                        onPressed: _busy ? null : () => _testWebDav(db),
+                        onPressed: _busy ? null : () => unawaited(_testWebDav(db)),
                         icon: const Icon(Icons.bolt_rounded, size: 17),
                         label: const Text('测试连接'),
                       ),
                       if (db.sync.enabled && db.sync.isWebDavMode)
                         TextButton(
-                          onPressed: () =>
-                              ctrl.updateSyncConfig(db.sync.copyWith(on: 0)),
+                          onPressed: () => unawaited(
+                            ctrl.updateSyncConfig(db.sync.copyWith(on: 0)),
+                          ),
                           child: const Text('暂停同步'),
                         ),
                       Text(

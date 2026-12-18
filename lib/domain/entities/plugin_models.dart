@@ -558,32 +558,32 @@ class ZuoyetiePluginManifest {
     final name = (raw['name'] ?? '').toString().trim();
     if (id.isEmpty || name.isEmpty) return null;
 
-    final perms = raw['permissions'] is List
-        ? (raw['permissions'] as List)
+    final perms = raw['permissions'] is List<dynamic>
+        ? (raw['permissions'] as List<dynamic>)
               .map((e) => e.toString().trim())
               .where((e) => e.isNotEmpty)
               .toList()
         : const <String>[];
-    final pages = raw['dockPages'] is List
-        ? (raw['dockPages'] as List)
+    final pages = raw['dockPages'] is List<dynamic>
+        ? (raw['dockPages'] as List<dynamic>)
               .map(PluginDockPageSpec.fromJson)
               .where((p) => p.id.isNotEmpty)
               .toList()
         : const <PluginDockPageSpec>[];
-    final buttons = raw['dockButtons'] is List
-        ? (raw['dockButtons'] as List)
+    final buttons = raw['dockButtons'] is List<dynamic>
+        ? (raw['dockButtons'] as List<dynamic>)
               .map(PluginDockButtonSpec.fromJson)
               .where((b) => b.id.isNotEmpty)
               .toList()
         : const <PluginDockButtonSpec>[];
-    final capsules = raw['dockCapsules'] is List
-        ? (raw['dockCapsules'] as List)
+    final capsules = raw['dockCapsules'] is List<dynamic>
+        ? (raw['dockCapsules'] as List<dynamic>)
               .map(PluginDockCapsuleSpec.fromJson)
               .where((c) => c.id.isNotEmpty && c.title.isNotEmpty)
               .toList()
         : const <PluginDockCapsuleSpec>[];
-    final settings = raw['settings'] is List
-        ? (raw['settings'] as List)
+    final settings = raw['settings'] is List<dynamic>
+        ? (raw['settings'] as List<dynamic>)
               .map(PluginSettingSpec.fromJson)
               .where((s) => s.key.isNotEmpty || s.type == PluginSettingType.action)
               .toList()

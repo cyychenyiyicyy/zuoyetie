@@ -293,8 +293,10 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       if (!ref.mounted) return;
       final serverPolVer =
           res['policyVersion'] is num ? (res['policyVersion'] as num).toInt() : 0;
-      final pendingIds = res['pendingCommandIds'] is List
-          ? (res['pendingCommandIds'] as List).map((e) => e.toString()).toList()
+      final pendingIds = res['pendingCommandIds'] is List<dynamic>
+          ? (res['pendingCommandIds'] as List<dynamic>)
+                .map((e) => e.toString())
+                .toList()
           : const <String>[];
       final hasUnhandledCmd =
           pendingIds.any((id) => !_handledCommandIds.contains(id));

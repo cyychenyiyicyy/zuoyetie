@@ -388,7 +388,7 @@ class _CentralControlSettingsSectionState
     if (cfg.isActive) {
       return _buildEnrolledView(context, cfg, ccState, cs, t);
     }
-    return _buildUnenrolledView(context, cs, t);
+    return _buildUnenrolledView(context, cs);
   }
 
   Widget _buildEnrolledView(
@@ -542,7 +542,7 @@ class _CentralControlSettingsSectionState
                       label: Text(ccState.syncingState ? '同步中...' : '立即同步策略与作业'),
                     ),
                     OutlinedButton.icon(
-                      onPressed: _busy ? null : () => _confirmUnenroll(cfg),
+                      onPressed: _busy ? null : () => unawaited(_confirmUnenroll(cfg)),
                       icon: const Icon(Icons.link_off_rounded, size: 18),
                       label: const Text('退出集控'),
                     ),
@@ -672,7 +672,6 @@ class _CentralControlSettingsSectionState
   Widget _buildUnenrolledView(
     BuildContext context,
     ColorScheme cs,
-    ZuoyetieTokens t,
   ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -830,7 +829,7 @@ class _CentralControlSettingsSectionState
                       prefixIcon: Icon(Icons.dns_rounded),
                       isDense: true,
                     ),
-                    onSubmitted: (_) => _probeServer(),
+                    onSubmitted: (_) => unawaited(_probeServer()),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1129,7 +1128,7 @@ class _CentralControlSettingsSectionState
                     label: const Text('导入 enrollment.json'),
                   ),
                 FilledButton.icon(
-                  onPressed: _busy ? null : () => _enrollFromBundle(),
+                  onPressed: _busy ? null : () => unawaited(_enrollFromBundle()),
                   icon: const Icon(Icons.bolt_rounded, size: 18),
                   label: Text(_busy ? '接入中...' : '一键接入集控'),
                 ),
