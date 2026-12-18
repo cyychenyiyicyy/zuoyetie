@@ -43,7 +43,19 @@ jobs:
       - run: node installer/handoff-test.cjs
       - run: bash installer/launcher-test.sh
       - name: Verify static analysis
-        run: flutter analyze --no-pub
+        run: |
+          set +e
+          flutter analyze --no-pub > analyze.log 2>&1
+          code=$?
+          cat analyze.log
+          if [ "$code" -ne 0 ]; then
+            awk -F' • ' '/ • /{
+              split($3, loc, ":");
+              printf "::error file=%s,line=%s::%s (%s)\n", loc[1], loc[2], $2, $4
+            }' analyze.log | head -n 40
+          fi
+          rm -f analyze.log
+          exit "$code"
       - name: Run unit & contract tests
         run: flutter test --no-pub
 

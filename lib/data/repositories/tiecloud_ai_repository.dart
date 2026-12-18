@@ -119,12 +119,6 @@ class TieCloudAiRepository implements AiServiceRepository {
   List<_AiRoute> _resolveRoutes(AiConfig config, String type) {
     final central = centralControlProvider?.call();
     if (central != null && central.isActive) {
-      final ready = type == 'asr'
-          ? central.aiStatus.enabled && central.aiStatus.asrReady
-          : central.aiStatus.enabled && central.aiStatus.llmReady;
-      if (!ready && central.aiStatus.enabled == false) {
-        // Still allow direct attempt if server state not yet populated
-      }
       final base = central.normalizedServerUrl;
       return <_AiRoute>[
         _AiRoute(
