@@ -585,7 +585,7 @@ void main() {
       expect(conflicts, 1);
       final items = merged.itemsFor(date, 'math');
       expect(items.length, 2);
-      expect(items.any((e) => e.note.contains('[冲突]')), isTrue);
+      expect(items.any((e) => e.book.contains('[冲突]')), isTrue);
 
       // Pure local reorder when remote order is unchanged
       const itemA = HomeworkItem(id: 'a', book: 'A', ts: 1);
@@ -812,9 +812,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('作业帖'), findsOneWidget);
 
-      // Tap to skip once ready
+      // Tap to skip once ready (pump start frame, past 280ms exit fade, and flush whenComplete)
       await tester.tap(find.byKey(const ValueKey('zuoyetie-splash-overlay')));
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
       expect(finished, isTrue);
     });
   });

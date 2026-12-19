@@ -64,11 +64,14 @@ void main() {
     expect(cloud.subject(id)?.name, '美术');
   });
   test('per-subject design, bounds, visibility and local-only image', () {
+    final pngBytes = Uint8List.fromList(<int>[
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4,
+    ]);
     final style =
         CardStyle.fromJson({'radius': 500})
             .change('x', .72, part: CardPart.detail)
             .change('visible', false, part: CardPart.note)
-          ..image = Uint8List.fromList([1, 2, 3]);
+          ..image = pngBytes;
     final db = base.copyWith(styles: {id: style});
     final restored = HomeworkDb.fromJson(
       jsonDecode(jsonEncode(db.toSafeExportJson())),
@@ -78,16 +81,16 @@ void main() {
     expect(card.radius, 48);
     expect(card.elements[CardPart.detail]!.x, .72);
     expect(card.elements[CardPart.note]!.visible, isFalse);
-    expect(card.image, [1, 2, 3]);
+    expect(card.image, pngBytes);
     final reset = card.withStickers([CardSticker.builtin('mint')]).autoLayout();
     expect(reset.elements[CardPart.detail]!.x, CardPart.detail.x);
     expect(reset.elements[CardPart.note]!.visible, isFalse);
-    expect(reset.image, [1, 2, 3]);
+    expect(reset.image, pngBytes);
     expect(reset.stickers.single.asset, 'mint');
     expect(card.elements[CardPart.detail]!.x, .72);
     expect(
       ServerCloudSyncRepository().computeSyncHash(db),
-      isNot(contains('AQID')),
+      isNot(contains(base64Encode(pngBytes))),
     );
   });
   test('sticker restore clamps transforms and skips invalid images', () {
