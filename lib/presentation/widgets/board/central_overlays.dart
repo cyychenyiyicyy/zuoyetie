@@ -79,7 +79,7 @@ class _CentralAnnouncementMarqueeBarState
     };
     _tickTimer = Timer.periodic(const Duration(milliseconds: 24), (_) {
       if (!mounted || !_appVisible || _paused || !_scrollCtrl.hasClients) return;
-      if (!TickerMode.of(context)) return;
+      if (!TickerMode.valuesOf(context).enabled) return;
       final pos = _scrollCtrl.position;
       if (pos.maxScrollExtent <= 0) return;
       final next = pos.pixels + stepPx;
