@@ -54,6 +54,8 @@ class PluginRegistryState {
     this.settingsMap = const <String, Map<String, dynamic>>{},
     this.storageMap = const <String, Map<String, dynamic>>{},
     this.dynamicPageBodies = const <String, PluginUiNode>{},
+    this.allowLocalPlugins = true,
+    this.managedPluginIds = const <String>{},
     this.activePageKey,
     this.lastError,
   });
@@ -64,11 +66,21 @@ class PluginRegistryState {
   final Map<String, Map<String, dynamic>> settingsMap;
   final Map<String, Map<String, dynamic>> storageMap;
   final Map<String, PluginUiNode> dynamicPageBodies;
+  // M5: Runtime enforcement of Central Control `allowLocalPlugins` policy!
+  final bool allowLocalPlugins;
+  final Set<String> managedPluginIds;
   final String? activePageKey;
   final String? lastError;
 
-  bool isEnabled(ZuoyetiePluginManifest plugin) =>
-      enabledMap[plugin.id] ?? plugin.defaultEnabled;
+  bool isBlockedByPolicy(ZuoyetiePluginManifest plugin) =>
+      !allowLocalPlugins &&
+      !plugin.isBuiltin &&
+      !managedPluginIds.contains(plugin.id);
+
+  bool isEnabled(ZuoyetiePluginManifest plugin) {
+    if (isBlockedByPolicy(plugin)) return false;
+    return enabledMap[plugin.id] ?? plugin.defaultEnabled;
+  }
 
   Map<String, dynamic> settingsFor(ZuoyetiePluginManifest plugin) =>
       <String, dynamic>{
@@ -140,6 +152,8 @@ class PluginRegistryState {
     Map<String, Map<String, dynamic>>? settingsMap,
     Map<String, Map<String, dynamic>>? storageMap,
     Map<String, PluginUiNode>? dynamicPageBodies,
+    bool? allowLocalPlugins,
+    Set<String>? managedPluginIds,
     String? activePageKey,
     bool clearActivePage = false,
     String? lastError,
@@ -152,6 +166,8 @@ class PluginRegistryState {
       settingsMap: settingsMap ?? this.settingsMap,
       storageMap: storageMap ?? this.storageMap,
       dynamicPageBodies: dynamicPageBodies ?? this.dynamicPageBodies,
+      allowLocalPlugins: allowLocalPlugins ?? this.allowLocalPlugins,
+      managedPluginIds: managedPluginIds ?? this.managedPluginIds,
       activePageKey: clearActivePage
           ? null
           : (activePageKey ?? this.activePageKey),
@@ -183,13 +199,54 @@ class PluginController extends Notifier<PluginRegistryState> {
 
   @override
   PluginRegistryState build() {
+    // M5: Reactively enforce `allowLocalPlugins` whenever Central Control policy updates!
+    ref.listen<String>(
+      homeworkControllerProvider.select((s) {
+        final c = s.db.control;
+        final allow = !c.isActive || c.effectivePolicy.allowLocalPlugins;
+        final ids = c.managedPlugins.map((p) => p.id).join(',');
+        return '$allow|$ids';
+      }),
+      (_, _) => _syncPolicyRestrictions(),
+    );
     unawaited(reload());
+    final ctrlCfg = ref.read(homeworkControllerProvider).db.control;
     return PluginRegistryState(
       loaded: false,
       plugins: kBuiltinPlugins,
       enabledMap: <String, bool>{
         for (final plugin in kBuiltinPlugins) plugin.id: plugin.defaultEnabled,
       },
+      allowLocalPlugins:
+          !ctrlCfg.isActive || ctrlCfg.effectivePolicy.allowLocalPlugins,
+      managedPluginIds: <String>{
+        for (final p in ctrlCfg.managedPlugins)
+          if (p.mode != 'blocked') p.id,
+      },
+    );
+  }
+
+  void _syncPolicyRestrictions() {
+    final ctrlCfg = ref.read(homeworkControllerProvider).db.control;
+    final allowLocal =
+        !ctrlCfg.isActive || ctrlCfg.effectivePolicy.allowLocalPlugins;
+    final managedIds = <String>{
+      for (final p in ctrlCfg.managedPlugins)
+        if (p.mode != 'blocked') p.id,
+    };
+    var clearActive = false;
+    final activeKey = state.activePageKey;
+    if (activeKey != null && !allowLocal) {
+      final pluginId = activeKey.split('::').first;
+      final isBuiltin = kBuiltinPlugins.any((b) => b.id == pluginId);
+      if (!isBuiltin && !managedIds.contains(pluginId)) {
+        clearActive = true;
+      }
+    }
+    state = state.copyWith(
+      allowLocalPlugins: allowLocal,
+      managedPluginIds: managedIds,
+      clearActivePage: clearActive,
     );
   }
 
@@ -419,7 +476,8 @@ class PluginController extends Notifier<PluginRegistryState> {
   }
 
   /// Resolves `{{settings.*}}`, `{{storage.*}}`, `{{homework.*}}`, `{{checkin.*}}`,
-  /// `{{date.*}}`, `{{control.*}}`, and `{{theme.*}}` template placeholders.
+  /// `{{date.*}}`, `{{control.*}}`, and `{{theme.*}}` template placeholders
+  /// with strict permission enforcement (Section 6: empty permissions = deny!).
   String resolveTemplate(
     String template, {
     required ZuoyetiePluginManifest plugin,
@@ -429,6 +487,9 @@ class PluginController extends Notifier<PluginRegistryState> {
     if (!template.contains('{{')) return template;
     final settings = state.settingsFor(plugin);
     final storage = state.storageFor(plugin);
+    final canReadHw = plugin.hasPermission('homework:read');
+    final canReadCheckin = plugin.hasPermission('checkin:read');
+    final canReadStorage = plugin.hasPermission('storage:kv');
     final dayMap = db.dayMap(activeDate);
     final total = db.totalCountForDate(activeDate);
     final checkinRec = db.checkin.recordFor(activeDate);
@@ -440,11 +501,15 @@ class PluginController extends Notifier<PluginRegistryState> {
     final values = <String, String>{
       'date.key': activeDate,
       'date.display': ZuoyetieDateUtils.formatDisplay(activeDate),
-      'homework.subjectCount': '${dayMap.length}',
-      'homework.totalCount': '$total',
-      'checkin.leaveCount': '${checkinRec.leaveSeats.length}',
-      'checkin.missingCount': '$totalMissing',
-      'checkin.seatCount': '${db.checkin.seatConfig.seatCount}',
+      if (canReadHw) ...<String, String>{
+        'homework.subjectCount': '${dayMap.length}',
+        'homework.totalCount': '$total',
+      },
+      if (canReadCheckin) ...<String, String>{
+        'checkin.leaveCount': '${checkinRec.leaveSeats.length}',
+        'checkin.missingCount': '$totalMissing',
+        'checkin.seatCount': '${db.checkin.seatConfig.seatCount}',
+      },
       'control.enrolled': '${db.control.isActive}',
       'control.orgName':
           db.control.orgName.isNotEmpty ? db.control.orgName : '作业帖',
@@ -455,7 +520,8 @@ class PluginController extends Notifier<PluginRegistryState> {
       'plugin.name': plugin.name,
       'plugin.version': plugin.version,
       for (final e in settings.entries) 'settings.${e.key}': '${e.value ?? ''}',
-      for (final e in storage.entries) 'storage.${e.key}': '${e.value ?? ''}',
+      if (canReadStorage)
+        for (final e in storage.entries) 'storage.${e.key}': '${e.value ?? ''}',
     };
     return template.replaceAllMapped(RegExp(r'\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}'), (
       m,
@@ -500,8 +566,8 @@ class PluginController extends Notifier<PluginRegistryState> {
     return buf.toString().trim();
   }
 
-  /// Executes a plugin action (external Node TS/JS runtime when present, or built-in host actions)
-  /// with real permission enforcement.
+  /// Executes a plugin action (external Node TS/JS runtime when explicitly allowed,
+  /// or built-in host actions) with strict v2 permission enforcement (Section 6 + M5).
   Future<PluginActionResult> runAction({
     required ZuoyetiePluginManifest plugin,
     required String actionId,
@@ -509,26 +575,66 @@ class PluginController extends Notifier<PluginRegistryState> {
     required HomeworkDb db,
     required String activeDate,
   }) async {
-    final repo = ref.read(pluginRepositoryProvider);
-    final canReadHw =
-        plugin.permissions.isEmpty || plugin.hasPermission('homework:read');
-    final canReadCheckin = plugin.hasPermission('checkin:read');
-    final canReadTheme =
-        plugin.permissions.isEmpty || plugin.hasPermission('theme:read');
+    if (state.isBlockedByPolicy(plugin)) {
+      return const PluginActionResult(
+        notice: '集控策略已禁止运行本地插件',
+        isError: true,
+      );
+    }
 
+    final repo = ref.read(pluginRepositoryProvider);
+    // Section 6: Strict permission checks — empty permissions NEVER grant access!
+    final canReadHw = plugin.hasPermission('homework:read');
+    final canReadCheckin = plugin.hasPermission('checkin:read');
+    final canReadTheme = plugin.hasPermission('theme:read');
+    final canUseStorage = plugin.hasPermission('storage:kv');
+
+    final subjectNames = <String, String>{
+      for (final s in db.allSubjects) s.id: s.name,
+    };
+
+    // Section 6: Multi-date recent homework read-only view (up to 7 latest dates)
+    Map<String, dynamic> buildRecentDays() {
+      final sortedDates = db.days.keys.toList()..sort((a, b) => b.compareTo(a));
+      final out = <String, dynamic>{};
+      for (final dk in sortedDates.take(7)) {
+        final dm = db.dayMap(dk);
+        out[dk] = <String, dynamic>{
+          for (final e in dm.entries)
+            e.key: <String, dynamic>{
+              'subjectName': subjectNames[e.key] ?? e.key,
+              'items': e.value.map((it) => it.toJson()).toList(),
+            },
+        };
+      }
+      return out;
+    }
+
+    final checkinRec = db.checkin.recordFor(activeDate);
     final runtimePayload = <String, dynamic>{
       'params': params,
       'activeDate': activeDate,
       'settings': state.settingsFor(plugin),
-      'storage': state.storageFor(plugin),
+      if (canUseStorage) 'storage': state.storageFor(plugin),
       'homeworkCount': canReadHw ? db.totalCountForDate(activeDate) : 0,
       'subjectCount': canReadHw ? db.dayMap(activeDate).length : 0,
-      if (canReadHw)
+      if (canReadHw) ...<String, dynamic>{
+        'subjectNames': subjectNames,
         'homework': <String, dynamic>{
           for (final e in db.dayMap(activeDate).entries)
-            e.key: e.value.map((it) => it.toJson()).toList(),
+            e.key: e.value.map((it) => <String, dynamic>{
+              ...it.toJson(),
+              'subjectName': subjectNames[e.key] ?? e.key,
+            }).toList(),
         },
-      if (canReadCheckin) 'checkin': db.checkin.recordFor(activeDate).toJson(),
+        'recentDays': buildRecentDays(),
+      },
+      if (canReadCheckin)
+        'checkin': <String, dynamic>{
+          ...checkinRec.toJson(),
+          'seatCount': db.checkin.seatConfig.seatCount,
+          'activeSeatCount': db.checkin.seatConfig.activeSeats.length,
+        },
       if (canReadTheme)
         'context': <String, dynamic>{
           'theme': db.prefs.theme,
@@ -539,9 +645,28 @@ class PluginController extends Notifier<PluginRegistryState> {
         },
     };
 
-    if (plugin.runtimeScript != null &&
-        plugin.runtimeScript!.isNotEmpty &&
-        (plugin.permissions.isEmpty || plugin.hasPermission('runtime:node'))) {
+    if (plugin.runtimeScript != null && plugin.runtimeScript!.isNotEmpty) {
+      if (!plugin.hasPermission('runtime:node')) {
+        return const PluginActionResult(
+          notice: '插件未声明 runtime:node 权限，已拦截脚本执行',
+          isError: true,
+        );
+      }
+      // Section 6: Under Central Control, Node scripts require BOTH policy allowNodePlugins
+      // AND explicit admin per-plugin allowNode approval!
+      if (db.control.isActive) {
+        final managed = db.control.managedPlugins
+            .where((d) => d.id == plugin.id)
+            .firstOrNull;
+        final nodeAllowed = db.control.effectivePolicy.allowNodePlugins &&
+            (managed == null || managed.allowNode);
+        if (!nodeAllowed) {
+          return const PluginActionResult(
+            notice: '集控默认仅允许声明式插件，Node 脚本需管理员在后台显式放行',
+            isError: true,
+          );
+        }
+      }
       final external = await repo.invokeExternalRuntime(
         plugin: plugin,
         actionId: actionId,
@@ -554,8 +679,7 @@ class PluginController extends Notifier<PluginRegistryState> {
 
     switch (actionId) {
       case 'copySummary':
-        if (plugin.permissions.isNotEmpty &&
-            !plugin.hasPermission('homework:read')) {
+        if (!plugin.hasPermission('homework:read')) {
           return const PluginActionResult(
             notice: '插件缺少 homework:read 权限，已拦截读取作业',
             isError: true,
@@ -571,6 +695,12 @@ class PluginController extends Notifier<PluginRegistryState> {
           notice: '已复制 ${ZuoyetieDateUtils.formatDisplay(activeDate)} 作业清单到剪贴板',
         );
       case 'notify':
+        if (!plugin.hasPermission('ui:notify')) {
+          return const PluginActionResult(
+            notice: '插件缺少 ui:notify 权限',
+            isError: true,
+          );
+        }
         final rawMsg = (params['message'] ?? '${plugin.name} 提醒已触发').toString();
         final resolved = resolveTemplate(
           rawMsg,
@@ -580,7 +710,7 @@ class PluginController extends Notifier<PluginRegistryState> {
         );
         return PluginActionResult(notice: resolved);
       case 'setStorage':
-        if (plugin.permissions.isNotEmpty && !plugin.hasPermission('storage:kv')) {
+        if (!plugin.hasPermission('storage:kv')) {
           return const PluginActionResult(
             notice: '插件缺少 storage:kv 权限',
             isError: true,
@@ -590,24 +720,23 @@ class PluginController extends Notifier<PluginRegistryState> {
         if (key.isNotEmpty) {
           await updatePluginStorage(plugin.id, key, params['value']);
         }
-        return PluginActionResult(
-          notice: params['notice']?.toString(),
-        );
+        return PluginActionResult(notice: params['notice']?.toString());
       case 'incrementStorage':
-        if (plugin.permissions.isNotEmpty && !plugin.hasPermission('storage:kv')) {
+        if (!plugin.hasPermission('storage:kv')) {
           return const PluginActionResult(
             notice: '插件缺少 storage:kv 权限',
             isError: true,
           );
         }
         final key = (params['key'] ?? 'counter').toString().trim();
-        final delta = params['delta'] is num ? (params['delta'] as num).toInt() : 1;
+        final delta =
+            params['delta'] is num ? (params['delta'] as num).toInt() : 1;
         final curRaw = state.storageFor(plugin)[key];
         final cur = curRaw is num ? curRaw.toInt() : int.tryParse('$curRaw') ?? 0;
         await updatePluginStorage(plugin.id, key, cur + delta);
         return PluginActionResult(notice: params['notice']?.toString());
       case 'toggleChecklistItem':
-        if (plugin.permissions.isNotEmpty && !plugin.hasPermission('storage:kv')) {
+        if (!plugin.hasPermission('storage:kv')) {
           return const PluginActionResult(
             notice: '插件缺少 storage:kv 权限',
             isError: true,
@@ -625,50 +754,20 @@ class PluginController extends Notifier<PluginRegistryState> {
         }
         return const PluginActionResult();
       case 'resetStorage':
-        await clearPluginStorage(plugin.id);
-        return const PluginActionResult(notice: '已重置插件本地状态');
-      case 'addHomework':
-        if (!plugin.hasPermission('homework:write')) {
+        if (!plugin.hasPermission('storage:kv')) {
           return const PluginActionResult(
-            notice: '插件未声明 homework:write 权限，已拒绝写入作业',
+            notice: '插件缺少 storage:kv 权限',
             isError: true,
           );
         }
-        final subject = (params['subject'] ?? 'other').toString().trim();
-        final book = resolveTemplate(
-          (params['book'] ?? '').toString().trim(),
-          plugin: plugin,
-          db: db,
-          activeDate: activeDate,
+        await clearPluginStorage(plugin.id);
+        return const PluginActionResult(notice: '已重置插件本地状态');
+      case 'addHomework':
+        // Section 6: Homework write is intentionally disabled for all plugins.
+        return const PluginActionResult(
+          notice: '插件无权写入作业，作业帖 v2 仅向插件开放只读作业数据',
+          isError: true,
         );
-        if (book.isEmpty) {
-          return const PluginActionResult(notice: '作业标题不能为空', isError: true);
-        }
-        await ref.read(homeworkControllerProvider.notifier).addHomework(
-          subjectId: subject,
-          book: book,
-          detail: resolveTemplate(
-            (params['detail'] ?? '').toString().trim(),
-            plugin: plugin,
-            db: db,
-            activeDate: activeDate,
-          ),
-          due: resolveTemplate(
-            (params['due'] ?? '').toString().trim(),
-            plugin: plugin,
-            db: db,
-            activeDate: activeDate,
-          ),
-          note: resolveTemplate(
-            (params['note'] ?? '').toString().trim(),
-            plugin: plugin,
-            db: db,
-            activeDate: activeDate,
-          ),
-          dateKey: params['date']?.toString() ?? activeDate,
-          manual: true,
-        );
-        return PluginActionResult(notice: '插件已添加作业：$book');
       case 'navigateDate':
         final target = (params['date'] ?? '').toString().trim();
         if (ZuoyetieDateUtils.isValidDateKey(target)) {
@@ -694,27 +793,12 @@ class PluginController extends Notifier<PluginRegistryState> {
     for (final e in result.settingPatches.entries) {
       await updatePluginSetting(plugin.id, e.key, e.value);
     }
-    if (result.storagePatches.isNotEmpty &&
-        (plugin.permissions.isEmpty || plugin.hasPermission('storage:kv'))) {
+    if (result.storagePatches.isNotEmpty && plugin.hasPermission('storage:kv')) {
       for (final e in result.storagePatches.entries) {
         await updatePluginStorage(plugin.id, e.key, e.value);
       }
     }
-    if (result.addHomework != null && plugin.hasPermission('homework:write')) {
-      final hw = result.addHomework!;
-      final book = (hw['book'] ?? '').toString().trim();
-      if (book.isNotEmpty) {
-        await ref.read(homeworkControllerProvider.notifier).addHomework(
-          subjectId: (hw['subject'] ?? 'other').toString().trim(),
-          book: book,
-          detail: (hw['detail'] ?? '').toString().trim(),
-          due: (hw['due'] ?? '').toString().trim(),
-          note: (hw['note'] ?? '').toString().trim(),
-          dateKey: hw['date']?.toString() ?? activeDate,
-          manual: true,
-        );
-      }
-    }
+    // Section 6: Ignore result.addHomework — homework write is disallowed for plugins.
     if (result.navigateDate != null &&
         ZuoyetieDateUtils.isValidDateKey(result.navigateDate)) {
       ref.read(homeworkControllerProvider.notifier).setDate(result.navigateDate!);

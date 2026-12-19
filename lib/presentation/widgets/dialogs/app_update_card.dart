@@ -158,6 +158,9 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
             preferServerDownload: control.isActive
                 ? control.updateDirective.preferServerDownload
                 : false,
+            serverSigningPublicKey: control.isActive
+                ? control.serverSigningPublicKey
+                : '',
             isCancelled: () => _cancelRequested,
             onProgress: (p) {
               if (mounted) {

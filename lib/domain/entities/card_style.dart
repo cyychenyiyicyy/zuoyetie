@@ -242,6 +242,80 @@ class CardSticker {
 
 /// All entry points, including imported backups, go through the same bounds.
 class CardStyle {
+  static const int maxCaptionLength = 40;
+
+  /// Validates PNG, JPEG, or WebP magic headers so malformed files never enter storage (L8).
+  static bool isValidImageBytes(Uint8List bytes) {
+    if (bytes.length < 12) return false;
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return true;
+    }
+    // JPEG: FF D8 FF
+    if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) {
+      return true;
+    }
+    // WebP: RIFF....WEBP
+    if (bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return true;
+    }
+    return false;
+  }
+
+  static String _sanitizeCaption(dynamic raw) {
+    final line = (raw ?? '').toString().split('\n').first;
+    return line.length > maxCaptionLength
+        ? line.substring(0, maxCaptionLength)
+        : line;
+  }
+
+  /// Built-in flexible school / holiday card style presets for Central Control (A2 / M13).
+  static CardStyle? presetById(String presetId) {
+    switch (presetId.trim()) {
+      case 'classic_green':
+        return defaultStyle
+            .change('radius', 20.0)
+            .change('stripe', true)
+            .change('divider', true)
+            .change('fill', 0xFFF7FBF8)
+            .change('accent', 0xFF1F7A4C);
+      case 'warm_paper':
+        return defaultStyle
+            .change('radius', 18.0)
+            .change('stripe', false)
+            .change('divider', true)
+            .change('fill', 0xFFFFFBF2)
+            .change('accent', 0xFFB06D22);
+      case 'ocean_blue':
+        return defaultStyle
+            .change('radius', 22.0)
+            .change('stripe', true)
+            .change('divider', true)
+            .change('fill', 0xFFF2F8FF)
+            .change('accent', 0xFF1D62A6);
+      case 'holiday_christmas':
+        return defaultStyle
+            .change('radius', 24.0)
+            .change('stripe', true)
+            .change('divider', true)
+            .change('fill', 0xFFFFF7F4)
+            .change('accent', 0xFFC62828)
+            .change('caption', '节日快乐 · 认真完成作业');
+      default:
+        return null;
+    }
+  }
+
   static final CardStyle defaultStyle = CardStyle.fromJson(null);
 
   CardStyle._({
@@ -260,6 +334,7 @@ class CardStyle {
     required this.accent,
     required this.caption,
     required this.image,
+    required this.imageFile,
     required this.stickers,
   });
 
@@ -292,11 +367,20 @@ class CardStyle {
     stripe = m['stripe'] == true;
     fill = _color(m['fill']);
     accent = _color(m['accent']);
-    caption = (m['caption'] ?? '').toString().split('\n').first;
+    caption = _sanitizeCaption(m['caption']);
+    final rawFile = (m['imageFile'] ?? '').toString().trim();
+    imageFile =
+        rawFile.isNotEmpty &&
+            !rawFile.contains('..') &&
+            !rawFile.contains('/') &&
+            !rawFile.contains('\\')
+        ? rawFile
+        : null;
     final encoded = m['image'];
     if (encoded is String && encoded.length <= 2400000) {
       try {
-        image = base64Decode(encoded);
+        final decoded = base64Decode(encoded);
+        image = isValidImageBytes(decoded) ? decoded : null;
       } on FormatException {
         image = null;
       }
@@ -308,6 +392,7 @@ class CardStyle {
   late final int? fill, accent;
   late final String caption;
   Uint8List? image;
+  String? imageFile;
   late List<CardSticker> stickers;
 
   CardStyle _copy({
@@ -326,6 +411,7 @@ class CardStyle {
     Object? accent = _sentinel,
     String? caption,
     Object? image = _sentinel,
+    Object? imageFile = _sentinel,
     List<CardSticker>? stickers,
   }) => CardStyle._(
     elements: elements ?? this.elements,
@@ -341,10 +427,18 @@ class CardStyle {
     reserveSpace: reserveSpace ?? this.reserveSpace,
     fill: identical(fill, _sentinel) ? this.fill : _color(fill),
     accent: identical(accent, _sentinel) ? this.accent : _color(accent),
-    caption: caption != null ? caption.split('\n').first : this.caption,
+    caption: caption != null ? _sanitizeCaption(caption) : this.caption,
     image: identical(image, _sentinel) ? this.image : image as Uint8List?,
+    imageFile: identical(imageFile, _sentinel)
+        ? this.imageFile
+        : imageFile as String?,
     stickers: stickers ?? this.stickers,
   );
+
+  CardStyle withExternalizedImage({
+    required Uint8List? bytes,
+    required String? fileName,
+  }) => _copy(image: bytes, imageFile: fileName);
 
   // Convert the old fixed header art only when the studio opens. Marking
   // the old slot invisible prevents deleted stickers reappearing on reopen.
@@ -405,7 +499,10 @@ class CardStyle {
     return _copy(elements: {...elements, part: updated});
   }
 
-  Map<String, dynamic> toJson({bool withImage = true}) => {
+  Map<String, dynamic> toJson({
+    bool withImage = true,
+    bool externalizeImages = false,
+  }) => {
     'parts': {for (final e in elements.entries) e.key.name: e.value.toJson()},
     'radius': radius,
     'border': border,
@@ -422,7 +519,12 @@ class CardStyle {
     'caption': caption,
     if (stickers.isNotEmpty && withImage)
       'stickers': [for (final layer in stickers) layer.toJson()],
-    if (withImage && image != null) 'image': base64Encode(image!),
+    if (withImage && imageFile != null && imageFile!.isNotEmpty)
+      'imageFile': imageFile,
+    if (withImage &&
+        image != null &&
+        (!externalizeImages || imageFile == null || imageFile!.isEmpty))
+      'image': base64Encode(image!),
   };
 
   CardStyle change(String key, dynamic value, {CardPart? part}) {

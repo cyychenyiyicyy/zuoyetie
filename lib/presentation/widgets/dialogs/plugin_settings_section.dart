@@ -278,20 +278,21 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                 final managed = managedById[plugin.id];
                 final isRequiredManaged =
                     control.isActive && managed != null && managed.mode == 'required';
+                final blockedByPolicy = state.isBlockedByPolicy(plugin);
                 return _Md3PluginCard(
                   plugin: plugin,
                   enabled: state.isEnabled(plugin),
                   expanded: _expandedIds.contains(plugin.id),
                   values: state.settingsFor(plugin),
                   isManagedByCentral: control.isActive && managed != null,
-                  toggleLocked: isRequiredManaged,
+                  toggleLocked: isRequiredManaged || blockedByPolicy,
                   onToggleExpand: () => setState(() {
                     if (!_expandedIds.remove(plugin.id)) {
                       _expandedIds.add(plugin.id);
                     }
                   }),
                   onToggle: (v) {
-                    if (isRequiredManaged) return;
+                    if (isRequiredManaged || blockedByPolicy) return;
                     unawaited(ctrl.setPluginEnabled(plugin.id, v));
                     if (v) setState(() => _expandedIds.add(plugin.id));
                   },

@@ -996,6 +996,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
   }
 
   Widget _buildCheckboxList(ZuoyetieTokens t, PluginUiNode n) {
+    if (!widget.plugin.hasPermission('storage:kv')) {
+      return _buildPermissionBlockedBox(t, '此清单组件需要插件声明 storage:kv 权限');
+    }
     final storageKey = (n.props['storageKey'] ?? 'checklist').toString();
     final rawItems = n.props['items'] is List<dynamic>
         ? n.props['items'] as List<dynamic>
@@ -1042,12 +1045,38 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
     );
   }
 
+  Widget _buildPermissionBlockedBox(ZuoyetieTokens t, String reason) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.errorContainer.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.lock_outline_rounded, size: 18, color: t.error),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              reason,
+              style: TextStyle(fontSize: 13, color: t.onErrorContainer),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildCheckinSummary(ZuoyetieTokens t) {
+    if (!widget.plugin.hasPermission('checkin:read')) {
+      return _buildPermissionBlockedBox(t, '该插件未声明 checkin:read 权限，已禁止读取登记数据');
+    }
     final rec = widget.db.checkin.recordFor(widget.activeDate);
     var missingCount = 0;
     for (final list in rec.missingByItem.values) {
       missingCount += list.length;
     }
+    final unregistered = rec.registeredItems.isEmpty && missingCount == 0;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -1078,8 +1107,12 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
           ),
           _buildBadge(
             t,
-            missingCount == 0 ? '已交齐' : '$missingCount 未交',
-            tone: missingCount == 0 ? 'secondary' : 'error',
+            unregistered
+                ? '未登记'
+                : (missingCount == 0 ? '全员已交' : '$missingCount 未交'),
+            tone: unregistered
+                ? 'primary'
+                : (missingCount == 0 ? 'secondary' : 'error'),
           ),
         ],
       ),
@@ -1318,6 +1351,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
   }
 
   Widget _buildHomeworkSummary(ZuoyetieTokens t) {
+    if (!widget.plugin.hasPermission('homework:read')) {
+      return _buildPermissionBlockedBox(t, '该插件未声明 homework:read 权限，已禁止读取作业');
+    }
     final dayMap = widget.db.dayMap(widget.activeDate);
     if (dayMap.isEmpty) {
       return Container(

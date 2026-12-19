@@ -65,6 +65,43 @@ class _CentralControlSettingsSectionState
     _pollTimer = null;
   }
 
+  /// M15: When enrolling a classroom PC that already has local homework, let
+  /// the teacher explicitly choose whether to merge/upload local history or
+  /// start clean with the class cloud board (never silently pollute wrong class!).
+  Future<bool?> _askEnrollmentDataChoice() async {
+    final db = ref.read(homeworkControllerProvider).db;
+    if (db.days.isEmpty) return false; // Nothing local to conflict with
+    return showZuoyetieDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('本机已有历史作业，如何处理？'),
+        content: const SizedBox(
+          width: 440,
+          child: Text(
+            '检测到本机已有作业记录。为避免绑错班级污染他人数据，请选择加入集控后的数据策略：\n\n'
+            '• 仅拉取班级云端作业（推荐）：清空本机旧作业，完全同步所选班级的云端内容。\n'
+            '• 保留并合并上传：将本机现有作业合并上传到所选班级。',
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(null),
+            child: const Text('取消'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('保留并合并上传'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('清空本机旧作业，仅用班级云端'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _startPolling(PairingSessionInfo session) {
     _stopPolling();
     setState(() => _activePairing = session);
@@ -78,10 +115,22 @@ class _CentralControlSettingsSectionState
           .pollPairingStatus(
             serverUrl: session.serverUrl,
             pairingId: session.pairingId,
+            pinnedSigningPublicKey: session.signingPublicKey,
+            autoCommit: false,
           );
       if (!mounted) return;
       if (res.status == 'approved') {
         _stopPolling();
+        final clearLocal = await _askEnrollmentDataChoice();
+        if (!mounted) return;
+        if (clearLocal == null) {
+          setState(() => _activePairing = null);
+          return;
+        }
+        await ref
+            .read(centralControlControllerProvider.notifier)
+            .commitApprovedEnrollment(res, clearLocalHomeworkFirst: clearLocal);
+        if (!mounted) return;
         setState(() {
           _activePairing = null;
           _errorMsg = '';
@@ -91,13 +140,16 @@ class _CentralControlSettingsSectionState
           '已成功加入集控：${res.config?.displayServiceTitle ?? ''}',
           icon: Icons.verified_rounded,
         );
-      } else if (res.status == 'rejected' || res.status == 'expired') {
+      } else if (res.status == 'rejected' ||
+          res.status == 'expired' ||
+          res.status == 'error') {
         _stopPolling();
         setState(() {
           _activePairing = null;
-          _errorMsg = res.status == 'rejected'
-              ? '管理员已拒绝此配对请求'
-              : '配对码已过期，请重新生成';
+          _errorMsg = res.error ??
+              (res.status == 'rejected'
+                  ? '管理员已拒绝此配对请求'
+                  : '配对码已过期，请重新生成');
         });
       }
     });
@@ -120,7 +172,8 @@ class _CentralControlSettingsSectionState
       if (!mounted) return;
       setState(() {
         _bootstrap = info;
-        _selectedClassId = info.classes.isNotEmpty ? info.classes.first.id : null;
+        // Section 3: NEVER pre-select class 1 to prevent binding to the wrong class!
+        _selectedClassId = null;
       });
     } catch (e) {
       if (mounted) {
@@ -133,11 +186,19 @@ class _CentralControlSettingsSectionState
 
   Future<void> _joinSelectedClass() async {
     final boot = _bootstrap;
-    final classId = _selectedClassId;
-    if (boot == null || classId == null) {
-      setState(() => _errorMsg = '请先探测服务器并选择一个班级');
+    final classId = _selectedClassId ?? '';
+    final enrollCode = _joinCodeCtrl.text.trim();
+    if (boot == null) {
+      setState(() => _errorMsg = '请先探测集控服务器');
       return;
     }
+    if (classId.isEmpty && enrollCode.isEmpty) {
+      setState(() => _errorMsg = '请明确选择一个班级，或输入该班专属设备绑定码');
+      return;
+    }
+    final clearLocal = await _askEnrollmentDataChoice();
+    if (clearLocal == null || !mounted) return;
+
     setState(() {
       _busy = true;
       _errorMsg = '';
@@ -148,8 +209,10 @@ class _CentralControlSettingsSectionState
           .enrollWithClass(
             serverUrl: boot.serverUrl,
             classId: classId,
-            joinCode: _joinCodeCtrl.text.trim(),
+            enrollCode: enrollCode,
             deviceName: _deviceNameCtrl.text.trim(),
+            pinnedSigningPublicKey: boot.signingPublicKey,
+            clearLocalHomeworkFirst: clearLocal,
           );
       if (!mounted) return;
       if (res.status == 'approved') {
@@ -212,24 +275,28 @@ class _CentralControlSettingsSectionState
     });
     try {
       var classId = parsed.classId;
-      if (classId.isEmpty) {
+      if (classId.isEmpty && parsed.inviteCode.isNotEmpty) {
         final boot = await ref
             .read(centralControlControllerProvider.notifier)
-            .probeServer(parsed.serverUrl);
+            .discoverWithInvite(
+              serverUrl: parsed.serverUrl,
+              inviteCode: parsed.inviteCode,
+            );
         if (!mounted) return;
         if (boot.classes.isEmpty) {
           throw Exception('集控服务器尚未创建任何班级，请先在后台创建班级');
         }
-        if (boot.classes.length == 1) {
-          classId = boot.classes.first.id;
-        } else {
-          final picked = await _pickClassDialog(boot);
-          if (picked == null || !mounted) {
-            setState(() => _busy = false);
-            return;
-          }
-          classId = picked;
+        final picked = await _pickClassDialog(boot);
+        if (picked == null || !mounted) {
+          setState(() => _busy = false);
+          return;
         }
+        classId = picked;
+      }
+      final clearLocal = await _askEnrollmentDataChoice();
+      if (clearLocal == null || !mounted) {
+        setState(() => _busy = false);
+        return;
       }
       final res = await ref
           .read(centralControlControllerProvider.notifier)
@@ -238,6 +305,8 @@ class _CentralControlSettingsSectionState
             inviteCode: parsed.inviteCode,
             classId: classId,
             deviceName: _deviceNameCtrl.text.trim(),
+            pinnedSigningPublicKey: parsed.signingPublicKey,
+            clearLocalHomeworkFirst: clearLocal,
           );
       if (!mounted) return;
       if (res.status == 'approved') {
@@ -318,8 +387,8 @@ class _CentralControlSettingsSectionState
             children: <Widget>[
               Text(
                 needsUnlock
-                    ? '「${cfg.orgName}」已开启退出保护，请输入管理员密码或集控解除口令。'
-                    : '退出后本机将恢复为独立单机模式，可重新自行配置 WebDAV/自建同步与 AI 接口。本地已有作业会保留。',
+                    ? '「${cfg.orgName}」已开启退出保护，请输入管理员密码、集控解除口令或离线应急退出 PIN（服务器离线时仍可凭应急 PIN 退出）。'
+                    : '退出后本机将恢复为独立单机模式，可重新自行配置 WebDAV/自建同步与 AI 接口。本地已有作业会完整保留。',
               ),
               if (needsUnlock) ...<Widget>[
                 const SizedBox(height: 12),
@@ -897,14 +966,15 @@ class _CentralControlSettingsSectionState
                 ),
               ),
               const SizedBox(height: 12),
-              if (boot.classes.isEmpty)
+              if (boot.classes.isEmpty) ...<Widget>[
                 Text(
-                  '该集控服务器尚未创建班级，请联系管理员先在管理后台创建班级。',
-                  style: TextStyle(color: cs.error, fontSize: 13),
-                )
-              else ...<Widget>[
+                  '当前服务器已隐藏未登录班级名单（隐私保护模式）。请直接输入本班专属设备绑定码，或改用「6 位配对码」由信息老师在后台分配班级。',
+                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
+                ),
+                const SizedBox(height: 10),
+              ] else ...<Widget>[
                 const Text(
-                  '选择本教室所属班级：',
+                  '请明确选择本教室所属班级（不默认预选）：',
                   style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
                 ),
                 const SizedBox(height: 8),
@@ -918,34 +988,36 @@ class _CentralControlSettingsSectionState
                           c.grade.isNotEmpty ? '${c.grade} · ${c.name}' : c.name,
                         ),
                         selected: _selectedClassId == c.id,
-                        onSelected: (_) => setState(() => _selectedClassId = c.id),
+                        onSelected: (_) =>
+                            setState(() => _selectedClassId = c.id),
                       ),
                   ],
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: _joinCodeCtrl,
-                  decoration: const InputDecoration(
-                    labelText: '班级 6 位加入码（可选：填写则秒连；留空则向后台发起一键审批）',
-                    hintText: '留空可直接申请管理员审批加入',
-                    prefixIcon: Icon(Icons.key_rounded),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton.icon(
-                    onPressed: _busy ? null : _joinSelectedClass,
-                    icon: const Icon(Icons.login_rounded, size: 18),
-                    label: Text(
-                      _joinCodeCtrl.text.trim().isNotEmpty
-                          ? '使用加入码绑定班级'
-                          : '加入所选班级',
-                    ),
-                  ),
-                ),
               ],
+              TextField(
+                controller: _joinCodeCtrl,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  labelText: '本班设备绑定码（独立于家长只读码与编辑码；留空可向后台发起配对审批）',
+                  hintText: '输入管理员提供的班级设备绑定码',
+                  prefixIcon: Icon(Icons.key_rounded),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton.icon(
+                  onPressed: _busy ? null : _joinSelectedClass,
+                  icon: const Icon(Icons.login_rounded, size: 18),
+                  label: Text(
+                    _joinCodeCtrl.text.trim().isNotEmpty
+                        ? '使用绑定码加入班级'
+                        : '提交加入申请',
+                  ),
+                ),
+              ),
             ],
           ],
         ),

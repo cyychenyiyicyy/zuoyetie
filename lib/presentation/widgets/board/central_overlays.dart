@@ -35,15 +35,24 @@ class CentralAnnouncementMarqueeBar extends StatefulWidget {
 }
 
 class _CentralAnnouncementMarqueeBarState
-    extends State<CentralAnnouncementMarqueeBar> {
+    extends State<CentralAnnouncementMarqueeBar>
+    with WidgetsBindingObserver {
   final ScrollController _scrollCtrl = ScrollController();
   Timer? _tickTimer;
   bool _paused = false;
+  bool _appVisible = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _startMarquee();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // L4: Pause the 24ms marquee timer whenever window is hidden/minimized/backgrounded!
+    _appVisible = state == AppLifecycleState.resumed;
   }
 
   @override
@@ -69,7 +78,8 @@ class _CentralAnnouncementMarqueeBarState
       _ => 1.3,
     };
     _tickTimer = Timer.periodic(const Duration(milliseconds: 24), (_) {
-      if (_paused || !_scrollCtrl.hasClients) return;
+      if (!mounted || !_appVisible || _paused || !_scrollCtrl.hasClients) return;
+      if (!TickerMode.of(context)) return;
       final pos = _scrollCtrl.position;
       if (pos.maxScrollExtent <= 0) return;
       final next = pos.pixels + stepPx;
@@ -83,6 +93,7 @@ class _CentralAnnouncementMarqueeBarState
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tickTimer?.cancel();
     _scrollCtrl.dispose();
     super.dispose();
@@ -473,6 +484,8 @@ class _CentralForcedUpdateDialogState
         authBearerToken: hwState.db.control.deviceToken,
         preferServerDownload:
             hwState.db.control.updateDirective.preferServerDownload,
+        serverSigningPublicKey: hwState.db.control.serverSigningPublicKey,
+        assetId: ccState.forcedUpdateAssetId,
         onProgress: (prog) {
           if (mounted) setState(() => _progress = prog);
         },
@@ -522,8 +535,18 @@ class _CentralForcedUpdateDialogState
     final asset = ccState.forcedUpdateAsset;
     final fromServer = asset?.serverDownloadUrl.isNotEmpty == true;
 
+    // F1: Automatically dismiss immediately if admin revokes or clears forced update!
+    ref.listen<bool>(
+      centralControlControllerProvider.select((s) => s.forcedUpdateRequired),
+      (prev, requiredNow) {
+        if (!requiredNow && mounted && Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
+      },
+    );
+
     return PopScope(
-      canPop: false,
+      canPop: !_downloading && !_installing,
       child: AlertDialog(
         key: const ValueKey('central-forced-update-dialog'),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
@@ -547,9 +570,11 @@ class _CentralForcedUpdateDialogState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    ccState.forcedUpdateIsPinned
-                        ? '集控强制指定更新 · v${ccState.forcedUpdateTargetVersion}'
-                        : '集控强制更新 · v${ccState.forcedUpdateTargetVersion}',
+                    ccState.forcedUpdateIsRollback
+                        ? '集控版本回退 · v${ccState.forcedUpdateTargetVersion}'
+                        : (ccState.forcedUpdateIsPinned
+                              ? '集控指定版本更新 · v${ccState.forcedUpdateTargetVersion}'
+                              : '集控版本更新 · v${ccState.forcedUpdateTargetVersion}'),
                     style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
@@ -654,6 +679,31 @@ class _CentralForcedUpdateDialogState
           ),
         ),
         actions: <Widget>[
+          // F1: Classroom-safe escape hatches — never brick a board mid-lesson!
+          if (!_downloading && !_installing)
+            TextButton(
+              onPressed: () {
+                ref
+                    .read(centralControlControllerProvider.notifier)
+                    .snoozeForcedUpdate();
+                if (Navigator.of(context).canPop()) {
+                  Navigator.of(context).pop();
+                }
+              },
+              child: const Text('稍后提醒（30分钟）'),
+            ),
+          if (ccState.forcedUpdateAllowSkip && !_downloading && !_installing)
+            OutlinedButton(
+              onPressed: () async {
+                await ref
+                    .read(centralControlControllerProvider.notifier)
+                    .skipForcedUpdateVersion(ccState.forcedUpdateTargetVersion);
+                if (context.mounted && Navigator.of(context).canPop()) {
+                  Navigator.of(context).pop();
+                }
+              },
+              child: const Text('跳过此版本'),
+            ),
           if (_downloaded != null)
             FilledButton.icon(
               onPressed: _installing ? null : _installNow,

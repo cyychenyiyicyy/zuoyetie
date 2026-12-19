@@ -16,6 +16,8 @@ abstract class UpdateRepository {
     String customMirror = '',
     String authBearerToken = '',
     bool preferServerDownload = true,
+    String serverSigningPublicKey = '',
+    String assetId = '',
     void Function(UpdateDownloadProgress progress)? onProgress,
     bool Function()? isCancelled,
   });

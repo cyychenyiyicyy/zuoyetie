@@ -1,40 +1,43 @@
-# Zuoyetie Plugin v2 — Permissions, Template Variables & Built-in Actions
+# Zuoyetie Plugin v2.0 — Permissions, Template Variables & Built-in Actions
 
-## 1. Permissions Matrix (19 Granular Permissions)
+## 1. Permissions Matrix (17 Strictly Enforced Permissions)
+
+> **Security Invariants (v2.0)**:
+> - Empty `permissions: []` means **deny all** (no wildcard `*`).
+> - Homework & check-in data are **strictly read-only** (`homework:write` and `checkin:write` do not exist and are rejected).
+> - Both runtime actions AND declarative UI components (`homeworkSummary`, `checkinSummary`, `checkboxList`) enforce declared permissions.
 
 | Permission | Purpose | Enforced By Host |
 |---|---|---|
-| `homework:read` | Read active day's homework counts & items (`copySummary`, `homeworkSummary`, `runtime` payload `homework`) | Yes |
-| `homework:write` | Add homework items via built-in `addHomework` action or runtime `addHomework` return field | Yes (strictly blocked without permission) |
-| `subjects:read` | Read subject definitions, books & phrases | Yes |
-| `checkin:read` | Read check-in leave & missing statistics (`checkinSummary`, runtime payload `checkin`) | Yes |
-| `checkin:write` | Update check-in status | Reserved |
+| `homework:read` | Read active day & recent 7-day homework items + subject display names (`copySummary`, `homeworkSummary`, template `homework.*`, runtime `homework`/`recentDays`/`subjectNames`) | Yes (UI + Action + Runtime) |
+| `subjects:read` | Read subject definitions, books & quick phrases | Yes |
+| `checkin:read` | Read check-in leave, registered & missing statistics (`checkinSummary`, template `checkin.*`, runtime `checkin`) | Yes (UI + Action + Runtime) |
 | `dock:page` | Register full-screen page(s) in bottom dock switcher | Manifest / UI |
 | `dock:button` | Register quick action button(s) in bottom dock toolbar | Manifest / UI |
 | `dock:capsule` | Register compact live status pill(s) on bottom dock | Manifest / UI |
-| `banner:top` | Display top bar info strip | Reserved |
-| `board:widget` | Render board area widget | Reserved |
+| `banner:top` | Reserved slot for top bar info strip | Reserved |
+| `board:widget` | Reserved slot for board area widget | Reserved |
 | `settings:register` | Render auto-generated MD3 settings form in 设置 -> 插件扩展 | Manifest / UI |
-| `ui:notify` | Display bottom snackbar toast notifications | UI |
+| `ui:notify` | Display floating root-overlay snackbar notifications (`notify`) | Yes |
 | `ui:modal` | Open custom MD3 dialogs via `openModal` or `modalBody` | UI |
 | `clipboard:write` | Copy text to system clipboard via `copyText` | UI |
-| `storage:kv` | Read & write persistent per-plugin key-value store (`setStorage`, `incrementStorage`, `toggleChecklistItem`, `storagePatches`) | Yes |
+| `storage:kv` | Read & write persistent per-plugin key-value store (`checkboxList`, `setStorage`, `incrementStorage`, `toggleChecklistItem`, `resetStorage`, `storagePatches`, template `storage.*`) | Yes (UI + Action + Runtime) |
 | `network:fetch` | Make outbound HTTP requests inside `runtime.mjs` | Declared |
 | `timer:schedule` | Periodic background refresh | Declared |
-| `theme:read` | Access current theme, scale, and Central Control org/class info | Yes |
-| `runtime:node` | Execute local Node.js ESM `runtimeScript` | Yes (runtime is skipped if missing) |
+| `theme:read` | Access current theme, scale, and Central Control org/class info in runtime `context` | Yes |
+| `runtime:node` | Execute local Node.js ESM `runtimeScript` (under Central Control, additionally requires policy `allowNodePlugins: true` AND admin per-plugin approval) | Yes |
 
 ## 2. Template Placeholders (Offline, Zero-Runtime)
 
-Use inside any string field of `dockPages`, `dockCapsules`, `dockButtons`, `notify` messages, or `addHomework` params:
+Use inside any string field of `dockPages`, `dockCapsules`, `dockButtons`, or `notify` messages:
 
 - `{{settings.<key>}}` — Current value of plugin setting `<key>`
-- `{{storage.<key>}}` — Persisted value in plugin private KV storage
-- `{{homework.totalCount}}` — Number of homework items on `activeDate`
-- `{{homework.subjectCount}}` — Number of subjects with homework on `activeDate`
-- `{{checkin.leaveCount}}` — Leave student count on `activeDate`
-- `{{checkin.missingCount}}` — Total missing homework count on `activeDate`
-- `{{checkin.seatCount}}` — Total configured classroom seats
+- `{{storage.<key>}}` — Persisted value in plugin private KV storage (**requires `storage:kv`**)
+- `{{homework.totalCount}}` — Number of homework items on `activeDate` (**requires `homework:read`**)
+- `{{homework.subjectCount}}` — Number of subjects with homework on `activeDate` (**requires `homework:read`**)
+- `{{checkin.leaveCount}}` — Leave student count on `activeDate` (**requires `checkin:read`**)
+- `{{checkin.missingCount}}` — Total missing homework count on `activeDate` (**requires `checkin:read`**)
+- `{{checkin.seatCount}}` — Total configured classroom seats (**requires `checkin:read`**)
 - `{{date.key}}` — Active date key (`YYYY-MM-DD`)
 - `{{date.display}}` — Human-readable Chinese date (e.g. `12月18日 周五`)
 - `{{control.enrolled}}` — `'true'` or `'false'`
@@ -57,7 +60,6 @@ Use inside any string field of `dockPages`, `dockCapsules`, `dockButtons`, `noti
 | `incrementStorage` | `{ "key": "counter", "delta": 1, "notice": "可选提示" }` | `storage:kv` |
 | `toggleChecklistItem` | `{ "storageKey": "checklist", "itemId": "item1" }` | `storage:kv` |
 | `resetStorage` | `{}` | `storage:kv` |
-| `addHomework` | `{ "subject": "math", "book": "练习册", "detail": "P10", "due": "明早", "note": "" }` | `homework:write` |
 | `navigateDate` | `{ "date": "2026-12-18" }` | none |
 
 ## 4. Supported Setting Types (`manifest.json -> settings[]`)

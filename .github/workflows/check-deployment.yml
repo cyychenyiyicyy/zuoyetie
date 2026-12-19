@@ -28,11 +28,11 @@ jobs:
               return r;
             };
             stage = 'web assets';
-            check((await (await request('')).text()).includes('flutter_bootstrap.js'));
-            await request('main.dart.js', {method:'HEAD'});
+            check((await (await request('')).text()).includes('作业帖'));
+            check((await (await request('m/')).text()).includes('作业帖'));
             stage = 'health';
             const health = await (await request('health')).json();
-            check(health.ok && health.publicRead);
+            check(health.ok);
             stage = 'anonymous access';
             const board = await (await request('v1/public')).json();
             check(Number.isSafeInteger(board.revision) && board.days);

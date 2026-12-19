@@ -1,8 +1,7 @@
 import 'dart:convert';
 
 import '../../domain/entities/plugin_models.dart';
-import 'plugin_storage_native.dart'
-    if (dart.library.js_interop) 'plugin_storage_web.dart' as storage_impl;
+import 'plugin_storage_native.dart' as storage_impl;
 
 class PersistedPluginState {
   const PersistedPluginState({

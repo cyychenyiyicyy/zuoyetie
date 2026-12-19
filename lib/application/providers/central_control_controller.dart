@@ -1,16 +1,20 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/constants/app_constants.dart';
+import '../../core/utils/date_utils.dart';
 import '../../data/repositories/central_control_repository.dart';
 import '../../data/repositories/signed_update_repository.dart';
 import '../../domain/entities/central_control_models.dart';
 import '../../domain/entities/update_manifest.dart';
-import 'central_platform_native.dart'
-    if (dart.library.js_interop) 'central_platform_web.dart' as platform_impl;
+import 'central_platform_native.dart' as platform_impl;
+import 'desktop_shell_controller.dart';
 import 'homework_controller.dart';
 import 'plugin_controller.dart';
 
@@ -23,10 +27,13 @@ class CentralControlRuntimeState {
     this.dismissedAnnouncementIds = const <String>{},
     this.forcedUpdateRequired = false,
     this.forcedUpdateAsset,
+    this.forcedUpdateAssetId = '',
     this.forcedUpdateTargetVersion = '',
     this.forcedUpdateNotes = '',
     this.forcedUpdateMessage = '',
     this.forcedUpdateIsPinned = false,
+    this.forcedUpdateAllowSkip = false,
+    this.forcedUpdateIsRollback = false,
     this.revokedNotice = '',
   });
 
@@ -37,10 +44,13 @@ class CentralControlRuntimeState {
   final Set<String> dismissedAnnouncementIds;
   final bool forcedUpdateRequired;
   final UpdateReleaseAsset? forcedUpdateAsset;
+  final String forcedUpdateAssetId;
   final String forcedUpdateTargetVersion;
   final String forcedUpdateNotes;
   final String forcedUpdateMessage;
   final bool forcedUpdateIsPinned;
+  final bool forcedUpdateAllowSkip;
+  final bool forcedUpdateIsRollback;
   final String revokedNotice;
 
   CentralCommand? get activePopup =>
@@ -54,11 +64,14 @@ class CentralControlRuntimeState {
     Set<String>? dismissedAnnouncementIds,
     bool? forcedUpdateRequired,
     UpdateReleaseAsset? forcedUpdateAsset,
+    String? forcedUpdateAssetId,
     bool clearForcedUpdateAsset = false,
     String? forcedUpdateTargetVersion,
     String? forcedUpdateNotes,
     String? forcedUpdateMessage,
     bool? forcedUpdateIsPinned,
+    bool? forcedUpdateAllowSkip,
+    bool? forcedUpdateIsRollback,
     String? revokedNotice,
   }) {
     return CentralControlRuntimeState(
@@ -72,11 +85,18 @@ class CentralControlRuntimeState {
       forcedUpdateAsset: clearForcedUpdateAsset
           ? null
           : (forcedUpdateAsset ?? this.forcedUpdateAsset),
+      forcedUpdateAssetId: clearForcedUpdateAsset
+          ? ''
+          : (forcedUpdateAssetId ?? this.forcedUpdateAssetId),
       forcedUpdateTargetVersion:
           forcedUpdateTargetVersion ?? this.forcedUpdateTargetVersion,
       forcedUpdateNotes: forcedUpdateNotes ?? this.forcedUpdateNotes,
       forcedUpdateMessage: forcedUpdateMessage ?? this.forcedUpdateMessage,
       forcedUpdateIsPinned: forcedUpdateIsPinned ?? this.forcedUpdateIsPinned,
+      forcedUpdateAllowSkip:
+          forcedUpdateAllowSkip ?? this.forcedUpdateAllowSkip,
+      forcedUpdateIsRollback:
+          forcedUpdateIsRollback ?? this.forcedUpdateIsRollback,
       revokedNotice: revokedNotice ?? this.revokedNotice,
     );
   }
@@ -96,12 +116,20 @@ final centralControlControllerProvider =
     );
 
 class CentralControlController extends Notifier<CentralControlRuntimeState> {
+  static const int _maxTrackedCommands = 200;
+
   Timer? _heartbeatTimer;
+  Timer? _provisioningRetryTimer;
   http.Client? _sseClient;
   String _activeSessionKey = '';
   bool _provisioningChecked = false;
+  int _provisioningAttempts = 0;
+  DateTime? _forcedUpdateSnoozeUntil;
+  final List<String> _handledCommandOrder = <String>[];
   final Set<String> _handledCommandIds = <String>{};
-  final Map<String, String> _installedPluginShas = <String, String>{};
+  final Random _jitterRng = Random();
+  String _machineId = '';
+  String _macAddress = '';
 
   CentralControlRepository get _repo =>
       ref.read(centralControlRepositoryProvider);
@@ -110,6 +138,8 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
   CentralControlRuntimeState build() {
     ref.onDispose(() {
       _stopLoops();
+      _provisioningRetryTimer?.cancel();
+      _provisioningRetryTimer = null;
     });
 
     ref.listen<bool>(
@@ -144,14 +174,27 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
   String currentPlatform() => platform_impl.currentPlatformName();
   String currentOsVersion() => platform_impl.currentOsVersion();
 
+  Future<void> _ensureHardwareIdentity() async {
+    if (_machineId.isNotEmpty) return;
+    try {
+      final dataDir = await ref
+          .read(homeworkRepositoryProvider)
+          .getDataDirectoryPath();
+      _machineId = await platform_impl.readStableMachineId(dataDir);
+      _macAddress = await platform_impl.readPrimaryMacAddress();
+    } catch (_) {}
+  }
+
   Future<void> _onLoadedOrConfigChanged() async {
     if (kIsWeb) return;
+    await _ensureHardwareIdentity();
     final hwState = ref.read(homeworkControllerProvider);
     final cfg = hwState.db.control;
     if (!cfg.isActive) {
       _stopLoops();
       _activeSessionKey = '';
-      if (!_provisioningChecked) {
+      // H2: NEVER silently re-enroll via zero-touch if user/admin explicitly unenrolled!
+      if (!_provisioningChecked && !cfg.explicitlyUnenrolled) {
         _provisioningChecked = true;
         unawaited(_tryZeroTouchProvisioning());
       }
@@ -164,16 +207,24 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       return;
     }
 
+    _provisioningRetryTimer?.cancel();
+    _provisioningRetryTimer = null;
     final key = '${cfg.normalizedServerUrl}|${cfg.deviceToken}';
     if (_activeSessionKey == key) return;
     _activeSessionKey = key;
-    _evaluateForcedUpdate(cfg);
     await refreshState();
     _startLoops(cfg, key);
   }
 
+  /// H2: True zero-touch provisioning with MAC/IP auto-class assignment and
+  /// jittered retry backoff when the central server boots after classroom PCs.
   Future<void> _tryZeroTouchProvisioning() async {
+    if (!ref.mounted) return;
+    final currentCfg = ref.read(homeworkControllerProvider).db.control;
+    if (currentCfg.isActive || currentCfg.explicitlyUnenrolled) return;
+
     try {
+      await _ensureHardwareIdentity();
       final dataDir = await ref
           .read(homeworkRepositoryProvider)
           .getDataDirectoryPath();
@@ -181,14 +232,45 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       if (raw == null || raw.trim().isEmpty) return;
       final bundle = ParsedJoinBundle.tryParse(raw);
       if (bundle == null) return;
-      await enrollWithInvite(
-        serverUrl: bundle.serverUrl,
-        inviteCode: bundle.inviteCode,
-        classId: bundle.classId.isEmpty ? null : bundle.classId,
-      );
-      await platform_impl.deleteEnrollmentProvisioningFile(dataDir);
+
+      if (bundle.autoProvision) {
+        final res = await _repo.enrollAuto(
+          serverUrl: bundle.serverUrl,
+          deviceName: defaultDeviceName(),
+          platform: currentPlatform(),
+          osVersion: currentOsVersion(),
+          appVersion: AppConstants.appVersion,
+          machineId: _machineId,
+          macAddress: _macAddress,
+          hostname: defaultDeviceName(),
+          pinnedSigningPublicKey: bundle.signingPublicKey,
+        );
+        if (res.status == 'approved' && res.config != null) {
+          await _commitEnrollment(res.config!, res.pendingCommands);
+          await platform_impl.deleteEnrollmentProvisioningFile(dataDir);
+          return;
+        }
+      } else if (bundle.inviteCode.isNotEmpty) {
+        await enrollWithInvite(
+          serverUrl: bundle.serverUrl,
+          inviteCode: bundle.inviteCode,
+          classId: bundle.classId.isEmpty ? null : bundle.classId,
+          pinnedSigningPublicKey: bundle.signingPublicKey,
+        );
+        await platform_impl.deleteEnrollmentProvisioningFile(dataDir);
+        return;
+      }
     } catch (_) {
-      // Zero-touch file is optional; never block startup
+      // H2 / L1: Server may not be up yet at morning boot — retry with bounded backoff + jitter!
+      if (!ref.mounted || _provisioningAttempts >= 6) return;
+      _provisioningAttempts++;
+      final baseSec = (10 * (1 << (_provisioningAttempts - 1))).clamp(10, 90);
+      final delaySec = baseSec + _jitterRng.nextInt(8);
+      _provisioningRetryTimer?.cancel();
+      _provisioningRetryTimer = Timer(
+        Duration(seconds: delaySec),
+        () => unawaited(_tryZeroTouchProvisioning()),
+      );
     }
   }
 
@@ -201,8 +283,10 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
 
   void _startLoops(CentralControlConfig cfg, String sessionKey) {
     _stopLoops();
+    // L1: Jittered heartbeat interval so a school reboot doesn't stampede on the exact same second.
+    final jitterSec = _jitterRng.nextInt(9);
     _heartbeatTimer = Timer.periodic(
-      const Duration(seconds: 45),
+      Duration(seconds: 42 + jitterSec),
       (_) => unawaited(_sendHeartbeat()),
     );
     unawaited(_sendHeartbeat());
@@ -211,6 +295,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
 
   Future<void> _runSseLoop(String sessionKey) async {
     var backoffSec = 2;
+    var hadConnectedBefore = false;
     while (ref.mounted && _activeSessionKey == sessionKey) {
       final cfg = ref.read(homeworkControllerProvider).db.control;
       if (!cfg.isActive) return;
@@ -222,6 +307,11 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           backoffSec = 2;
           if (!state.sseConnected) {
             state = state.copyWith(sseConnected: true, lastError: '');
+            // M2: Catch up any policies/commands/updates missed while disconnected!
+            if (hadConnectedBefore) {
+              unawaited(refreshState());
+            }
+            hadConnectedBefore = true;
           }
           await _handleSseEvent(ev);
         }
@@ -230,7 +320,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         await _handleRemoteRevoked('该设备已被管理员从集控中心解绑');
         return;
       } catch (_) {
-        // Reconnect with bounded backoff
+        // Reconnect with bounded backoff + jitter
       } finally {
         client.close();
         if (identical(_sseClient, client)) _sseClient = null;
@@ -239,7 +329,9 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       if (state.sseConnected) {
         state = state.copyWith(sseConnected: false);
       }
-      await Future<void>.delayed(Duration(seconds: backoffSec));
+      // L1: Random jitter (0..5s) prevents thundering herd after server restart.
+      final waitMs = backoffSec * 1000 + _jitterRng.nextInt(5000);
+      await Future<void>.delayed(Duration(milliseconds: waitMs));
       backoffSec = (backoffSec * 2).clamp(2, 30);
     }
   }
@@ -270,29 +362,38 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     final hwState = ref.read(homeworkControllerProvider);
     final cfg = hwState.db.control;
     if (!cfg.isActive) return;
+    await _ensureHardwareIdentity();
     final pluginState = ref.read(pluginControllerProvider);
     try {
-      final res = await _repo.sendHeartbeat(cfg, <String, dynamic>{
-        'appVersion': AppConstants.appVersion,
-        'platform': currentPlatform(),
-        'osVersion': currentOsVersion(),
-        'hostname': defaultDeviceName(),
-        'activeDate': hwState.activeDate,
-        'theme': hwState.db.prefs.theme,
-        'scale': hwState.db.prefs.scale,
-        'homeworkCount': hwState.activeTotalCount,
-        'installedPlugins': <Map<String, dynamic>>[
-          for (final p in pluginState.plugins)
-            <String, dynamic>{
-              'id': p.id,
-              'version': p.version,
-              'enabled': pluginState.isEnabled(p),
-            },
-        ],
-      });
+      final res = await _repo.sendHeartbeat(
+        cfg,
+        <String, dynamic>{
+          'appVersion': AppConstants.appVersion,
+          'platform': currentPlatform(),
+          'osVersion': currentOsVersion(),
+          'hostname': defaultDeviceName(),
+          'machineId': _machineId,
+          'macAddress': _macAddress,
+          'activeDate': hwState.activeDate,
+          'theme': hwState.db.prefs.theme,
+          'scale': hwState.db.prefs.scale,
+          'homeworkCount': hwState.activeTotalCount,
+          'installedPlugins': <Map<String, dynamic>>[
+            for (final p in pluginState.plugins)
+              <String, dynamic>{
+                'id': p.id,
+                'version': p.version,
+                'enabled': pluginState.isEnabled(p),
+              },
+          ],
+        },
+        machineId: _machineId,
+        macAddress: _macAddress,
+      );
       if (!ref.mounted) return;
-      final serverPolVer =
-          res['policyVersion'] is num ? (res['policyVersion'] as num).toInt() : 0;
+      final serverPolVer = res['policyVersion'] is num
+          ? (res['policyVersion'] as num).toInt()
+          : 0;
       final pendingIds = res['pendingCommandIds'] is List<dynamic>
           ? (res['pendingCommandIds'] as List<dynamic>)
                 .map((e) => e.toString())
@@ -300,7 +401,9 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           : const <String>[];
       final hasUnhandledCmd =
           pendingIds.any((id) => !_handledCommandIds.contains(id));
-      if (serverPolVer > cfg.policyVersion || hasUnhandledCmd) {
+      // M1: Compare `!=` instead of `>` because switching classes or rolling back
+      // policy history can move `policyVersion` in any direction!
+      if (serverPolVer != cfg.policyVersion || hasUnhandledCmd) {
         await refreshState();
       }
     } on DeviceRevokedException {
@@ -314,12 +417,18 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     final hwCtrl = ref.read(homeworkControllerProvider.notifier);
     final cfg = ref.read(homeworkControllerProvider).db.control;
     if (!cfg.isActive || state.syncingState) return;
+    await _ensureHardwareIdentity();
     state = state.copyWith(syncingState: true, lastError: '');
     try {
-      final snap = await _repo.fetchDeviceState(cfg);
+      final snap = await _repo.fetchDeviceState(
+        cfg,
+        machineId: _machineId,
+        macAddress: _macAddress,
+      );
       if (!ref.mounted) return;
       await hwCtrl.updateCentralControlConfig(snap.config);
-      _evaluateForcedUpdate(snap.config);
+      await _applyOsAutoStartPolicy(snap.config);
+      await _evaluateForcedUpdate(snap.config, onlineReachable: true);
       await _syncManagedPlugins(snap.config);
       await _processCommands(snap.pendingCommands);
       if (ref.mounted) {
@@ -329,18 +438,40 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       await _handleRemoteRevoked('该设备的集控凭证已失效或被管理员吊销');
     } catch (e) {
       if (ref.mounted) {
+        // F1: Never leave a forced-update lock active when offline!
         state = state.copyWith(
           syncingState: false,
+          forcedUpdateRequired: false,
+          clearForcedUpdateAsset: true,
           lastError: e.toString().replaceFirst('Exception: ', ''),
         );
       }
     }
   }
 
-  void _evaluateForcedUpdate(CentralControlConfig cfg) {
+  /// H21: Applies Central Control foreground OS autostart policy when active.
+  Future<void> _applyOsAutoStartPolicy(CentralControlConfig cfg) async {
+    if (!cfg.isActive) return;
+    try {
+      final shellCtrl = ref.read(desktopShellControllerProvider.notifier);
+      final shellState = ref.read(desktopShellControllerProvider);
+      if (cfg.effectivePolicy.autoStart && !shellState.autoStartEnabled) {
+        await shellCtrl.setOsAutoStart(true);
+      }
+    } catch (_) {}
+  }
+
+  /// F1 + F3: Evaluates forced/pinned/rollback updates with strict safety guarantees:
+  /// - Never locks screen when offline, when no asset matches THIS exact OS platform,
+  ///   when signature verification fails, when snoozed, or when skipped (`allowSkip`).
+  /// - Immediately clears forced state when server turns off or revokes policy!
+  Future<void> _evaluateForcedUpdate(
+    CentralControlConfig cfg, {
+    required bool onlineReachable,
+  }) async {
     final dir = cfg.updateDirective;
     final rel = dir.release;
-    if (!cfg.isActive || !dir.isForced || rel == null) {
+    if (!cfg.isActive || !dir.isForced || rel == null || !onlineReachable) {
       if (state.forcedUpdateRequired) {
         state = state.copyWith(
           forcedUpdateRequired: false,
@@ -350,16 +481,51 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       return;
     }
 
+    // F3: Verify server Ed25519 signature over update directive when public key is pinned!
+    if (cfg.serverSigningPublicKey.isNotEmpty) {
+      final verified = await CentralControlRepository.verifyEd25519Signature(
+        publicKeyBase64: cfg.serverSigningPublicKey,
+        payload: dir.canonicalSignPayload(),
+        signatureBase64: dir.signature,
+      );
+      if (!verified) {
+        if (state.forcedUpdateRequired) {
+          state = state.copyWith(
+            forcedUpdateRequired: false,
+            clearForcedUpdateAsset: true,
+          );
+        }
+        return;
+      }
+    }
+
     final targetVer =
         dir.targetVersion.isNotEmpty ? dir.targetVersion : rel.version;
     if (targetVer.isEmpty) return;
+
+    // F1: Honor allowSkip & snooze escape hatches!
+    if (dir.allowSkip && cfg.skippedUpdateVersion == targetVer) {
+      if (state.forcedUpdateRequired) {
+        state = state.copyWith(
+          forcedUpdateRequired: false,
+          clearForcedUpdateAsset: true,
+        );
+      }
+      return;
+    }
+    if (_forcedUpdateSnoozeUntil != null &&
+        DateTime.now().isBefore(_forcedUpdateSnoozeUntil!)) {
+      return;
+    }
 
     final cmp = SignedUpdateRepository.compareVersions(
       targetVer,
       AppConstants.appVersion,
     );
-    final needsUpdate =
-        dir.mode == 'pinned' ? cmp != 0 : (dir.mode == 'latest' && cmp > 0);
+    final isRollback = dir.mode == 'rollback';
+    final needsUpdate = (dir.mode == 'pinned' || isRollback)
+        ? cmp != 0
+        : (dir.mode == 'latest' && cmp > 0);
     if (!needsUpdate) {
       if (state.forcedUpdateRequired) {
         state = state.copyWith(
@@ -370,40 +536,82 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       return;
     }
 
+    // F1: STRICT platform match — NEVER fall back to another OS's installer,
+    // and NEVER lock screen if no matching installer exists for this OS!
     final plat = currentPlatform();
     CentralReleaseAsset? picked;
     for (final a in rel.assets) {
-      if (a.platform.isEmpty || a.platform == plat) {
-        picked = a;
-        break;
+      if (a.platform == plat) {
+        // On Linux under user-dir deployment, prefer portable .tar.gz before .deb
+        // so updates run without sudo password!
+        if (plat == 'linux' && a.name.toLowerCase().endsWith('.tar.gz')) {
+          picked = a;
+          break;
+        }
+        picked ??= a;
       }
     }
-    picked ??= rel.assets.isNotEmpty ? rel.assets.first : null;
-
-    UpdateReleaseAsset? resolvedAsset;
-    if (picked != null) {
-      final serverUrl = picked.cached && picked.serverDownloadUrl.isNotEmpty
-          ? '${cfg.normalizedServerUrl}${picked.serverDownloadUrl}'
-          : '';
-      resolvedAsset = UpdateReleaseAsset(
-        name: picked.name,
-        downloadUrl: picked.upstreamUrl,
-        size: picked.size,
-        sha256Url: picked.sha256Url,
-        expectedSha256: picked.sha256,
-        serverDownloadUrl: serverUrl,
-      );
+    if (picked == null) {
+      if (state.forcedUpdateRequired) {
+        state = state.copyWith(
+          forcedUpdateRequired: false,
+          clearForcedUpdateAsset: true,
+        );
+      }
+      return;
     }
 
+    final serverUrl = picked.cached && picked.serverDownloadUrl.isNotEmpty
+        ? '${cfg.normalizedServerUrl}${picked.serverDownloadUrl}'
+        : '';
+    final resolvedAsset = UpdateReleaseAsset(
+      name: picked.name,
+      downloadUrl: picked.upstreamUrl,
+      size: picked.size,
+      sha256Url: picked.sha256Url,
+      expectedSha256: picked.sha256,
+      serverDownloadUrl: serverUrl,
+    );
+
+    if (!ref.mounted) return;
     state = state.copyWith(
       forcedUpdateRequired: true,
       forcedUpdateAsset: resolvedAsset,
+      forcedUpdateAssetId: picked.id,
       forcedUpdateTargetVersion: targetVer,
       forcedUpdateNotes: rel.notes,
       forcedUpdateMessage: dir.message.isNotEmpty
           ? dir.message
-          : '${cfg.orgName} 已开启强制更新，请升级至 v$targetVer 后继续使用。',
+          : (isRollback
+                ? '${cfg.orgName} 管理员指定回退至 v$targetVer，请按提示更新。'
+                : '${cfg.orgName} 已推送更新版本 v$targetVer，请尽快升级。'),
       forcedUpdateIsPinned: dir.mode == 'pinned',
+      forcedUpdateAllowSkip: dir.allowSkip,
+      forcedUpdateIsRollback: isRollback,
+    );
+  }
+
+  /// F1: Safe classroom escape hatch — dismisses update prompt for 30 minutes.
+  void snoozeForcedUpdate({Duration duration = const Duration(minutes: 30)}) {
+    _forcedUpdateSnoozeUntil = DateTime.now().add(duration);
+    state = state.copyWith(
+      forcedUpdateRequired: false,
+      clearForcedUpdateAsset: true,
+    );
+  }
+
+  /// F1: Persists skipped version when server directive sets `allowSkip: true`.
+  Future<void> skipForcedUpdateVersion(String version) async {
+    final cfg = ref.read(homeworkControllerProvider).db.control;
+    if (!cfg.isActive || version.trim().isEmpty) return;
+    await ref
+        .read(homeworkControllerProvider.notifier)
+        .updateCentralControlConfig(
+          cfg.copyWith(skippedUpdateVersion: version.trim()),
+        );
+    state = state.copyWith(
+      forcedUpdateRequired: false,
+      clearForcedUpdateAsset: true,
     );
   }
 
@@ -419,7 +627,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     final plat = currentPlatform();
     final assets = <UpdateReleaseAsset>[
       for (final a in rel.assets)
-        if (a.platform.isEmpty || a.platform == plat)
+        if (a.platform == plat)
           UpdateReleaseAsset(
             name: a.name,
             downloadUrl: a.upstreamUrl,
@@ -438,7 +646,8 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       targetVer,
       AppConstants.appVersion,
     );
-    final hasUpdate = dir.mode == 'pinned' ? cmp != 0 : cmp > 0;
+    final hasUpdate =
+        (dir.mode == 'pinned' || dir.mode == 'rollback') ? cmp != 0 : cmp > 0;
     final cachedOnServer = assets.any((a) => a.serverDownloadUrl.isNotEmpty);
     return UpdateCheckResult(
       hasUpdate: hasUpdate,
@@ -460,17 +669,41 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     );
   }
 
+  /// M3 + F3 + Section 6:
+  /// - Persists installed plugin SHA-256 map in DB so reboot NEVER re-downloads unchanged plugins;
+  /// - Auto-uninstalls previously managed plugins that were unassigned by admin;
+  /// - Verifies Ed25519 signature + bundle SHA-256 before installing;
+  /// - Strips/blocks unapproved Node runtime scripts unless admin & policy allow Node.
   Future<void> _syncManagedPlugins(CentralControlConfig cfg) async {
-    if (kIsWeb || cfg.managedPlugins.isEmpty) return;
+    if (kIsWeb) return;
     final pluginCtrl = ref.read(pluginControllerProvider.notifier);
     final pluginRepo = ref.read(pluginRepositoryProvider);
+    final persistedShas = Map<String, String>.from(cfg.installedManagedPluginShas);
+    final activeDirectiveIds = <String>{
+      for (final d in cfg.managedPlugins)
+        if (d.mode != 'blocked') d.id,
+    };
+
     var changed = false;
+    var shasChanged = false;
+
+    // M3: Remove managed plugins that were previously installed by Central Control
+    // and have now been unassigned from this classroom/device!
+    final removedIds = persistedShas.keys
+        .where((id) => !activeDirectiveIds.contains(id))
+        .toList();
+    for (final id in removedIds) {
+      await pluginCtrl.setPluginEnabled(id, false);
+      await pluginCtrl.removePlugin(id);
+      persistedShas.remove(id);
+      shasChanged = true;
+    }
 
     for (final directive in cfg.managedPlugins) {
       if (directive.mode == 'blocked') {
         await pluginCtrl.setPluginEnabled(directive.id, false);
         await pluginCtrl.removePlugin(directive.id);
-        _installedPluginShas.remove(directive.id);
+        if (persistedShas.remove(directive.id) != null) shasChanged = true;
         continue;
       }
 
@@ -478,18 +711,47 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       final alreadyInstalled = currentPlugins.any(
         (p) => p.id == directive.id && p.version == directive.version,
       );
-      final shaMatched = _installedPluginShas[directive.id] == directive.sha256;
+      final shaMatched =
+          directive.sha256.isNotEmpty &&
+          persistedShas[directive.id] == directive.sha256;
 
       if (!alreadyInstalled || !shaMatched) {
         try {
+          // F3: Verify server Ed25519 signature on plugin directive before downloading!
+          if (cfg.serverSigningPublicKey.isNotEmpty) {
+            final sigOk = await CentralControlRepository.verifyEd25519Signature(
+              publicKeyBase64: cfg.serverSigningPublicKey,
+              payload: directive.canonicalSignPayload(),
+              signatureBase64: directive.signature,
+            );
+            if (!sigOk) continue;
+          }
           final bundle = await _repo.downloadPluginBundle(
             cfg,
             directive.downloadUrl,
           );
+          // F3: Verify downloaded bundle SHA-256 against signed directive SHA-256!
+          if (directive.sha256.isNotEmpty) {
+            final coreBundleJson = jsonEncode(<String, dynamic>{
+              'id': bundle['id'],
+              'version': bundle['version'],
+              'hasNodeRuntime': bundle['hasNodeRuntime'],
+              'manifest': bundle['manifest'],
+              'files': bundle['files'],
+            });
+            final digest = await Sha256().hash(utf8.encode(coreBundleJson));
+            final actualHex = digest.bytes
+                .map((b) => b.toRadixString(16).padLeft(2, '0'))
+                .join();
+            if (actualHex.toLowerCase() != directive.sha256.toLowerCase()) {
+              continue;
+            }
+          }
           final installed = await pluginRepo.installFromBundle(bundle);
           if (installed != null) {
-            _installedPluginShas[directive.id] = directive.sha256;
+            persistedShas[directive.id] = directive.sha256;
             changed = true;
+            shasChanged = true;
           }
         } catch (_) {
           // Best-effort remote install; retry on next refresh
@@ -499,6 +761,17 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
 
     if (changed) {
       await pluginCtrl.reload();
+    }
+
+    if (shasChanged && ref.mounted) {
+      final latestCfg = ref.read(homeworkControllerProvider).db.control;
+      if (latestCfg.isActive) {
+        await ref
+            .read(homeworkControllerProvider.notifier)
+            .updateCentralControlConfig(
+              latestCfg.copyWith(installedManagedPluginShas: persistedShas),
+            );
+      }
     }
 
     // Apply required/optional enablement & managed setting presets
@@ -514,16 +787,47 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     }
   }
 
+  void _recordHandledCommandId(String id) {
+    if (_handledCommandIds.add(id)) {
+      _handledCommandOrder.add(id);
+      // L4: Bounded command dedupe ring buffer so memory never grows unbounded.
+      while (_handledCommandOrder.length > _maxTrackedCommands) {
+        final oldest = _handledCommandOrder.removeAt(0);
+        _handledCommandIds.remove(oldest);
+      }
+    }
+  }
+
   Future<void> _processCommands(List<CentralCommand> commands) async {
     final cfg = ref.read(homeworkControllerProvider).db.control;
     if (!cfg.isActive) return;
 
     final nextPopups = List<CentralCommand>.from(state.pendingPopups);
     var popupsChanged = false;
+    final nowMs = cfg.adjustedNow().millisecondsSinceEpoch;
 
     for (final cmd in commands) {
       if (cmd.id.isEmpty || _handledCommandIds.contains(cmd.id)) continue;
-      _handledCommandIds.add(cmd.id);
+      if (cmd.expiresAt > 0 && cmd.expiresAt < nowMs) {
+        _recordHandledCommandId(cmd.id);
+        continue;
+      }
+
+      // F3: Verify server Ed25519 signature on incoming command when pinned!
+      if (cfg.serverSigningPublicKey.isNotEmpty) {
+        final ok = await CentralControlRepository.verifyEd25519Signature(
+          publicKeyBase64: cfg.serverSigningPublicKey,
+          payload: cmd.canonicalSignPayload(),
+          signatureBase64: cmd.signature,
+        );
+        if (!ok) {
+          _recordHandledCommandId(cmd.id);
+          unawaited(_safeAck(cfg, cmd.id, ok: false, message: '指令签名校验失败，已拒绝执行'));
+          continue;
+        }
+      }
+
+      _recordHandledCommandId(cmd.id);
 
       switch (cmd.type) {
         case 'popup':
@@ -546,8 +850,18 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           unawaited(_safeAck(cfg, cmd.id, message: '已切换主题 $theme'));
           break;
         case 'clear_day':
-          await ref.read(homeworkControllerProvider.notifier).clearCurrentDay();
-          unawaited(_safeAck(cfg, cmd.id, message: '已清空当日看板'));
+          // H3: Require explicit YYYY-MM-DD date in payload; NEVER blindly wipe active view!
+          final targetDate = (cmd.payload['date'] ?? '').toString().trim();
+          if (ZuoyetieDateUtils.isValidDateKey(targetDate)) {
+            await ref
+                .read(homeworkControllerProvider.notifier)
+                .clearDate(targetDate);
+            unawaited(_safeAck(cfg, cmd.id, message: '已清空 $targetDate 看板'));
+          } else {
+            unawaited(
+              _safeAck(cfg, cmd.id, ok: false, message: '清屏指令缺少有效日期参数，已忽略'),
+            );
+          }
           break;
         case 'reload_plugins':
           await _syncManagedPlugins(cfg);
@@ -597,7 +911,10 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
 
   void dismissAnnouncement(String id) {
     state = state.copyWith(
-      dismissedAnnouncementIds: <String>{...state.dismissedAnnouncementIds, id},
+      dismissedAnnouncementIds: <String>{
+        ...state.dismissedAnnouncementIds,
+        id,
+      },
     );
   }
 
@@ -610,9 +927,14 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
   Future<void> _handleRemoteRevoked(String reason) async {
     _stopLoops();
     _activeSessionKey = '';
+    // M15: Keep local homework intact while resetting sync baseline and marking
+    // explicitlyUnenrolled so zero-touch doesn't re-enroll an intentionally unbound board!
     await ref
         .read(homeworkControllerProvider.notifier)
-        .updateCentralControlConfig(const CentralControlConfig());
+        .updateCentralControlConfig(
+          const CentralControlConfig(explicitlyUnenrolled: true),
+          resetSyncBaseline: true,
+        );
     if (ref.mounted) {
       state = state.copyWith(
         sseConnected: false,
@@ -631,11 +953,22 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     return _repo.fetchBootstrap(serverUrl);
   }
 
+  Future<CentralBootstrapInfo> discoverWithInvite({
+    required String serverUrl,
+    required String inviteCode,
+  }) {
+    return _repo.discoverWithInvite(
+      serverUrl: serverUrl,
+      inviteCode: inviteCode,
+    );
+  }
+
   Future<PairingSessionInfo> startPairing({
     required String serverUrl,
     String? deviceName,
     String? preferredClassId,
-  }) {
+  }) async {
+    await _ensureHardwareIdentity();
     return _repo.requestPairingCode(
       serverUrl: serverUrl,
       deviceName: (deviceName ?? '').trim().isNotEmpty
@@ -644,6 +977,8 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       platform: currentPlatform(),
       osVersion: currentOsVersion(),
       appVersion: AppConstants.appVersion,
+      machineId: _machineId,
+      macAddress: _macAddress,
       preferredClassId: preferredClassId,
     );
   }
@@ -651,13 +986,21 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
   Future<EnrollmentResult> pollPairingStatus({
     required String serverUrl,
     required String pairingId,
+    String pinnedSigningPublicKey = '',
+    bool clearLocalHomeworkFirst = false,
+    bool autoCommit = true,
   }) async {
     final res = await _repo.pollPairing(
       serverUrl: serverUrl,
       pairingId: pairingId,
+      pinnedSigningPublicKey: pinnedSigningPublicKey,
     );
-    if (res.status == 'approved' && res.config != null) {
-      await _commitEnrollment(res.config!, res.pendingCommands);
+    if (autoCommit && res.status == 'approved' && res.config != null) {
+      await _commitEnrollment(
+        res.config!,
+        res.pendingCommands,
+        clearLocalHomeworkFirst: clearLocalHomeworkFirst,
+      );
     }
     return res;
   }
@@ -667,7 +1010,10 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     required String inviteCode,
     String? classId,
     String? deviceName,
+    String pinnedSigningPublicKey = '',
+    bool clearLocalHomeworkFirst = false,
   }) async {
+    await _ensureHardwareIdentity();
     final res = await _repo.enrollWithInvite(
       serverUrl: serverUrl,
       inviteCode: inviteCode,
@@ -678,59 +1024,126 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       platform: currentPlatform(),
       osVersion: currentOsVersion(),
       appVersion: AppConstants.appVersion,
+      machineId: _machineId,
+      macAddress: _macAddress,
+      hostname: defaultDeviceName(),
+      pinnedSigningPublicKey: pinnedSigningPublicKey,
     );
     if (res.status == 'approved' && res.config != null) {
-      await _commitEnrollment(res.config!, res.pendingCommands);
+      await _commitEnrollment(
+        res.config!,
+        res.pendingCommands,
+        clearLocalHomeworkFirst: clearLocalHomeworkFirst,
+      );
     }
     return res;
   }
 
   Future<EnrollmentResult> enrollWithClass({
     required String serverUrl,
-    required String classId,
-    String joinCode = '',
+    String classId = '',
+    String enrollCode = '',
     String? deviceName,
+    String pinnedSigningPublicKey = '',
+    bool clearLocalHomeworkFirst = false,
   }) async {
+    await _ensureHardwareIdentity();
     final res = await _repo.enrollWithClass(
       serverUrl: serverUrl,
       classId: classId,
-      joinCode: joinCode,
+      enrollCode: enrollCode,
       deviceName: (deviceName ?? '').trim().isNotEmpty
           ? deviceName!.trim()
           : defaultDeviceName(),
       platform: currentPlatform(),
       osVersion: currentOsVersion(),
       appVersion: AppConstants.appVersion,
+      machineId: _machineId,
+      macAddress: _macAddress,
+      hostname: defaultDeviceName(),
+      pinnedSigningPublicKey: pinnedSigningPublicKey,
     );
     if (res.status == 'approved' && res.config != null) {
-      await _commitEnrollment(res.config!, res.pendingCommands);
+      await _commitEnrollment(
+        res.config!,
+        res.pendingCommands,
+        clearLocalHomeworkFirst: clearLocalHomeworkFirst,
+      );
     }
     return res;
   }
 
+  Future<void> commitApprovedEnrollment(
+    EnrollmentResult res, {
+    bool clearLocalHomeworkFirst = false,
+  }) async {
+    if (res.config == null) return;
+    await _commitEnrollment(
+      res.config!,
+      res.pendingCommands,
+      clearLocalHomeworkFirst: clearLocalHomeworkFirst,
+    );
+  }
+
   Future<void> _commitEnrollment(
     CentralControlConfig config,
-    List<CentralCommand> pendingCommands,
-  ) async {
+    List<CentralCommand> pendingCommands, {
+    bool clearLocalHomeworkFirst = false,
+  }) async {
     _handledCommandIds.clear();
+    _handledCommandOrder.clear();
+    _forcedUpdateSnoozeUntil = null;
     await ref
         .read(homeworkControllerProvider.notifier)
-        .updateCentralControlConfig(config, resetSyncBaseline: true);
-    _evaluateForcedUpdate(config);
+        .updateCentralControlConfig(
+          config.copyWith(explicitlyUnenrolled: false),
+          resetSyncBaseline: true,
+          clearLocalHomeworkFirst: clearLocalHomeworkFirst,
+        );
+    await _applyOsAutoStartPolicy(config);
+    await _evaluateForcedUpdate(config, onlineReachable: true);
     await _syncManagedPlugins(config);
     await _processCommands(pendingCommands);
   }
 
+  /// H24: Supports online unenroll AND offline emergency unenroll when the server
+  /// is unreachable (verifying against cached `localExitPinHash` when locked).
   Future<void> unenroll({String unlockCode = ''}) async {
     final cfg = ref.read(homeworkControllerProvider).db.control;
     if (cfg.isActive) {
-      await _repo.unenroll(cfg, unlockCode: unlockCode);
+      try {
+        await _repo.unenroll(cfg, unlockCode: unlockCode);
+      } on UnenrollDeniedException {
+        rethrow;
+      } catch (_) {
+        // Server unreachable -> check local offline emergency exit rules (H24)
+        if (cfg.effectivePolicy.lockUnenroll) {
+          final pinHash = cfg.effectivePolicy.localExitPinHash;
+          if (pinHash.isEmpty) {
+            throw Exception(
+              '集控服务器当前无法连接，且本机未配置离线应急退出 PIN，请联系管理员恢复服务后再解绑',
+            );
+          }
+          final matched = await CentralControlRepository.verifyPbkdf2Pin(
+            unlockCode,
+            pinHash,
+          );
+          if (!matched) {
+            throw Exception('服务器离线，输入的离线应急退出 PIN 不正确');
+          }
+        }
+      }
     }
     _stopLoops();
     _activeSessionKey = '';
+    // H2 + M15: Preserve all local homework, clear sync baseline, and set
+    // explicitlyUnenrolled so zero-touch won't silently re-enroll on next reboot.
     await ref
         .read(homeworkControllerProvider.notifier)
-        .updateCentralControlConfig(const CentralControlConfig());
+        .updateCentralControlConfig(
+          const CentralControlConfig(explicitlyUnenrolled: true),
+          resetSyncBaseline: true,
+        );
     state = state.copyWith(
       sseConnected: false,
       forcedUpdateRequired: false,

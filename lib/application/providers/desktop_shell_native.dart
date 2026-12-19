@@ -1,6 +1,7 @@
 // ignore_for_file: deprecated_member_use
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,34 +56,109 @@ final desktopShellControllerProvider =
     );
 
 /// Desktop shell controller managing:
-/// - Single-window seamless morphing between Full Board Mode & Always-on-Top Mini Mode
-///   (zero multi-window crash risk on Linux / GTK3!)
+/// - Single-window seamless morphing between Full Board Mode & Resizable Always-on-Top Mini Mode (U9)
+/// - Cold-boot maximize workarea self-correction on Linux/X11/Wayland (U10)
 /// - System Tray with right-click menu & hide-to-tray close behavior
-/// - Fullscreen toggle & OS autostart (Linux XDG `.desktop` / Windows HKCU Run)
+/// - Foreground OS autostart (Linux XDG `.desktop` / Windows HKCU Run) (H21)
 class DesktopShellController extends Notifier<DesktopShellState>
     with WindowListener, TrayListener {
   Rect? _savedNormalBounds;
   Rect? _savedMiniBounds;
+  bool _savedWasMaximized = false;
+  Timer? _miniBoundsDebounce;
   bool _initialized = false;
   bool _shown = false;
   bool _applied = false;
+
+  Size? _logicalDisplaySize() {
+    try {
+      final views = PlatformDispatcher.instance.views;
+      if (views.isEmpty) return null;
+      final display = views.first.display;
+      final dpr = display.devicePixelRatio > 0 ? display.devicePixelRatio : 1.0;
+      final w = display.size.width / dpr;
+      final h = display.size.height / dpr;
+      if (w >= 640 && h >= 480) return Size(w, h);
+    } catch (_) {}
+    return null;
+  }
+
+  Rect _clampRectToDisplay(Rect desired) {
+    final screen = _logicalDisplaySize();
+    if (screen == null) return desired;
+    final w = desired.width.clamp(AppConstants.miniMinWidth, screen.width - 40);
+    final h = desired.height.clamp(
+      AppConstants.miniMinHeight,
+      screen.height - 40,
+    );
+    final left = desired.left.clamp(8.0, (screen.width - w - 8.0).clamp(8.0, screen.width));
+    final top = desired.top.clamp(8.0, (screen.height - h - 8.0).clamp(8.0, screen.height));
+    return Rect.fromLTWH(left, top, w, h);
+  }
+
+  /// U10: Cold-boot maximize guard — waits for display workarea to settle and
+  /// automatically self-corrects if GTK/X11 produces an oversized window exceeding
+  /// the monitor's logical bounds!
+  Future<void> _safeMaximizeWithWorkareaGuard() async {
+    await windowManager.maximize();
+    for (final delayMs in const <int>[320, 850]) {
+      unawaited(
+        Future<void>.delayed(Duration(milliseconds: delayMs), () async {
+          if (!ref.mounted || state.isMiniMode || state.isFullScreen) return;
+          try {
+            final screen = _logicalDisplaySize();
+            if (screen == null) return;
+            final bounds = await windowManager.getBounds();
+            final oversized = bounds.width > screen.width + 24 ||
+                bounds.height > screen.height + 24 ||
+                bounds.left < -48 ||
+                bounds.top < -48;
+            if (oversized) {
+              await windowManager.unmaximize();
+              await Future<void>.delayed(const Duration(milliseconds: 60));
+              await windowManager.setBounds(
+                Rect.fromLTWH(
+                  0,
+                  0,
+                  screen.width.clamp(AppConstants.minWindowWidth, screen.width),
+                  screen.height.clamp(AppConstants.minWindowHeight, screen.height),
+                ),
+              );
+              await Future<void>.delayed(const Duration(milliseconds: 80));
+              await windowManager.maximize();
+            }
+            if (ref.mounted) {
+              state = state.copyWith(
+                isMaximized: await windowManager.isMaximized(),
+              );
+            }
+          } catch (_) {}
+        }),
+      );
+    }
+  }
 
   Future<void> _applyWindow(HomeworkState hw) async {
     if (_applied || !hw.loaded || !_shown || state.isMiniMode) return;
     _applied = true;
     try {
+      // Wait briefly after show() so cold-boot X11/Wayland compositor finishes monitor setup (U10)
+      await Future<void>.delayed(const Duration(milliseconds: 160));
+      if (!ref.mounted || state.isMiniMode) return;
       switch (hw.db.prefs.startupWindow) {
         case StartupWindow.normal:
           return;
         case StartupWindow.maximized:
-          await windowManager.maximize();
+          await _safeMaximizeWithWorkareaGuard();
         case StartupWindow.fullscreen:
           await windowManager.setFullScreen(true);
       }
-      state = state.copyWith(
-        isMaximized: await windowManager.isMaximized(),
-        isFullScreen: await windowManager.isFullScreen(),
-      );
+      if (ref.mounted) {
+        state = state.copyWith(
+          isMaximized: await windowManager.isMaximized(),
+          isFullScreen: await windowManager.isFullScreen(),
+        );
+      }
     } catch (_) {
       /* A desktop may deny window state changes. */
     }
@@ -104,6 +180,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
   @override
   DesktopShellState build() {
     ref.onDispose(() {
+      _miniBoundsDebounce?.cancel();
       if (_initialized && _isDesktop) {
         windowManager.removeListener(this);
         trayManager.removeListener(this);
@@ -186,16 +263,30 @@ class DesktopShellController extends Notifier<DesktopShellState>
     }
   }
 
-  /// Smoothly morphs the single native window between Full Board and Compact Mini Mode.
+  /// U9: Smoothly morphs the single native window between Full Board and
+  /// Resizable Always-on-Top Compact Mini Mode (unmaximizing FIRST on Linux/GTK3,
+  /// remembering last mini size & position, and restoring maximized state on exit).
   Future<void> toggleMiniMode() async {
     final enterMini = !state.isMiniMode;
+    final hwState = ref.read(homeworkControllerProvider);
+    final prefs = hwState.db.prefs;
+
     if (_isDesktop) {
       try {
         if (enterMini) {
           if (state.isFullScreen) {
             await windowManager.setFullScreen(false);
+            await Future<void>.delayed(const Duration(milliseconds: 60));
           }
-          _savedNormalBounds = await windowManager.getBounds();
+          _savedWasMaximized = await windowManager.isMaximized();
+          if (_savedWasMaximized) {
+            // CRITICAL on Linux GTK3/X11: MUST unmaximize before setBounds/setSize!
+            await windowManager.unmaximize();
+            await Future<void>.delayed(const Duration(milliseconds: 70));
+          } else {
+            _savedNormalBounds = await windowManager.getBounds();
+          }
+          await windowManager.setResizable(true);
           await windowManager.setMinimumSize(
             const Size(AppConstants.miniMinWidth, AppConstants.miniMinHeight),
           );
@@ -203,19 +294,50 @@ class DesktopShellController extends Notifier<DesktopShellState>
             TitleBarStyle.hidden,
             windowButtonVisibility: false,
           );
-          await windowManager.setAlwaysOnTop(state.isMiniPinned);
-          final target =
-              _savedMiniBounds ??
-              const Rect.fromLTWH(
-                1040,
-                120,
-                AppConstants.miniDefaultWidth,
-                AppConstants.miniDefaultHeight,
-              );
+          final screen = _logicalDisplaySize();
+          final persistedMini = (prefs.miniX != null &&
+                  prefs.miniY != null &&
+                  prefs.miniWidth != null &&
+                  prefs.miniHeight != null)
+              ? Rect.fromLTWH(
+                  prefs.miniX!,
+                  prefs.miniY!,
+                  prefs.miniWidth!,
+                  prefs.miniHeight!,
+                )
+              : null;
+          final defaultMini = Rect.fromLTWH(
+            screen != null
+                ? (screen.width - AppConstants.miniDefaultWidth - 28).clamp(
+                    24.0,
+                    screen.width,
+                  )
+                : 1040,
+            88,
+            AppConstants.miniDefaultWidth,
+            AppConstants.miniDefaultHeight,
+          );
+          final target = _clampRectToDisplay(
+            _savedMiniBounds ?? persistedMini ?? defaultMini,
+          );
+          await windowManager.setSize(target.size);
           await windowManager.setBounds(target);
+          await windowManager.setAlwaysOnTop(state.isMiniPinned);
         } else {
-          _savedMiniBounds = await windowManager.getBounds();
+          final latestMini = await windowManager.getBounds();
+          _savedMiniBounds = latestMini;
+          unawaited(
+            ref
+                .read(homeworkControllerProvider.notifier)
+                .saveMiniBounds(
+                  latestMini.left,
+                  latestMini.top,
+                  latestMini.width,
+                  latestMini.height,
+                ),
+          );
           await windowManager.setAlwaysOnTop(false);
+          await windowManager.setResizable(true);
           await windowManager.setTitleBarStyle(
             TitleBarStyle.hidden,
             windowButtonVisibility: false,
@@ -237,6 +359,10 @@ class DesktopShellController extends Notifier<DesktopShellState>
             );
             await windowManager.center();
           }
+          if (_savedWasMaximized) {
+            await Future<void>.delayed(const Duration(milliseconds: 60));
+            await _safeMaximizeWithWorkareaGuard();
+          }
         }
       } catch (_) {
         // Allow pure UI fallback in test or restricted desktop environments
@@ -246,8 +372,27 @@ class DesktopShellController extends Notifier<DesktopShellState>
     state = state.copyWith(
       isMiniMode: enterMini,
       isFullScreen: enterMini ? false : state.isFullScreen,
+      isMaximized: enterMini ? false : _savedWasMaximized,
     );
     await _refreshTrayMenu();
+  }
+
+  void _scheduleMiniBoundsSave() {
+    if (!_isDesktop || !state.isMiniMode) return;
+    _miniBoundsDebounce?.cancel();
+    _miniBoundsDebounce = Timer(const Duration(milliseconds: 380), () async {
+      if (!ref.mounted || !state.isMiniMode) return;
+      try {
+        final b = await windowManager.getBounds();
+        if (b.width >= AppConstants.miniMinWidth &&
+            b.height >= AppConstants.miniMinHeight) {
+          _savedMiniBounds = b;
+          await ref
+              .read(homeworkControllerProvider.notifier)
+              .saveMiniBounds(b.left, b.top, b.width, b.height);
+        }
+      } catch (_) {}
+    });
   }
 
   Future<void> toggleMiniPin() async {
@@ -291,7 +436,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
         if (currentlyMax) {
           await windowManager.unmaximize();
         } else {
-          await windowManager.maximize();
+          await _safeMaximizeWithWorkareaGuard();
         }
         state = state.copyWith(isMaximized: !currentlyMax);
         return;
@@ -344,7 +489,8 @@ class DesktopShellController extends Notifier<DesktopShellState>
     } catch (_) {}
   }
 
-  /// Configures OS login autostart with `--background` flag.
+  /// H21: Configures FOREGROUND OS login autostart (NO `--background` flag so
+  /// classroom boards appear maximized/fullscreen immediately after morning boot!).
   Future<void> setOsAutoStart(bool enabled) async {
     try {
       if (Platform.isLinux) {
@@ -364,7 +510,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
             'Type=Application\n'
             'Name=作业帖\n'
             'Comment=教室大屏每日作业看板\n'
-            'Exec="$exe" --background\n'
+            'Exec="$exe"\n'
             'Terminal=false\n'
             'X-GNOME-Autostart-enabled=true\n',
             flush: true,
@@ -383,7 +529,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
             '/t',
             'REG_SZ',
             '/d',
-            '"$exe" --background',
+            '"$exe"',
             '/f',
           ]);
         } else {
@@ -397,6 +543,9 @@ class DesktopShellController extends Notifier<DesktopShellState>
         }
       }
       state = state.copyWith(autoStartEnabled: enabled);
+      await ref
+          .read(homeworkControllerProvider.notifier)
+          .setAutoStartPref(enabled);
     } catch (_) {
       // ignore on sandbox/non-desktop
     }
@@ -430,6 +579,16 @@ class DesktopShellController extends Notifier<DesktopShellState>
   void onWindowClose() {
     // Closing main window hides to system tray instead of killing background AI Lab
     unawaited(windowManager.hide());
+  }
+
+  @override
+  void onWindowResized() {
+    _scheduleMiniBoundsSave();
+  }
+
+  @override
+  void onWindowMoved() {
+    _scheduleMiniBoundsSave();
   }
 
   @override

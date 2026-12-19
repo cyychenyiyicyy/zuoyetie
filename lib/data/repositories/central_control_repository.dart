@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:http/http.dart' as http;
 
 import '../../domain/entities/central_control_models.dart';
@@ -23,7 +24,7 @@ class CentralDeviceStateSnapshot {
 
 class EnrollmentResult {
   const EnrollmentResult({
-    required this.status, // 'approved' | 'pending' | 'rejected' | 'expired'
+    required this.status, // 'approved' | 'pending' | 'rejected' | 'expired' | 'error'
     this.config,
     this.pairing,
     this.pendingCommands = const <CentralCommand>[],
@@ -42,23 +43,97 @@ class CentralControlRepository {
     : _client = client ?? http.Client();
 
   final http.Client _client;
+  static final Ed25519 _ed25519 = Ed25519();
 
   void close() => _client.close();
 
   static String normalizeUrl(String raw) =>
       raw.trim().replaceAll(RegExp(r'/+$'), '');
 
-  static Map<String, String> _deviceHeaders(CentralControlConfig config) =>
-      <String, String>{
-        'Authorization': 'Bearer ${config.deviceToken.trim()}',
-        'Cache-Control': 'no-store',
-      };
+  /// F3: Verifies a raw 32-byte Ed25519 Base64 signature over UTF-8 [payload].
+  static Future<bool> verifyEd25519Signature({
+    required String publicKeyBase64,
+    required String payload,
+    required String signatureBase64,
+  }) async {
+    final pkStr = publicKeyBase64.trim();
+    final sigStr = signatureBase64.trim();
+    if (pkStr.isEmpty || sigStr.isEmpty) return false;
+    try {
+      final pkBytes = base64Decode(pkStr);
+      if (pkBytes.length != 32) return false;
+      final sigBytes = base64Decode(sigStr);
+      if (sigBytes.length != 64) return false;
+      final publicKey = SimplePublicKey(pkBytes, type: KeyPairType.ed25519);
+      return await _ed25519.verify(
+        utf8.encode(payload),
+        signature: Signature(sigBytes, publicKey: publicKey),
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// H24 / M5: Cross-platform offline verification for PBKDF2-HMAC-SHA256 PINs
+  /// formatted as `pbkdf2$<iterations>$<salt>$<hashHex>`.
+  static Future<bool> verifyPbkdf2Pin(String plainPin, String storedHash) async {
+    final cleanPin = plainPin.trim();
+    final cleanHash = storedHash.trim();
+    if (cleanPin.isEmpty || cleanHash.isEmpty) return false;
+    final parts = cleanHash.split(r'$');
+    if (parts.length != 4 || parts[0] != 'pbkdf2') return false;
+    final iterations = int.tryParse(parts[1]);
+    if (iterations == null || iterations < 10000 || iterations > 600000) {
+      return false;
+    }
+    final salt = parts[2];
+    final expectedHex = parts[3].toLowerCase();
+    if (salt.isEmpty || expectedHex.length != 64) return false;
+    try {
+      final pbkdf2 = Pbkdf2(
+        macAlgorithm: Hmac.sha256(),
+        iterations: iterations,
+        bits: 256,
+      );
+      final secretKey = await pbkdf2.deriveKeyFromPassword(
+        password: cleanPin,
+        nonce: utf8.encode(salt),
+      );
+      final derivedBytes = await secretKey.extractBytes();
+      final derivedHex = derivedBytes
+          .map((b) => b.toRadixString(16).padLeft(2, '0'))
+          .join();
+      // Constant-time comparison
+      if (derivedHex.length != expectedHex.length) return false;
+      var diff = 0;
+      for (var i = 0; i < derivedHex.length; i++) {
+        diff |= derivedHex.codeUnitAt(i) ^ expectedHex.codeUnitAt(i);
+      }
+      return diff == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Map<String, String> _deviceHeaders(
+    CentralControlConfig config, {
+    String machineId = '',
+    String macAddress = '',
+  }) => <String, String>{
+    'Authorization': 'Bearer ${config.deviceToken.trim()}',
+    'Cache-Control': 'no-store',
+    if (machineId.trim().isNotEmpty) 'x-machine-id': machineId.trim(),
+    if (macAddress.trim().isNotEmpty) 'x-mac-address': macAddress.trim(),
+  };
 
   static CentralDeviceStateSnapshot parseDeviceStatePayload({
     required String serverUrl,
     required String deviceToken,
     required Map<String, dynamic> raw,
     String fallbackDeviceId = '',
+    String pinnedSigningPublicKey = '',
+    String skippedUpdateVersion = '',
+    Map<String, String> installedManagedPluginShas = const <String, String>{},
   }) {
     final org = raw['org'] is Map<dynamic, dynamic>
         ? raw['org'] as Map<dynamic, dynamic>
@@ -72,11 +147,25 @@ class CentralControlRepository {
     final rawAnns = raw['announcements'];
     final rawPlugs = raw['plugins'];
     final rawCmds = raw['pendingCommands'];
+    final incomingPubKey = (raw['signingPublicKey'] ?? '').toString().trim();
+    // F3 TOFU: Preserve already-pinned server public key; only learn on first enrollment!
+    final effectivePubKey = pinnedSigningPublicKey.trim().isNotEmpty
+        ? pinnedSigningPublicKey.trim()
+        : incomingPubKey;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final serverTimeMs = raw['serverTime'] is num
+        ? (raw['serverTime'] as num).toInt()
+        : 0;
+    final clockOffsetMs = serverTimeMs > 0 ? (serverTimeMs - nowMs) : 0;
 
     final cfg = CentralControlConfig(
       enrolled: true,
+      explicitlyUnenrolled: false,
       serverUrl: normalizeUrl(serverUrl),
-      deviceId: (raw['deviceId'] ?? dev['id'] ?? fallbackDeviceId).toString().trim(),
+      serverSigningPublicKey: effectivePubKey,
+      serverClockOffsetMs: clockOffsetMs,
+      deviceId:
+          (raw['deviceId'] ?? dev['id'] ?? fallbackDeviceId).toString().trim(),
       deviceToken: (raw['deviceToken'] ?? deviceToken).toString().trim(),
       deviceName: (dev['name'] ?? '').toString().trim(),
       orgName: (org['name'] ?? '').toString().trim(),
@@ -84,21 +173,33 @@ class CentralControlRepository {
       classId: (cls['id'] ?? '').toString().trim(),
       className: (cls['name'] ?? '').toString().trim(),
       classGrade: (cls['grade'] ?? '').toString().trim(),
-      policyVersion: raw['policyVersion'] is num ? (raw['policyVersion'] as num).toInt() : 0,
-      lastSyncedAt: DateTime.now().millisecondsSinceEpoch,
+      policyVersion:
+          raw['policyVersion'] is num ? (raw['policyVersion'] as num).toInt() : 0,
+      lastSyncedAt: nowMs,
+      skippedUpdateVersion: skippedUpdateVersion,
+      installedManagedPluginShas: installedManagedPluginShas,
       effectivePolicy: CentralPolicy.fromJson(raw['policy']),
       announcements: rawAnns is List<dynamic>
-          ? rawAnns.map(CentralAnnouncement.fromJson).where((a) => a.text.isNotEmpty).toList()
+          ? rawAnns
+                .map(CentralAnnouncement.fromJson)
+                .where((a) => a.text.isNotEmpty)
+                .toList()
           : const <CentralAnnouncement>[],
       managedPlugins: rawPlugs is List<dynamic>
-          ? rawPlugs.map(ManagedPluginDirective.fromJson).where((p) => p.id.isNotEmpty).toList()
+          ? rawPlugs
+                .map(ManagedPluginDirective.fromJson)
+                .where((p) => p.id.isNotEmpty)
+                .toList()
           : const <ManagedPluginDirective>[],
       updateDirective: CentralUpdateDirective.fromJson(raw['update']),
       aiStatus: CentralAiStatus.fromJson(raw['ai']),
     );
 
     final cmds = rawCmds is List<dynamic>
-        ? rawCmds.map(CentralCommand.fromJson).where((c) => c.id.isNotEmpty).toList()
+        ? rawCmds
+              .map(CentralCommand.fromJson)
+              .where((c) => c.id.isNotEmpty)
+              .toList()
         : const <CentralCommand>[];
 
     return CentralDeviceStateSnapshot(config: cfg, pendingCommands: cmds);
@@ -106,7 +207,8 @@ class CentralControlRepository {
 
   Future<CentralBootstrapInfo> fetchBootstrap(String serverUrl) async {
     final base = normalizeUrl(serverUrl);
-    if (base.isEmpty || !(base.startsWith('http://') || base.startsWith('https://'))) {
+    if (base.isEmpty ||
+        !(base.startsWith('http://') || base.startsWith('https://'))) {
       throw Exception('请输入以 http:// 或 https:// 开头的集控服务器地址');
     }
     final res = await _client
@@ -122,12 +224,85 @@ class CentralControlRepository {
     return CentralBootstrapInfo.fromJson(base, body);
   }
 
+  /// Fetches full class list using a valid invite code (for servers where classes are private by default — H7).
+  Future<CentralBootstrapInfo> discoverWithInvite({
+    required String serverUrl,
+    required String inviteCode,
+  }) async {
+    final base = normalizeUrl(serverUrl);
+    final res = await _client
+        .post(
+          Uri.parse('$base/api/v1/enroll/discover'),
+          headers: const <String, String>{'Content-Type': 'application/json'},
+          body: jsonEncode(<String, String>{'inviteCode': inviteCode.trim()}),
+        )
+        .timeout(const Duration(seconds: 12));
+    final body = _decodeJsonMap(res.bodyBytes);
+    if (res.statusCode != 200) {
+      throw Exception((body['error'] ?? '邀请码探测失败（HTTP ${res.statusCode}）').toString());
+    }
+    return CentralBootstrapInfo.fromJson(base, body);
+  }
+
+  /// H2: True zero-touch automatic provisioning by MAC / IP / Hostname rules.
+  Future<EnrollmentResult> enrollAuto({
+    required String serverUrl,
+    required String deviceName,
+    required String platform,
+    required String osVersion,
+    required String appVersion,
+    String machineId = '',
+    String macAddress = '',
+    String hostname = '',
+    String pinnedSigningPublicKey = '',
+  }) async {
+    final base = normalizeUrl(serverUrl);
+    final res = await _client
+        .post(
+          Uri.parse('$base/api/v1/enroll/auto'),
+          headers: const <String, String>{'Content-Type': 'application/json'},
+          body: jsonEncode(<String, dynamic>{
+            'deviceName': deviceName,
+            'platform': platform,
+            'osVersion': osVersion,
+            'appVersion': appVersion,
+            'machineId': machineId,
+            'macAddress': macAddress,
+            'hostname': hostname,
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+    final body = _decodeJsonMap(res.bodyBytes);
+    if (res.statusCode != 200) {
+      throw Exception(
+        (body['error'] ?? '自动分班未匹配或不可用（HTTP ${res.statusCode}）').toString(),
+      );
+    }
+    final tok = (body['deviceToken'] ?? '').toString().trim();
+    if (tok.isEmpty) {
+      throw Exception('服务端未颁发有效设备令牌');
+    }
+    final snap = parseDeviceStatePayload(
+      serverUrl: base,
+      deviceToken: tok,
+      raw: body,
+      pinnedSigningPublicKey: pinnedSigningPublicKey,
+    );
+    return EnrollmentResult(
+      status: 'approved',
+      config: snap.config,
+      pendingCommands: snap.pendingCommands,
+    );
+  }
+
   Future<PairingSessionInfo> requestPairingCode({
     required String serverUrl,
     required String deviceName,
     required String platform,
     required String osVersion,
     required String appVersion,
+    String machineId = '',
+    String macAddress = '',
     String? preferredClassId,
   }) async {
     final base = normalizeUrl(serverUrl);
@@ -140,6 +315,8 @@ class CentralControlRepository {
             'platform': platform,
             'osVersion': osVersion,
             'appVersion': appVersion,
+            'machineId': machineId,
+            'macAddress': macAddress,
             if (preferredClassId != null && preferredClassId.isNotEmpty)
               'preferredClassId': preferredClassId,
           }),
@@ -147,25 +324,34 @@ class CentralControlRepository {
         .timeout(const Duration(seconds: 12));
     final body = _decodeJsonMap(res.bodyBytes);
     if (res.statusCode != 200) {
-      throw Exception((body['error'] ?? '无法生成配对码（HTTP ${res.statusCode}）').toString());
+      throw Exception(
+        (body['error'] ?? '无法生成配对码（HTTP ${res.statusCode}）').toString(),
+      );
     }
     return PairingSessionInfo(
       serverUrl: base,
       pairingId: (body['pairingId'] ?? '').toString(),
       code: (body['code'] ?? '').toString(),
       displayCode: (body['displayCode'] ?? body['code'] ?? '').toString(),
-      expiresAt: body['expiresAt'] is num ? (body['expiresAt'] as num).toInt() : 0,
+      expiresAt:
+          body['expiresAt'] is num ? (body['expiresAt'] as num).toInt() : 0,
       orgName: (body['orgName'] ?? '').toString(),
+      signingPublicKey: (body['signingPublicKey'] ?? '').toString().trim(),
     );
   }
 
   Future<EnrollmentResult> pollPairing({
     required String serverUrl,
     required String pairingId,
+    String pinnedSigningPublicKey = '',
   }) async {
     final base = normalizeUrl(serverUrl);
     final res = await _client
-        .get(Uri.parse('$base/api/v1/enroll/pair/poll/${Uri.encodeComponent(pairingId)}'))
+        .get(
+          Uri.parse(
+            '$base/api/v1/enroll/pair/poll/${Uri.encodeComponent(pairingId)}',
+          ),
+        )
         .timeout(const Duration(seconds: 12));
     final body = _decodeJsonMap(res.bodyBytes);
     if (res.statusCode != 200) {
@@ -176,10 +362,19 @@ class CentralControlRepository {
     }
     final status = (body['status'] ?? 'pending').toString();
     if (status == 'approved') {
+      final tok = (body['deviceToken'] ?? '').toString().trim();
+      // H25: Reject empty device tokens caused by race/re-claim!
+      if (tok.isEmpty) {
+        return const EnrollmentResult(
+          status: 'error',
+          error: '配对凭证已领取或无效，请重新生成配对码',
+        );
+      }
       final snap = parseDeviceStatePayload(
         serverUrl: base,
-        deviceToken: (body['deviceToken'] ?? '').toString(),
+        deviceToken: tok,
         raw: body,
+        pinnedSigningPublicKey: pinnedSigningPublicKey,
       );
       return EnrollmentResult(
         status: 'approved',
@@ -197,7 +392,11 @@ class CentralControlRepository {
     required String platform,
     required String osVersion,
     required String appVersion,
+    String machineId = '',
+    String macAddress = '',
+    String hostname = '',
     String? classId,
+    String pinnedSigningPublicKey = '',
   }) async {
     final base = normalizeUrl(serverUrl);
     final res = await _client
@@ -211,17 +410,27 @@ class CentralControlRepository {
             'platform': platform,
             'osVersion': osVersion,
             'appVersion': appVersion,
+            'machineId': machineId,
+            'macAddress': macAddress,
+            'hostname': hostname,
           }),
         )
         .timeout(const Duration(seconds: 12));
     final body = _decodeJsonMap(res.bodyBytes);
     if (res.statusCode != 200) {
-      throw Exception((body['error'] ?? '邀请码接入失败（HTTP ${res.statusCode}）').toString());
+      throw Exception(
+        (body['error'] ?? '邀请码接入失败（HTTP ${res.statusCode}）').toString(),
+      );
+    }
+    final tok = (body['deviceToken'] ?? '').toString().trim();
+    if (tok.isEmpty) {
+      throw Exception('服务端未颁发有效设备令牌');
     }
     final snap = parseDeviceStatePayload(
       serverUrl: base,
-      deviceToken: (body['deviceToken'] ?? '').toString(),
+      deviceToken: tok,
       raw: body,
+      pinnedSigningPublicKey: pinnedSigningPublicKey,
     );
     return EnrollmentResult(
       status: 'approved',
@@ -232,38 +441,54 @@ class CentralControlRepository {
 
   Future<EnrollmentResult> enrollWithClass({
     required String serverUrl,
-    required String classId,
+    String classId = '',
     required String deviceName,
     required String platform,
     required String osVersion,
     required String appVersion,
-    String joinCode = '',
+    String machineId = '',
+    String macAddress = '',
+    String hostname = '',
+    String enrollCode = '',
+    String pinnedSigningPublicKey = '',
   }) async {
     final base = normalizeUrl(serverUrl);
+    final cleanCode = enrollCode.trim();
     final res = await _client
         .post(
           Uri.parse('$base/api/v1/enroll/class'),
           headers: const <String, String>{'Content-Type': 'application/json'},
           body: jsonEncode(<String, dynamic>{
-            'classId': classId,
-            if (joinCode.trim().isNotEmpty) 'joinCode': joinCode.trim(),
+            if (classId.trim().isNotEmpty) 'classId': classId.trim(),
+            if (cleanCode.isNotEmpty) 'enrollCode': cleanCode,
+            if (cleanCode.isNotEmpty) 'joinCode': cleanCode,
             'deviceName': deviceName,
             'platform': platform,
             'osVersion': osVersion,
             'appVersion': appVersion,
+            'machineId': machineId,
+            'macAddress': macAddress,
+            'hostname': hostname,
           }),
         )
         .timeout(const Duration(seconds: 12));
     final body = _decodeJsonMap(res.bodyBytes);
     if (res.statusCode != 200) {
-      throw Exception((body['error'] ?? '班级绑定失败（HTTP ${res.statusCode}）').toString());
+      throw Exception(
+        (body['error'] ?? '班级绑定失败（HTTP ${res.statusCode}）').toString(),
+      );
     }
     final status = (body['status'] ?? '').toString();
     if (status == 'approved') {
+      final tok = (body['deviceToken'] ?? '').toString().trim();
+      if (tok.isEmpty) {
+        throw Exception('服务端未颁发有效设备令牌');
+      }
       final snap = parseDeviceStatePayload(
         serverUrl: base,
-        deviceToken: (body['deviceToken'] ?? '').toString(),
+        deviceToken: tok,
         raw: body,
+        pinnedSigningPublicKey: pinnedSigningPublicKey,
       );
       return EnrollmentResult(
         status: 'approved',
@@ -278,20 +503,28 @@ class CentralControlRepository {
         pairingId: (body['pairingId'] ?? '').toString(),
         code: (body['code'] ?? '').toString(),
         displayCode: (body['displayCode'] ?? body['code'] ?? '').toString(),
-        expiresAt: body['expiresAt'] is num ? (body['expiresAt'] as num).toInt() : 0,
+        expiresAt:
+            body['expiresAt'] is num ? (body['expiresAt'] as num).toInt() : 0,
         orgName: (body['orgName'] ?? '').toString(),
         className: (body['className'] ?? '').toString(),
+        signingPublicKey: (body['signingPublicKey'] ?? '').toString().trim(),
       ),
     );
   }
 
   Future<CentralDeviceStateSnapshot> fetchDeviceState(
-    CentralControlConfig config,
-  ) async {
+    CentralControlConfig config, {
+    String machineId = '',
+    String macAddress = '',
+  }) async {
     final res = await _client
         .get(
           Uri.parse('${config.normalizedServerUrl}/api/v1/device/state'),
-          headers: _deviceHeaders(config),
+          headers: _deviceHeaders(
+            config,
+            machineId: machineId,
+            macAddress: macAddress,
+          ),
         )
         .timeout(const Duration(seconds: 15));
     if (res.statusCode == 401 || res.statusCode == 403) {
@@ -305,19 +538,28 @@ class CentralControlRepository {
       serverUrl: config.normalizedServerUrl,
       deviceToken: config.deviceToken,
       fallbackDeviceId: config.deviceId,
+      pinnedSigningPublicKey: config.serverSigningPublicKey,
+      skippedUpdateVersion: config.skippedUpdateVersion,
+      installedManagedPluginShas: config.installedManagedPluginShas,
       raw: body,
     );
   }
 
   Future<Map<String, dynamic>> sendHeartbeat(
     CentralControlConfig config,
-    Map<String, dynamic> telemetry,
-  ) async {
+    Map<String, dynamic> telemetry, {
+    String machineId = '',
+    String macAddress = '',
+  }) async {
     final res = await _client
         .post(
           Uri.parse('${config.normalizedServerUrl}/api/v1/device/heartbeat'),
           headers: <String, String>{
-            ..._deviceHeaders(config),
+            ..._deviceHeaders(
+              config,
+              machineId: machineId,
+              macAddress: macAddress,
+            ),
             'Content-Type': 'application/json',
           },
           body: jsonEncode(telemetry),
@@ -367,10 +609,12 @@ class CentralControlRepository {
             if (unlockCode.trim().isNotEmpty) 'unlockCode': unlockCode.trim(),
           }),
         )
-        .timeout(const Duration(seconds: 12));
+        .timeout(const Duration(seconds: 10));
     if (res.statusCode == 403) {
       final body = _decodeJsonMap(res.bodyBytes);
-      throw Exception((body['error'] ?? '需要管理员解除口令才能退出集控').toString());
+      throw UnenrollDeniedException(
+        (body['error'] ?? '需要管理员解除口令才能退出集控').toString(),
+      );
     }
     if (res.statusCode != 200 && res.statusCode != 401) {
       throw Exception('退出集控失败（HTTP ${res.statusCode}）');
@@ -381,9 +625,10 @@ class CentralControlRepository {
     CentralControlConfig config,
     String downloadUrl,
   ) async {
-    final uri = downloadUrl.startsWith('http://') || downloadUrl.startsWith('https://')
-        ? Uri.parse(downloadUrl)
-        : Uri.parse('${config.normalizedServerUrl}$downloadUrl');
+    final uri =
+        downloadUrl.startsWith('http://') || downloadUrl.startsWith('https://')
+            ? Uri.parse(downloadUrl)
+            : Uri.parse('${config.normalizedServerUrl}$downloadUrl');
     final res = await _client
         .get(uri, headers: _deviceHeaders(config))
         .timeout(const Duration(seconds: 25));
@@ -393,7 +638,8 @@ class CentralControlRepository {
     return _decodeJsonMap(res.bodyBytes);
   }
 
-  /// Opens a real-time Server-Sent Events stream using a dedicated [http.Client].
+  /// Opens a real-time Server-Sent Events stream using a dedicated [http.Client]
+  /// with a 65s idle timeout to detect half-open TCP drops promptly (M2).
   Stream<CentralSseEvent> openEventStream(
     CentralControlConfig config,
     http.Client streamClient,
@@ -405,7 +651,9 @@ class CentralControlRepository {
         ..._deviceHeaders(config),
         'Accept': 'text/event-stream',
       });
-    final resp = await streamClient.send(req).timeout(const Duration(seconds: 20));
+    final resp = await streamClient
+        .send(req)
+        .timeout(const Duration(seconds: 20));
     if (resp.statusCode == 401 || resp.statusCode == 403) {
       throw const DeviceRevokedException();
     }
@@ -415,7 +663,10 @@ class CentralControlRepository {
 
     var currentEvent = 'message';
     final dataLines = <String>[];
-    final lineStream = resp.stream.transform(utf8.decoder).transform(const LineSplitter());
+    final lineStream = resp.stream
+        .timeout(const Duration(seconds: 65))
+        .transform(utf8.decoder)
+        .transform(const LineSplitter());
     await for (final line in lineStream) {
       if (line.isEmpty) {
         if (dataLines.isNotEmpty) {
@@ -458,4 +709,11 @@ class DeviceRevokedException implements Exception {
   const DeviceRevokedException();
   @override
   String toString() => '设备集控凭证已被吊销';
+}
+
+class UnenrollDeniedException implements Exception {
+  const UnenrollDeniedException(this.message);
+  final String message;
+  @override
+  String toString() => message;
 }

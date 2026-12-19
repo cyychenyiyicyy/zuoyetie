@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../core/utils/id_generator.dart';
 import '../../domain/entities/checkin_models.dart';
 import '../../domain/entities/homework_db.dart';
 import '../../domain/entities/homework_item.dart';
@@ -35,10 +36,35 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
     if (!db.checkin.isDefaultEmpty) 'checkin': db.checkin.toJson(),
   };
 
+  static final Expando<String> _syncHashCache = Expando<String>('syncHash');
+
   @override
-  String computeSyncHash(HomeworkDb db) => jsonEncode(payload(db));
+  String computeSyncHash(HomeworkDb db) {
+    final cached = _syncHashCache[db];
+    if (cached != null) return cached;
+    final computed = jsonEncode(payload(db));
+    _syncHashCache[db] = computed;
+    return computed;
+  }
 
   static (HomeworkDb, int) mergeRemoteDays(
+    HomeworkDb local,
+    HomeworkDb remote, {
+    HomeworkDb? previous,
+  }) {
+    final (merged, added, _) = mergeRemoteDaysWithStats(
+      local,
+      remote,
+      previous: previous,
+    );
+    return (merged, added);
+  }
+
+  /// M4: 3-way merge that:
+  /// - Preserves BOTH edits via a visible `[冲突]` copy whenever both local & remote
+  ///   concurrently modified the same item ID with different contents;
+  /// - Preserves pure local list reordering when remote order didn't change.
+  static (HomeworkDb, int, int) mergeRemoteDaysWithStats(
     HomeworkDb local,
     HomeworkDb remote, {
     HomeworkDb? previous,
@@ -60,30 +86,80 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
     }
     final days = <String, Map<String, List<HomeworkItem>>>{};
     var added = 0;
+    var conflicts = 0;
     for (final day in {...local.days.keys, ...remote.days.keys}) {
       for (final id in {
         ...local.dayMap(day).keys,
         ...remote.dayMap(day).keys,
       }) {
-        Map<String, HomeworkItem> items(HomeworkDb db) => {
-          for (final item in db.itemsFor(day, id)) item.id: item,
+        final baseList = base.itemsFor(day, id);
+        final localList = local.itemsFor(day, id);
+        final remoteList = remote.itemsFor(day, id);
+        Map<String, HomeworkItem> itemsOf(List<HomeworkItem> list) => {
+          for (final item in list) item.id: item,
         };
-        final old = items(base);
-        final here = items(local);
-        final result = items(remote);
+        final old = itemsOf(baseList);
+        final here = itemsOf(localList);
+        final result = itemsOf(remoteList);
+
         for (final key in {...old.keys, ...here.keys}) {
           final current = here[key];
-          if (jsonEncode(current?.toJson()) == jsonEncode(old[key]?.toJson())) {
+          final oldItem = old[key];
+          final remoteItem = result[key];
+          final currentEnc = jsonEncode(current?.toJson());
+          final oldEnc = jsonEncode(oldItem?.toJson());
+          if (currentEnc == oldEnc) {
             continue;
           }
           if (current == null) {
+            // Local deleted an item; if remote edited it since base, keep remote's edit.
+            final remoteEnc = jsonEncode(remoteItem?.toJson());
+            if (remoteItem != null && oldItem != null && remoteEnc != oldEnc) {
+              continue;
+            }
             result.remove(key);
+          } else if (remoteItem != null && oldItem != null) {
+            final remoteEnc = jsonEncode(remoteItem.toJson());
+            if (remoteEnc != oldEnc && remoteEnc != currentEnc) {
+              // M4: Concurrent edit on same item -> keep remote AND keep a visible conflict copy!
+              final conflictId = IdGenerator.next();
+              final conflictBook = current.book.startsWith('[冲突]')
+                  ? current.book
+                  : '[冲突] ${current.book}';
+              result[conflictId] = current.copyWith(
+                id: conflictId,
+                book: conflictBook,
+              );
+              conflicts++;
+            } else {
+              result[key] = current;
+            }
           } else {
             result[key] = current;
           }
         }
+
         added += result.keys.where((key) => !here.containsKey(key)).length;
-        if (result.isNotEmpty) (days[day] ??= {})[id] = result.values.toList();
+        if (result.isNotEmpty) {
+          // M4: Preserve local reordering when remote kept the baseline order.
+          final baseOrder = baseList.map((e) => e.id).toList();
+          final localOrder = localList.map((e) => e.id).toList();
+          final remoteOrder = remoteList.map((e) => e.id).toList();
+          final remoteOrderChanged = jsonEncode(remoteOrder) != jsonEncode(baseOrder);
+          final localOrderChanged = jsonEncode(localOrder) != jsonEncode(baseOrder);
+          final ordered = <HomeworkItem>[];
+          if (localOrderChanged && !remoteOrderChanged) {
+            final remaining = Map<String, HomeworkItem>.from(result);
+            for (final lid in localOrder) {
+              final hit = remaining.remove(lid);
+              if (hit != null) ordered.add(hit);
+            }
+            ordered.addAll(remaining.values);
+          } else {
+            ordered.addAll(result.values);
+          }
+          (days[day] ??= {})[id] = ordered;
+        }
       }
     }
     final mergedCheckin = _mergeCheckin(
@@ -99,6 +175,7 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
         checkin: mergedCheckin,
       ),
       added,
+      conflicts,
     );
   }
 
@@ -293,8 +370,13 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
           return const CloudSyncResult(ok: false, message: '服务端数据格式不兼容');
         }
         final remote = HomeworkDb.fromJson(raw);
-        final (merged, added) = mergeRemoteDays(db, remote, previous: previous);
+        final (merged, added, conflicts) = mergeRemoteDaysWithStats(
+          db,
+          remote,
+          previous: previous,
+        );
         final next = payload(merged);
+        var uploaded = false;
         if (!readOnly && computeSyncHash(remote) != jsonEncode(next)) {
           final result = await _requestEndpoint(
             url: endpointUrl,
@@ -303,12 +385,24 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
           );
           if (result.statusCode == 409) continue;
           if (result.statusCode != 200) return _failure(result.statusCode);
+          uploaded = true;
         }
+        // M15: In read-only mode, record the remote server snapshot as baseline
+        // (never pretend un-uploaded local drafts were accepted by the server).
+        final agreedBaseline = readOnly && !uploaded ? payload(remote) : next;
+        final parts = <String>[
+          labelPrefix,
+          if (added > 0) '新增 $added 条作业',
+          if (conflicts > 0) '保留 $conflicts 条冲突副本',
+        ];
         return CloudSyncResult(
           ok: true,
-          message: added > 0 ? '$labelPrefix，新增 $added 条作业' : labelPrefix,
-          mergedDb: merged.copyWith(sync: config.copyWith(baseline: next)),
+          message: parts.join('，'),
+          mergedDb: merged.copyWith(
+            sync: config.copyWith(baseline: agreedBaseline),
+          ),
           addedCount: added,
+          conflictCount: conflicts,
         );
       }
       return _failure(409);

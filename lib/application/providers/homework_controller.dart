@@ -159,7 +159,10 @@ class HomeworkController extends Notifier<HomeworkState> {
       (kIsWeb && !state.db.sync.enabled) ||
       (state.db.control.isActive && state.db.control.effectivePolicy.readOnlyMode);
 
-  Future<void> setStartupWindow(StartupWindow mode, {bool bypassLock = false}) async {
+  Future<void> setStartupWindow(
+    StartupWindow mode, {
+    bool bypassLock = false,
+  }) async {
     if (!bypassLock &&
         state.db.control.isActive &&
         state.db.control.effectivePolicy.lockStartupWindow) {
@@ -167,6 +170,27 @@ class HomeworkController extends Notifier<HomeworkState> {
     }
     await _commit(
       state.db.copyWith(prefs: state.db.prefs.copyWith(startupWindow: mode)),
+      triggerSync: false,
+    );
+  }
+
+  Future<void> setAutoStartPref(bool enabled) async {
+    await _commit(
+      state.db.copyWith(prefs: state.db.prefs.copyWith(autoStart: enabled)),
+      triggerSync: false,
+    );
+  }
+
+  Future<void> saveMiniBounds(double x, double y, double w, double h) async {
+    await _commit(
+      state.db.copyWith(
+        prefs: state.db.prefs.copyWith(
+          miniX: x,
+          miniY: y,
+          miniWidth: w,
+          miniHeight: h,
+        ),
+      ),
       triggerSync: false,
     );
   }
@@ -343,15 +367,43 @@ class HomeworkController extends Notifier<HomeworkState> {
     return (SyncIndicatorStatus.pending, '待同步');
   }
 
+  Set<String> _populatedDates([HomeworkDb? targetDb]) {
+    final d = targetDb ?? state.db;
+    return <String>{
+      for (final e in d.days.entries)
+        if (e.value.values.any((list) => list.isNotEmpty)) e.key,
+    };
+  }
+
   void _startMidnightWatcher() {
     _midnightTimer?.cancel();
     _midnightTimer = Timer.periodic(AppConstants.midnightPollInterval, (_) {
-      final nowToday = ZuoyetieDateUtils.todayKey();
+      // M18: Adjust local clock using Central Control server clock offset when drift > 2m.
+      final now = state.db.control.adjustedNow();
+      final nowToday = ZuoyetieDateUtils.todayKey(now);
       if (nowToday != _lastKnownToday) {
-        final wasOnOldToday = state.activeDate == _lastKnownToday;
+        final oldToday = _lastKnownToday;
+        final oldDefaultCheckin = ZuoyetieDateUtils.defaultCheckinDateKey(
+          ZuoyetieDateUtils.parseKey(oldToday),
+          _populatedDates(),
+        );
         _lastKnownToday = nowToday;
-        if (wasOnOldToday) {
+        final newDefaultCheckin = ZuoyetieDateUtils.defaultCheckinDateKey(
+          now,
+          _populatedDates(),
+        );
+        // M9 + L2: Roll over both Board mode (today) and Check-in mode (recent homework day).
+        if (!state.isCheckinMode && state.activeDate == oldToday) {
+          _savedBoardDate = nowToday;
           state = state.copyWith(activeDate: nowToday);
+        } else if (state.isCheckinMode &&
+            (state.activeDate == oldDefaultCheckin ||
+                state.activeDate == oldToday)) {
+          _savedCheckinDate = newDefaultCheckin;
+          state = state.copyWith(activeDate: newDefaultCheckin);
+        }
+        if (_savedCheckinDate == oldDefaultCheckin) {
+          _savedCheckinDate = newDefaultCheckin;
         }
       }
     });
@@ -402,20 +454,27 @@ class HomeworkController extends Notifier<HomeworkState> {
 
   void setMode(BoardMode nextMode) {
     if (state.mode == nextMode) return;
+    final now = state.db.control.adjustedNow();
     if (nextMode == BoardMode.checkin) {
       _savedBoardDate = state.activeDate;
       final targetDate =
-          _savedCheckinDate ?? ZuoyetieDateUtils.defaultCheckinDateKey();
+          _savedCheckinDate ??
+          ZuoyetieDateUtils.defaultCheckinDateKey(now, _populatedDates());
       state = state.copyWith(mode: BoardMode.checkin, activeDate: targetDate);
     } else {
       _savedCheckinDate = state.activeDate;
-      final targetDate = _savedBoardDate ?? ZuoyetieDateUtils.todayKey();
+      final targetDate = _savedBoardDate ?? ZuoyetieDateUtils.todayKey(now);
       state = state.copyWith(mode: BoardMode.board, activeDate: targetDate);
     }
   }
 
   void goDefaultCheckinDate() {
-    setDate(ZuoyetieDateUtils.defaultCheckinDateKey());
+    setDate(
+      ZuoyetieDateUtils.defaultCheckinDateKey(
+        state.db.control.adjustedNow(),
+        _populatedDates(),
+      ),
+    );
   }
 
   /// Immediate in-memory update + debounced background write for ultra-smooth rapid seat tapping.
@@ -654,14 +713,19 @@ class HomeworkController extends Notifier<HomeworkState> {
   }
 
   Future<void> clearCurrentDay() async {
-    final dk = state.activeDate;
-    final count = state.db.totalCountForDate(dk);
+    await clearDate(state.activeDate);
+  }
+
+  /// H3: Clears homework ONLY for the specified valid YYYY-MM-DD date key.
+  Future<void> clearDate(String dateKey) async {
+    if (!ZuoyetieDateUtils.isValidDateKey(dateKey)) return;
+    final count = state.db.totalCountForDate(dateKey);
     if (count == 0) return;
     final prev = state.db;
-    final nextDays = _cloneDays(prev.days)..remove(dk);
+    final nextDays = _cloneDays(prev.days)..remove(dateKey);
     await _commit(
       prev.copyWith(days: nextDays),
-      undo: UndoSnapshot(label: '已清空当日 $count 条作业', previousDb: prev),
+      undo: UndoSnapshot(label: '已清空 $dateKey 共 $count 条作业', previousDb: prev),
     );
   }
 
@@ -744,6 +808,10 @@ class HomeworkController extends Notifier<HomeworkState> {
   }
 
   Future<void> saveProfile(SubjectProfile p) async {
+    if (state.db.control.isActive &&
+        state.db.control.effectivePolicy.lockSubjects) {
+      return;
+    }
     final db = state.db;
     if (db.allSubjects.any((s) => s.id != p.id && s.name == p.name)) {
       throw ArgumentError('已存在同名科目');
@@ -754,6 +822,10 @@ class HomeworkController extends Notifier<HomeworkState> {
   }
 
   Future<void> archiveSubject(String id, bool remove) async {
+    if (state.db.control.isActive &&
+        state.db.control.effectivePolicy.lockSubjects) {
+      return;
+    }
     final db = state.db;
     final next = {...db.archived};
     if (remove) {
@@ -775,6 +847,11 @@ class HomeworkController extends Notifier<HomeworkState> {
     String? theme,
   ) async {
     if (ids.isEmpty) return;
+    if (state.db.control.isActive &&
+        (state.db.control.effectivePolicy.lockCardStyles ||
+            !state.db.control.effectivePolicy.allowCardStudio)) {
+      return;
+    }
     final db = state.db;
     final styles = {...db.styles};
     final bg = {...db.cardBg};
@@ -843,15 +920,28 @@ class HomeworkController extends Notifier<HomeworkState> {
   Future<void> updateCentralControlConfig(
     CentralControlConfig config, {
     bool resetSyncBaseline = false,
+    bool clearLocalHomeworkFirst = false,
   }) async {
     var nextDb = state.db.copyWith(
       control: config,
+      days: clearLocalHomeworkFirst
+          ? const <String, Map<String, List<HomeworkItem>>>{}
+          : state.db.days,
+      checkin: clearLocalHomeworkFirst
+          ? const CheckinData()
+          : state.db.checkin,
       sync: resetSyncBaseline
           ? state.db.sync.copyWith(baseline: const <String, dynamic>{})
           : state.db.sync,
     );
     if (config.isActive) {
       nextDb = _applyPolicyToDb(nextDb, config.effectivePolicy);
+    } else if (nextDb.localCardStylesBackup != null) {
+      // A2: Restore classroom's own card styles automatically upon unenrolling!
+      nextDb = nextDb.copyWith(
+        styles: nextDb.localCardStylesBackup!,
+        clearLocalCardStylesBackup: true,
+      );
     }
     final status = _computeInitialSyncStatus(nextDb);
     state = state.copyWith(syncStatus: status.$1, syncStatusText: status.$2);
@@ -877,6 +967,9 @@ class HomeworkController extends Notifier<HomeworkState> {
       );
       prefs = prefs.copyWith(startupWindow: sw);
     }
+    if (policy.autoStart) {
+      prefs = prefs.copyWith(autoStart: true);
+    }
     var checkin = db.checkin;
     if (policy.seatCount != null || policy.excludedSeats != null) {
       checkin = checkin.copyWith(
@@ -886,7 +979,65 @@ class HomeworkController extends Notifier<HomeworkState> {
         ),
       );
     }
-    return db.copyWith(prefs: prefs, checkin: checkin);
+
+    // M5: Apply managed subjects pushed from Central Control
+    var profiles = db.profiles;
+    if (policy.managedSubjects != null && policy.managedSubjects!.isNotEmpty) {
+      final merged = Map<String, SubjectProfile>.from(profiles);
+      for (final raw in policy.managedSubjects!) {
+        final parsed = SubjectProfile.parse(raw);
+        if (parsed != null) merged[parsed.id] = parsed;
+      }
+      profiles = merged;
+    }
+
+    // M5: Apply managed quick words pushed from Central Control
+    var words = db.words;
+    if (policy.managedWords != null && policy.managedWords!.isNotEmpty) {
+      final merged = Map<String, List<String>>.from(words);
+      for (final e in policy.managedWords!.entries) {
+        if (e.value.isNotEmpty) {
+          merged[e.key] = List<String>.from(e.value);
+        }
+      }
+      words = merged;
+    }
+
+    // A2 / M13: Flexible holiday/school card style preset with automatic
+    // backup of classroom's own styles and automatic restore when cleared!
+    var styles = db.styles;
+    var backup = db.localCardStylesBackup;
+    var clearBackup = false;
+    final presetId = policy.cardStylePreset.trim();
+    if (presetId.isNotEmpty) {
+      final CardStyle? targetStyle =
+          presetId == 'custom' && policy.cardStyleCustom != null
+          ? CardStyle.fromJson(policy.cardStyleCustom)
+          : CardStyle.presetById(presetId);
+      if (targetStyle != null) {
+        backup ??= Map<String, CardStyle>.from(db.styles);
+        final allSubjectIds = <String>{
+          for (final s in kSubjects) s.id,
+          ...profiles.keys,
+        };
+        styles = <String, CardStyle>{
+          for (final sid in allSubjectIds) sid: targetStyle,
+        };
+      }
+    } else if (backup != null) {
+      styles = Map<String, CardStyle>.from(backup);
+      clearBackup = true;
+    }
+
+    return db.copyWith(
+      prefs: prefs,
+      checkin: checkin,
+      profiles: profiles,
+      words: words,
+      styles: styles,
+      localCardStylesBackup: clearBackup ? null : backup,
+      clearLocalCardStylesBackup: clearBackup,
+    );
   }
 
   Future<void> updateUpdatePrefs(UpdatePrefs prefs) async {
@@ -1068,6 +1219,56 @@ class HomeworkController extends Notifier<HomeworkState> {
   Future<void> importJsonData(String rawJson) async {
     final merged = _repo.mergeImportedJson(state.db, rawJson);
     await _commit(merged, triggerSync: true);
+  }
+
+  /// M24: Imports historical homework JSON directly from a legacy Gitee sync
+  /// repository (supports both public repos and private repos with access token).
+  Future<int> importFromGiteeRepo({
+    required String owner,
+    required String repo,
+    String branch = 'master',
+    String filePath = 'data.json',
+    String token = '',
+    http.Client? client,
+  }) async {
+    final cleanOwner = owner.trim();
+    final cleanRepo = repo.trim();
+    final cleanPath = filePath.trim().replaceFirst(RegExp(r'^/+'), '');
+    final cleanBranch = branch.trim().isEmpty ? 'master' : branch.trim();
+    if (cleanOwner.isEmpty || cleanRepo.isEmpty || cleanPath.isEmpty) {
+      throw ArgumentError('请完整填写 Gitee 用户名、仓库名和文件路径');
+    }
+    final encodedPath = cleanPath
+        .split('/')
+        .map(Uri.encodeComponent)
+        .join('/');
+    final uri = Uri.parse(
+      'https://gitee.com/api/v5/repos/${Uri.encodeComponent(cleanOwner)}/${Uri.encodeComponent(cleanRepo)}/contents/$encodedPath',
+    ).replace(
+      queryParameters: <String, String>{
+        'ref': cleanBranch,
+        if (token.trim().isNotEmpty) 'access_token': token.trim(),
+      },
+    );
+    final httpClient = client ?? http.Client();
+    try {
+      final res = await httpClient.get(uri).timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) {
+        throw Exception('拉取 Gitee 备份失败（HTTP ${res.statusCode}），请核对仓库信息与令牌');
+      }
+      final body = jsonDecode(utf8.decode(res.bodyBytes));
+      if (body is! Map<String, dynamic> || body['content'] is! String) {
+        throw Exception('Gitee 返回内容不含有效 JSON 文件');
+      }
+      final rawB64 = (body['content'] as String).replaceAll(RegExp(r'\s+'), '');
+      final rawJson = utf8.decode(base64Decode(rawB64));
+      final beforeDays = state.db.days.length;
+      await importJsonData(rawJson);
+      final afterDays = state.db.days.length;
+      return (afterDays - beforeDays).clamp(0, 99999);
+    } finally {
+      if (client == null) httpClient.close();
+    }
   }
 
   Future<void> wipeAllData() async {

@@ -1,11 +1,13 @@
-# Zuoyetie Plugin v2 — Node.js Runtime API (`runtime.mjs`)
+# Zuoyetie Plugin v2.0 — Node.js Runtime API (`runtime.mjs`)
 
 When a plugin declares `"runtimeScript": "runtime.mjs"` AND `"runtime:node"` in `permissions`, Zuoyetie spawns `node <pluginDir>/runtime.mjs` whenever an action is triggered on desktop.
 
+> **Central Control Security Gate**: When a classroom PC is enrolled in Central Control, pushed plugins run in **declarative-only mode by default**. Node.js `runtime.mjs` execution is only enabled if BOTH the effective Central Control policy sets `allowNodePlugins: true` AND the administrator explicitly approves Node runtime for that specific plugin in `/admin/`.
+
 ## Protocol
 - **Transport**: Single JSON object written to `stdin`; single JSON object read from `stdout`.
-- **Timeout**: 8 seconds hard timeout. Keep execution fast and deterministic.
-- **Dependencies**: Zero external npm packages (only Node.js built-ins like `node:fs`, `node:crypto`, `fetch`). This guarantees plugins work seamlessly when pushed remotely via Central Control!
+- **Timeout**: **4 seconds** hard timeout (matching desktop host `invokeNodePluginRuntime`). Keep execution fast and deterministic.
+- **Dependencies**: Zero external npm packages (only Node.js built-ins like `node:fs`, `node:crypto`, `fetch`).
 
 ## Input JSON (`stdin`)
 
@@ -25,29 +27,57 @@ When a plugin declares `"runtimeScript": "runtime.mjs"` AND `"runtime:node"` in 
     "storage": { "completedRounds": 3 },
     "homeworkCount": 6,
     "subjectCount": 3,
+    "subjectNames": {
+      "math": "数学",
+      "chinese": "语文"
+    },
     "homework": {
-      "math": [{ "id": "hw1", "book": "练习册", "detail": "P12-14", "due": "明早", "note": "", "ts": 1734500000000 }]
+      "math": [
+        {
+          "id": "hw1",
+          "book": "练习册",
+          "detail": "P12-14",
+          "due": "明早",
+          "note": "",
+          "ts": 1734500000000,
+          "subjectName": "数学"
+        }
+      ]
+    },
+    "recentDays": {
+      "2026-12-18": {
+        "math": {
+          "subjectName": "数学",
+          "items": [{ "id": "hw1", "book": "练习册", "detail": "P12-14", "due": "明早", "note": "", "ts": 1734500000000 }]
+        }
+      }
     },
     "checkin": {
       "leaveSeats": [3],
-      "registeredItems": ["math:hw1"],
-      "missingByItem": { "math:hw1": [7, 12] }
+      "registered": ["hw1"],
+      "missing": { "hw1": [7, 12] },
+      "seatCount": 48,
+      "activeSeatCount": 47
     },
     "context": {
       "theme": "light",
       "scale": 1.0,
-      "orgName": "示范实验中学",
+      "orgName": "示例中学",
       "className": "高一(3)班",
       "enrolled": true
     }
   }
 }
 ```
-Note: `homework` is only included if `homework:read` is declared; `checkin` only if `checkin:read` is declared; `context` only if `theme:read` is declared.
+Permission gating:
+- `homework`, `recentDays` (up to 7 recent days), and `subjectNames` are ONLY included if `homework:read` is declared.
+- `checkin` is ONLY included if `checkin:read` is declared.
+- `storage` is ONLY included if `storage:kv` is declared.
+- `context` is ONLY included if `theme:read` is declared.
 
 ## Output JSON (`stdout` — `PluginActionResult`)
 
-Return any combination of fields:
+Return any combination of fields (homework/check-in write fields are NOT supported):
 
 ```json
 {
@@ -59,12 +89,6 @@ Return any combination of fields:
   "modalBody": { "type": "column", "children": [] },
   "settingPatches": { "someSettingKey": "newValue" },
   "storagePatches": { "completedRounds": 4 },
-  "addHomework": {
-    "subject": "math",
-    "book": "口算打卡",
-    "detail": "第 15 页",
-    "due": "今晚"
-  },
   "navigateDate": "2026-12-19",
   "overridePageKey": "community.homework-stats::overview",
   "pageBodyOverride": { "type": "column", "children": [] }

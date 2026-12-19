@@ -30,6 +30,7 @@ Future<void> prepareInstaller(String package) async {
     environment: {
       'ZUOYETIE_PARENT': '$pid',
       'ZUOYETIE_PACKAGE': File(package).absolute.path,
+      'ZUOYETIE_APP_DIR': File(Platform.resolvedExecutable).absolute.parent.path,
     },
   );
   await helper.stdin.close();

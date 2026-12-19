@@ -14,7 +14,7 @@
     <img src="https://img.shields.io/github/v/release/cyychenyiyicyy/zuoyetie?style=flat-square&color=2E7D52&label=Release" alt="Latest Release" />
   </a>
   <a href="LICENSE">
-    <img src="https://img.shields.io/github/license/cyychenyiyicyy/zuoyetie?style=flat-square&color=0E7490" alt="MIT License" />
+    <img src="https://img.shields.io/badge/License-GPL--3.0%20%2B%20Plugin%20Exception-0E7490?style=flat-square" alt="GPL-3.0 + Plugin Exception" />
   </a>
   <a href="https://github.com/cyychenyiyicyy/zuoyetie/actions/workflows/desktop-ci.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/cyychenyiyicyy/zuoyetie/desktop-ci.yml?branch=main&style=flat-square&label=Desktop%20CI" alt="Desktop CI" />
@@ -31,11 +31,11 @@
 
 ## 配套仓库
 
-| 项目 | 用途 |
-| --- | --- |
-| [Android 手机端](https://github.com/cyychenyiyicyy/zuoyetie-android) | 输入地址和授权码，按日期查看和新增作业 |
-| [集控中心服务端](https://github.com/cyychenyiyicyy/zuoyetie-server) | 高性能 SQLite 集控服务器、MD3 管理后台、多班级 MD3 网页看板、安装包加速分发与统一 AI 代理 |
-| [开源插件 SDK & AI Skill](plugins-sdk/README.md) | `@zuoyetie/plugin-sdk` v2、19 项权限、28+ MD3 组件、脚手架/打包 CLI 与标准 `SKILL.md` |
+| 项目 | 用途 | 许可证（v2.0.0+） |
+| --- | --- | --- |
+| [Android 手机端](https://github.com/cyychenyiyicyy/zuoyetie-android) | 局域网 HTTP / HTTPS 接入集控多班级、查看/编辑作业、缺交登记与公告 | GPL-3.0 + 插件例外 |
+| [集控中心服务端](https://github.com/cyychenyiyicyy/zuoyetie-server) | 高性能 SQLite 集控服务器、MD3 管理后台、大屏网页看板 `/` 与手机 PWA `/m/`、一行命令部署与签名更新分发 | AGPL-3.0 |
+| [开源插件 SDK & AI Skill](plugins-sdk/README.md) | `@zuoyetie/plugin-sdk` v2.0、17 项严格只读权限、28+ MD3 组件、脚手架/校验/打包 CLI 与标准 `SKILL.md` | MIT |
 
 主仓库的 companions 目录通过 Git 子模块固定兼容版本。两项配套项目独立构建和发布。只开发桌面端时无需下载子模块。
 
@@ -159,9 +159,11 @@ Linux 安装包和便携包面向 x86-64。UOS 20 默认使用 Flutter 软件渲
 
 ## 网页版与启动设置
 
-服务端 1.1 起可托管同一套 Flutter 看板。浏览器访问服务端根地址，公开浏览模式下无需登录即可查看班级作业。点击「授权编辑」并填写班级授权码后可新增、修改和删除作业。退出编辑或刷新即恢复只读。浏览器使用长轮询接收修订通知，断线后会重连。浏览器会话内的显示偏好不会写入班级作业。
+v2.0 起已移除旧版 Flutter Web 入口，所有浏览器访问统一由集控服务器内置提供：
+- 教室/电脑大屏访问服务端根路径 `/`（标准 MD3 大屏看板）
+- 手机/家长浏览器访问 `/m/`（mobile-first PWA 界面，与安卓 APP 保持一致，且不含管理后台入口）
 
-桌面「设置 → 显示与外观 → 启动时窗口状态」可选择普通窗口、最大化和全屏。开机静默启动时，首次从托盘打开主窗口才应用设置。
+桌面「设置 → 显示与外观」可配置 **开机自动启动（前台展示）** 与 **启动时窗口状态**（普通窗口 / 最大化 / 全屏，内置 Linux 冷启动最大化尺寸自检纠正与小窗记忆恢复）。集控模式下还可由信息老师统一开启全校前台自启与窗口策略。
 
 ## AI 与云端配置
 
@@ -283,10 +285,13 @@ Deb 包由 Actions 在 Debian 10、Debian 12 和 Ubuntu 24.04 最小容器中安
 
 欢迎提交 Issue 反馈教室真实使用中的问题，或发起 Pull Request 共同完善作业帖！
 
-- 本项目基于 [**MIT License**](LICENSE) 开源，你可以自由使用、修改与分发（请保留原作者版权声明）。
+- **本仓库许可证（v2.0.0 起）**：[**GNU GPL-3.0**](LICENSE) + [**插件例外条款**](PLUGIN-EXCEPTION.md)（通过标准插件接口开发的第三方插件可自由选择任意开源或闭源许可证；修改作业帖本体再分发需遵守 GPL-3.0）。
+- **插件 SDK 与 AI Skill（`plugins-sdk/`）**：继续采用 [**MIT License**](plugins-sdk/LICENSE)（版权归 `yiyi (cyychenyiyicyy)`），不设任何门槛。
+- **版本分界线**：已经以 MIT 发布的旧版本（桌面端 `v1.9.0` 及以前、服务端 `v1.2.0` 及以前、安卓端 `v1.1.0` 及以前）**永久按 MIT 许可证计算**，不受本次许可证变更新规影响；新许可证仅自 `v2.0.0` 起生效。
+- **第三方依赖与素材声明**：详见 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)。
 - 图标源文件位于 [`assets/icons/brand.svg`](assets/icons/brand.svg)，使用 `node tool/export_icons.cjs` 可重新生成各端图标。
 
 <div align="center">
   <br />
-  <sub>Made with Flutter for classrooms everywhere · Copyright © 2026 yiyi</sub>
+  <sub>Made with Flutter for classrooms everywhere · Copyright © 2026 yiyi (cyychenyiyicyy)</sub>
 </div>

@@ -73,11 +73,18 @@ for (const target of targets) {
             storage: {},
             homeworkCount: 3,
             subjectCount: 2,
+            subjectNames: { math: '数学', chinese: '语文' },
             homework: {
-              math: [{ id: '1', book: '练习册', detail: 'P12-14', due: '明早', note: '', ts: 1 }],
-              chinese: [{ id: '2', book: '背诵', detail: '古诗两首', due: '', note: '', ts: 2 }],
+              math: [{ id: '1', book: '练习册', detail: 'P12-14', due: '明早', note: '', ts: 1, subjectName: '数学' }],
+              chinese: [{ id: '2', book: '背诵', detail: '古诗两首', due: '', note: '', ts: 2, subjectName: '语文' }],
             },
-            checkin: { leaveSeats: [3], registeredItems: ['math:1'], missingByItem: { 'math:1': [7, 12] } },
+            recentDays: {
+              '2026-12-18': {
+                math: { subjectName: '数学', items: [{ id: '1', book: '练习册', detail: 'P12-14', due: '明早', note: '', ts: 1 }] },
+                chinese: { subjectName: '语文', items: [{ id: '2', book: '背诵', detail: '古诗两首', due: '', note: '', ts: 2 }] },
+              },
+            },
+            checkin: { leaveSeats: [3], registered: ['1'], missing: { '1': [7, 12] }, seatCount: 48, activeSeatCount: 48 },
             context: { theme: 'light', scale: 1, orgName: '测试中学', className: '高一1班', enrolled: true },
           },
         });

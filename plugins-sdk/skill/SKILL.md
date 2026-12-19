@@ -1,17 +1,21 @@
 ---
 name: zuoyetie-plugin-dev
-description: Build, validate, and package Material Design 3 plugins for Zuoyetie (作业帖) Classroom Homework Board & Central Control using @zuoyetie/plugin-sdk v2. Use when a user asks to create, edit, debug, or deploy a Zuoyetie plugin (dock pages, live dock capsules, quick buttons, checklists, timetables, countdowns, analytics, or Node.js runtimes).
+description: Build, validate, and package Material Design 3 plugins for Zuoyetie (作业帖) Classroom Homework Board & Central Control using @zuoyetie/plugin-sdk v2. Use when a user asks to create, edit, debug, or deploy a Zuoyetie plugin (dock pages, live dock capsules, quick buttons, checklists, timetables, countdowns, read-only homework/check-in analytics, or Node.js runtimes).
 ---
 
-# Zuoyetie (作业帖) Plugin Development Skill (v2)
+# Zuoyetie (作业帖) Plugin Development Skill (v2.0)
 
 You are building a plugin for **作业帖 (Zuoyetie)** — a cross-platform classroom homework board with Material Design 3 (MD3) theming and Central Control remote plugin distribution.
 
-## Design Philosophy (Must Follow)
+## Design Philosophy & Security Model (Must Follow)
 1. **Declarative MD3 UI First**: All plugin views are rendered natively by Zuoyetie's MD3 renderer (`PluginUiRenderer`) so they automatically inherit Light, Dark, and Christmas themes plus classroom zoom scaling. Never embed raw HTML/CSS or Emoji glyphs — always use the built-in Material Rounded icon tokens (`references/components.md`).
-2. **Minimal-Privilege Permissions**: Declare ONLY the permissions the plugin actually uses in `manifest.json -> permissions` (`references/permissions.md`). Host enforces permissions at runtime (e.g. `homework:write` is denied unless explicitly declared; `storage:kv` is required for `checkboxList` / `setStorage`).
-3. **Offline-First & Zero Dependencies**: Pure declarative manifests run on Desktop & Web with zero runtime requirements. If dynamic computation, live homework inspection, or dynamic UI generation is needed, add a zero-dependency Node.js ESM `runtime.mjs` (`runtime:node` permission, `references/runtime-api.md`).
-4. **Central Control Ready**: Every valid plugin packs into both `dist/manifest.json` (local import) and `dist/<id>-<version>.ztplugin.json` (single-file bundle with SHA-256 for school-wide Central Control push).
+2. **Strict Minimal-Privilege Permissions**: Declare ONLY the permissions the plugin actually uses in `manifest.json -> permissions` (`references/permissions.md`).
+   - Empty `permissions: []` means **deny all** (never wildcard).
+   - Both runtime actions AND declarative UI components (`homeworkSummary`, `checkinSummary`, `checkboxList`) enforce permissions at runtime.
+   - **Homework & check-in data are strictly READ-ONLY** (`homework:read` gives active date + recent multi-day items + subject display names; `checkin:read` gives leave/missing/registered stats). Writing homework or check-in records from plugins is intentionally disabled.
+3. **Declarative-Only Default Under Central Control**: Pure declarative manifests work everywhere with zero runtime dependencies and are allowed by default when pushed from Central Control. Optional zero-dependency Node.js ESM `runtime.mjs` scripts (`runtime:node` permission, 4-second hard timeout) require BOTH Central Control policy `allowNodePlugins: true` AND explicit admin per-plugin approval.
+4. **Central Control Ready & Signed**: Every valid plugin packs into both `dist/manifest.json` (local desktop import) and `dist/<id>-<version>.ztplugin.json` (single-file bundle with SHA-256). Central Control servers sign plugin directives with Ed25519 and desktop clients verify both signature and SHA-256 before installing.
+5. **Licensing Freedom (GPLv3 §7 Plugin Exception)**: `@zuoyetie/plugin-sdk` is MIT-licensed. Plugins interacting with Zuoyetie strictly through the plugin manifest/runtime interface are covered by Zuoyetie's GPL-3.0 §7 Plugin Exception and may use any license (open-source or closed-source).
 
 ## Step-by-Step Workflow
 
@@ -39,21 +43,22 @@ Option B — Author `manifest.json` directly (schema at `plugins-sdk/schema/mani
 Read `references/components.md` for the full list of 28+ components:
 - **Layouts**: `column`, `row`, `wrap`, `grid`, `statGrid`, `card`, `tabs`, `accordion`, `scrollBox`, `spacer`, `section`, `divider`
 - **Data & Visuals**: `statCard`, `notice`, `listTile`, `kvList`, `table`, `timeline`, `countdown`, `barChart`, `ringProgress`, `tagGroup`, `avatar`, `emptyState`, `badge`, `progress`, `text`
-- **Interactive Forms & Host Data**: `button`, `textInput`, `switchInput`, `sliderInput`, `selectInput`, `checkboxList`, `homeworkSummary`, `checkinSummary`
+- **Interactive Forms & Host Data**: `button`, `textInput`, `switchInput`, `sliderInput`, `selectInput`, `checkboxList` (needs `storage:kv`), `homeworkSummary` (needs `homework:read`), `checkinSummary` (needs `checkin:read`)
 
 Use built-in template placeholders inside any string prop (no runtime script needed!):
-- `{{settings.<key>}}`, `{{storage.<key>}}`
-- `{{homework.totalCount}}`, `{{homework.subjectCount}}`
-- `{{checkin.leaveCount}}`, `{{checkin.missingCount}}`, `{{checkin.seatCount}}`
+- `{{settings.<key>}}`, `{{storage.<key>}}` (requires `storage:kv`)
+- `{{homework.totalCount}}`, `{{homework.subjectCount}}` (requires `homework:read`)
+- `{{checkin.leaveCount}}`, `{{checkin.missingCount}}`, `{{checkin.seatCount}}` (requires `checkin:read`)
 - `{{date.key}}`, `{{date.display}}`
 - `{{control.enrolled}}`, `{{control.orgName}}`, `{{control.className}}`
 - `{{theme.id}}`, `{{theme.scale}}`, `{{plugin.name}}`, `{{plugin.version}}`
 
 ### Step 4: Add Optional Node.js Runtime (`runtime.mjs`)
-Only when built-in actions (`copySummary`, `notify`, `setStorage`, `incrementStorage`, `toggleChecklistItem`, `resetStorage`, `addHomework`, `navigateDate`, `openPage`, `switchToBoard`, `openModal`) are not enough:
+Only when built-in actions (`copySummary`, `notify`, `setStorage`, `incrementStorage`, `toggleChecklistItem`, `resetStorage`, `navigateDate`, `openPage`, `switchToBoard`, `openModal`) are not enough:
 - Add `"runtime:node"` to `permissions` and `"runtimeScript": "runtime.mjs"` to `manifest.json`.
 - Read JSON from `stdin` and print a single JSON `PluginActionResult` object to `stdout` (see `references/runtime-api.md`).
-- Keep `runtime.mjs` zero-dependency ESM (only `node:*` built-ins) and fast (< 5 seconds).
+- Keep `runtime.mjs` zero-dependency ESM (only `node:*` built-ins) and fast (< 4 seconds hard timeout).
+- Remember: under Central Control, Node runtimes are blocked by default until an administrator explicitly approves the plugin AND enables `allowNodePlugins`. Prefer pure declarative manifests whenever possible!
 
 ### Step 5: Validate, Smoke-Test & Pack (Mandatory Before Delivering!)
 Always run both validator and packer before returning your plugin to the user:
@@ -68,5 +73,5 @@ Verify:
 
 ## Reference Files
 - [components.md](references/components.md) — All 28+ MD3 UI DSL components, props, and icon tokens
-- [permissions.md](references/permissions.md) — All 19 permissions, built-in actions, and template variables
-- [runtime-api.md](references/runtime-api.md) — Node.js `runtime.mjs` stdin/stdout protocol and dynamic UI updates
+- [permissions.md](references/permissions.md) — All 17 permissions, strict enforcement rules, built-in actions, and template variables
+- [runtime-api.md](references/runtime-api.md) — Node.js `runtime.mjs` stdin/stdout protocol (multi-date read-only homework, subject names, check-in summary, dynamic UI)

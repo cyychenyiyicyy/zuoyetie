@@ -17,29 +17,50 @@ class UserPrefs {
   const UserPrefs({
     this.theme = 'light',
     this.startupWindow = StartupWindow.normal,
+    this.autoStart = false,
     this.hideVoiceTip = false,
     this.scale = AppConstants.defaultScale,
+    this.miniX,
+    this.miniY,
+    this.miniWidth,
+    this.miniHeight,
   });
 
   final StartupWindow startupWindow;
+  final bool autoStart; // H21: foreground OS login autostart
   final bool hideVoiceTip;
   final String theme; // 'light' | 'dark' | 'christmas'
   final double scale; // [0.8, 1.8]
+  // U9: Persisted mini-window bounds across restarts
+  final double? miniX;
+  final double? miniY;
+  final double? miniWidth;
+  final double? miniHeight;
 
   UserPrefs copyWith({
     String? theme,
     double? scale,
     bool? hideVoiceTip,
     StartupWindow? startupWindow,
+    bool? autoStart,
+    double? miniX,
+    double? miniY,
+    double? miniWidth,
+    double? miniHeight,
   }) {
     return UserPrefs(
       theme: theme ?? this.theme,
       startupWindow: startupWindow ?? this.startupWindow,
+      autoStart: autoStart ?? this.autoStart,
       hideVoiceTip: hideVoiceTip ?? this.hideVoiceTip,
       scale: (scale ?? this.scale).clamp(
         AppConstants.minScale,
         AppConstants.maxScale,
       ),
+      miniX: miniX ?? this.miniX,
+      miniY: miniY ?? this.miniY,
+      miniWidth: miniWidth ?? this.miniWidth,
+      miniHeight: miniHeight ?? this.miniHeight,
     );
   }
 
@@ -47,7 +68,15 @@ class UserPrefs {
     'theme': theme,
     'hideVoiceTip': hideVoiceTip,
     'startupWindow': startupWindow.name,
+    'autoStart': autoStart,
     'scale': double.parse(scale.toStringAsFixed(2)),
+    if (miniX != null && miniY != null && miniWidth != null && miniHeight != null)
+      'miniBounds': <String, double>{
+        'x': miniX!,
+        'y': miniY!,
+        'w': miniWidth!,
+        'h': miniHeight!,
+      },
   };
 
   factory UserPrefs.fromJson(dynamic raw) {
@@ -64,14 +93,35 @@ class UserPrefs {
         ? rawScale.toDouble()
         : (double.tryParse(rawScale?.toString() ?? '') ??
               AppConstants.defaultScale);
+    final mb = raw['miniBounds'];
+    double? mx, my, mw, mh;
+    if (mb is Map) {
+      if (mb['x'] is num && (mb['x'] as num).isFinite) {
+        mx = (mb['x'] as num).toDouble();
+      }
+      if (mb['y'] is num && (mb['y'] as num).isFinite) {
+        my = (mb['y'] as num).toDouble();
+      }
+      if (mb['w'] is num && (mb['w'] as num).isFinite) {
+        mw = (mb['w'] as num).toDouble().clamp(AppConstants.miniMinWidth, 1200.0);
+      }
+      if (mb['h'] is num && (mb['h'] as num).isFinite) {
+        mh = (mb['h'] as num).toDouble().clamp(AppConstants.miniMinHeight, 1200.0);
+      }
+    }
     return UserPrefs(
       theme: validTheme,
       startupWindow: StartupWindow.values.firstWhere(
         (v) => v.name == raw['startupWindow'],
         orElse: () => StartupWindow.normal,
       ),
+      autoStart: raw['autoStart'] == true,
       hideVoiceTip: raw['hideVoiceTip'] == true,
       scale: scaleVal.clamp(AppConstants.minScale, AppConstants.maxScale),
+      miniX: mx,
+      miniY: my,
+      miniWidth: mw,
+      miniHeight: mh,
     );
   }
 }
@@ -730,6 +780,7 @@ class HomeworkDb {
     this.profiles = const {},
     this.archived = const {},
     this.styles = const {},
+    this.localCardStylesBackup,
     this.prefs = const UserPrefs(),
     this.recentPages = const <String, List<String>>{},
     this.aiPick = const <String, Map<String, AiPickEntry>>{},
@@ -751,6 +802,9 @@ class HomeworkDb {
   final Map<String, SubjectProfile> profiles;
   final Set<String> archived;
   final Map<String, CardStyle> styles;
+  // A2 / M13: Classroom's original styles backed up before a school/holiday preset applies,
+  // and restored automatically when Central Control clears `cardStylePreset`.
+  final Map<String, CardStyle>? localCardStylesBackup;
 
   SubjectConfig? subject(String id) => profiles[id]?.config ?? subjectById(id);
   List<SubjectConfig> get allSubjects => [
@@ -847,6 +901,8 @@ class HomeworkDb {
     Map<String, SubjectProfile>? profiles,
     Set<String>? archived,
     Map<String, CardStyle>? styles,
+    Map<String, CardStyle>? localCardStylesBackup,
+    bool clearLocalCardStylesBackup = false,
     UserPrefs? prefs,
     Map<String, List<String>>? recentPages,
     Map<String, Map<String, AiPickEntry>>? aiPick,
@@ -868,6 +924,9 @@ class HomeworkDb {
       profiles: profiles ?? this.profiles,
       archived: archived ?? this.archived,
       styles: styles ?? this.styles,
+      localCardStylesBackup: clearLocalCardStylesBackup
+          ? null
+          : (localCardStylesBackup ?? this.localCardStylesBackup),
       prefs: prefs ?? this.prefs,
       recentPages: recentPages ?? this.recentPages,
       aiPick: aiPick ?? this.aiPick,
@@ -892,16 +951,20 @@ class HomeworkDb {
     final json = toJson(withImages: withImages)
       ..remove('sync')
       ..remove('ai')
-      ..remove('control');
+      ..remove('control')
+      ..remove('localCardStylesBackup');
 
     if (includeSyncMeta) {
       json['_exportedAt'] = DateTime.now().toUtc().toIso8601String();
-      json['_version'] = '1.0';
+      json['_version'] = '2.0';
     }
     return json;
   }
 
-  Map<String, dynamic> toJson({bool withImages = true}) {
+  Map<String, dynamic> toJson({
+    bool withImages = true,
+    bool externalizeImages = false,
+  }) {
     final daysJson = <String, dynamic>{};
     for (final entry in days.entries) {
       final subJson = <String, dynamic>{};
@@ -956,7 +1019,23 @@ class HomeworkDb {
       if (archived.isNotEmpty) 'archivedSubjects': archived.toList(),
       if (styles.isNotEmpty)
         'cardStyles': styles.map(
-          (key, value) => MapEntry(key, value.toJson(withImage: withImages)),
+          (key, value) => MapEntry(
+            key,
+            value.toJson(
+              withImage: withImages,
+              externalizeImages: externalizeImages,
+            ),
+          ),
+        ),
+      if (localCardStylesBackup != null)
+        'localCardStylesBackup': localCardStylesBackup!.map(
+          (key, value) => MapEntry(
+            key,
+            value.toJson(
+              withImage: withImages,
+              externalizeImages: externalizeImages,
+            ),
+          ),
         ),
       'prefs': prefs.toJson(),
       'recentPages': recentPages,
@@ -970,13 +1049,32 @@ class HomeworkDb {
       'ai': ai.toJson(),
       'update': update.toJson(),
       if (!checkin.isDefaultEmpty) 'checkin': checkin.toJson(),
-      if (control.enrolled) 'control': control.toJson(),
+      if (control.enrolled || control.explicitlyUnenrolled)
+        'control': control.toJson(),
     };
   }
 
+  /// M16: Ordered schema migration pipeline so older v1 files upgrade cleanly
+  /// and newer unknown fields are tolerated without crashing.
+  static Map<dynamic, dynamic> _migrateRawJson(Map<dynamic, dynamic> raw) {
+    final rawVer = raw['version'] is num ? (raw['version'] as num).toInt() : 1;
+    if (rawVer >= AppConstants.dbVersion) return raw;
+    final migrated = Map<dynamic, dynamic>.from(raw);
+    if (rawVer < 2) {
+      // v1 -> v2: normalize legacy `winter` theme & ensure version marker = 2
+      final prefs = migrated['prefs'];
+      if (prefs is Map && prefs['theme'] == 'winter') {
+        migrated['prefs'] = <dynamic, dynamic>{...prefs, 'theme': 'light'};
+      }
+      migrated['version'] = 2;
+    }
+    return migrated;
+  }
+
   /// Sanitizes and parses arbitrary `data.json`, enforcing all yitie invariants.
-  factory HomeworkDb.fromJson(dynamic raw) {
-    if (raw is! Map) return HomeworkDb.blank();
+  factory HomeworkDb.fromJson(dynamic input) {
+    if (input is! Map) return HomeworkDb.blank();
+    final raw = _migrateRawJson(input);
 
     final profiles = <String, SubjectProfile>{};
     if (raw['subjects'] is List) {
@@ -1002,6 +1100,17 @@ class HomeworkDb {
         final key = e.key.toString();
         if (known.contains(key) && e.value is Map) {
           styles[key] = CardStyle.fromJson(e.value);
+        }
+      }
+    }
+    Map<String, CardStyle>? localCardStylesBackup;
+    final rawBackup = raw['localCardStylesBackup'];
+    if (rawBackup is Map) {
+      localCardStylesBackup = <String, CardStyle>{};
+      for (final e in rawBackup.entries) {
+        final key = e.key.toString();
+        if (known.contains(key) && e.value is Map) {
+          localCardStylesBackup[key] = CardStyle.fromJson(e.value);
         }
       }
     }
@@ -1156,6 +1265,7 @@ class HomeworkDb {
       profiles: profiles,
       archived: archived,
       styles: styles,
+      localCardStylesBackup: localCardStylesBackup,
       prefs: UserPrefs.fromJson(raw['prefs']),
       recentPages: recentPages,
       aiPick: aiPick,

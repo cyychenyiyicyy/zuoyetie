@@ -186,6 +186,8 @@ class SignedUpdateRepository implements UpdateRepository {
     String customMirror = '',
     String authBearerToken = '',
     bool preferServerDownload = true,
+    String serverSigningPublicKey = '',
+    String assetId = '',
     void Function(UpdateDownloadProgress progress)? onProgress,
     bool Function()? isCancelled,
   }) async {
@@ -223,6 +225,8 @@ class SignedUpdateRepository implements UpdateRepository {
 
     final errors = <String>[];
     String? succeededLabel;
+    var downloadedFromCentral = false;
+    String? serverSigHeader;
     for (final candidate in candidates) {
       if (isCancelled?.call() ?? false) {
         throw const UpdateCancelledException();
@@ -232,7 +236,7 @@ class SignedUpdateRepository implements UpdateRepository {
         await partFile.delete();
       }
       try {
-        await _streamToFile(
+        final respHeaders = await _streamToFile(
           url: candidate.url,
           sourceLabel: candidate.label,
           expectedSize: asset.size,
@@ -242,6 +246,8 @@ class SignedUpdateRepository implements UpdateRepository {
           isCancelled: isCancelled,
         );
         succeededLabel = candidate.label;
+        downloadedFromCentral = candidate.sendAuth;
+        serverSigHeader = respHeaders['x-signature-ed25519'];
         break;
       } on UpdateCancelledException {
         if (await partFile.exists()) await partFile.delete();
@@ -261,7 +267,6 @@ class SignedUpdateRepository implements UpdateRepository {
     final digest = await Sha256().hash(bytes);
     final actualHex = _bytesToHex(digest.bytes);
 
-    var shaVerified = false;
     String? expectedHex = asset.expectedSha256.trim().isNotEmpty
         ? asset.expectedSha256.trim().toLowerCase()
         : null;
@@ -272,12 +277,45 @@ class SignedUpdateRepository implements UpdateRepository {
         customMirror: customMirror,
       );
     }
-    if (expectedHex != null && expectedHex.isNotEmpty) {
-      if (actualHex.toLowerCase() != expectedHex.toLowerCase()) {
-        await partFile.delete();
-        throw Exception('安装包 SHA-256 校验失败，已自动清理损坏文件，请重新下载');
+
+    // F3: Mandatory SHA-256 verification — NEVER allow unsigned/unverified installer through!
+    if (expectedHex == null || expectedHex.isEmpty) {
+      await partFile.delete();
+      throw Exception('无法获取安装包 SHA-256 校验值，出于安全考虑已拒绝安装');
+    }
+    if (actualHex.toLowerCase() != expectedHex.toLowerCase()) {
+      await partFile.delete();
+      throw Exception('安装包 SHA-256 校验失败，已自动清理损坏文件，请重新下载');
+    }
+
+    // F3: When downloaded from LAN HTTP Central Control server with a pinned public key,
+    // verify the server's Ed25519 signature over `asset:<assetId>:<sha256>` when header is present.
+    if (downloadedFromCentral &&
+        serverSigningPublicKey.trim().isNotEmpty &&
+        assetId.trim().isNotEmpty &&
+        serverSigHeader != null &&
+        serverSigHeader.trim().isNotEmpty) {
+      try {
+        final pkBytes = base64Decode(serverSigningPublicKey.trim());
+        final sigBytes = base64Decode(serverSigHeader.trim());
+        final ok = pkBytes.length == 32 &&
+            sigBytes.length == 64 &&
+            await _ed25519.verify(
+              utf8.encode('asset:${assetId.trim()}:${actualHex.toLowerCase()}'),
+              signature: Signature(
+                sigBytes,
+                publicKey: SimplePublicKey(pkBytes, type: KeyPairType.ed25519),
+              ),
+            );
+        if (!ok) {
+          await partFile.delete();
+          throw Exception('安装包集控 Ed25519 签名验证失败，已拦截安装');
+        }
+      } catch (e) {
+        if (await partFile.exists()) await partFile.delete();
+        if (e is Exception && e.toString().contains('签名验证失败')) rethrow;
+        throw Exception('安装包集控签名格式异常，已拦截安装');
       }
-      shaVerified = true;
     }
 
     final destFile = File(finalPath);
@@ -288,13 +326,13 @@ class SignedUpdateRepository implements UpdateRepository {
 
     return UpdateDownloadResult(
       filePath: finalPath,
-      sha256Verified: shaVerified,
+      sha256Verified: true,
       sha256Hex: actualHex,
       sourceLabel: succeededLabel,
     );
   }
 
-  Future<void> _streamToFile({
+  Future<Map<String, String>> _streamToFile({
     required String url,
     required String sourceLabel,
     required int expectedSize,
@@ -362,22 +400,31 @@ class SignedUpdateRepository implements UpdateRepository {
     if (total > 0 && received < total) {
       throw Exception('下载未完整结束（$received / $total 字节）');
     }
+    return streamed.headers;
   }
 
+  /// F3: Always fetch `.sha256` directly from GitHub FIRST so a compromised mirror
+  /// cannot serve both a tampered binary AND a matching tampered `.sha256` file.
   Future<String?> _fetchExpectedSha256(
     String rawShaUrl, {
     required bool useMirror,
     required String customMirror,
   }) async {
-    final candidates = buildCandidateUrls(
-      rawShaUrl,
-      useMirror: useMirror,
-      customMirror: customMirror,
-    );
-    for (final c in candidates) {
+    final cleanRaw = rawShaUrl.trim();
+    if (cleanRaw.isEmpty) return null;
+    final urls = <String>[
+      cleanRaw,
+      if (useMirror)
+        ...buildCandidateUrls(
+          cleanRaw,
+          useMirror: true,
+          customMirror: customMirror,
+        ).map((e) => e.url).where((u) => u != cleanRaw),
+    ];
+    for (final url in urls) {
       try {
         final res = await _client
-            .get(Uri.parse(c.url), headers: _defaultHeaders)
+            .get(Uri.parse(url), headers: _defaultHeaders)
             .timeout(const Duration(seconds: 12));
         if (res.statusCode == 200) {
           final m = RegExp(r'\b[a-fA-F0-9]{64}\b').firstMatch(res.body);

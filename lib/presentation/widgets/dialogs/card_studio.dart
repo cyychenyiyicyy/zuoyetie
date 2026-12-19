@@ -355,6 +355,8 @@ class _StudioState extends ConsumerState<CardStudio> {
     try {
       if (await file.length() > 15 * 1024 * 1024) throw const FormatException();
       final bytes = await file.readAsBytes();
+      // L8: Verify PNG/JPEG/WebP magic bytes before invoking native image decoder.
+      if (!CardStyle.isValidImageBytes(bytes)) throw const FormatException();
       final codec = await ui.instantiateImageCodec(
         bytes,
         targetWidth: 800,
@@ -363,6 +365,14 @@ class _StudioState extends ConsumerState<CardStudio> {
       try {
         final frame = await codec.getNextFrame();
         try {
+          // L8: Guard decoded pixel dimensions against decompression bombs.
+          if (frame.image.width <= 0 ||
+              frame.image.height <= 0 ||
+              frame.image.width > 4096 ||
+              frame.image.height > 4096 ||
+              frame.image.width * frame.image.height > 16000000) {
+            throw const FormatException();
+          }
           final data = await frame.image.toByteData(
             format: ui.ImageByteFormat.png,
           );
@@ -372,7 +382,8 @@ class _StudioState extends ConsumerState<CardStudio> {
           if (mounted) {
             setState(() {
               draft = draft.change('texture', .5)
-                ..image = data.buffer.asUint8List();
+                ..image = data.buffer.asUint8List()
+                ..imageFile = null;
               error = '';
             });
           }
@@ -383,7 +394,7 @@ class _StudioState extends ConsumerState<CardStudio> {
         codec.dispose();
       }
     } catch (_) {
-      if (mounted) setState(() => error = '无法载入，请选用 15 MB 以内的横向图片。');
+      if (mounted) setState(() => error = '无法载入，请选用 15 MB 以内的有效 PNG/JPG/WebP 图片。');
     }
   }
 

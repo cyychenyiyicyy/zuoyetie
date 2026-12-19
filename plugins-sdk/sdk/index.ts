@@ -122,10 +122,8 @@ export type PluginIconName =
 
 export type PluginPermission =
   | 'homework:read'
-  | 'homework:write'
   | 'subjects:read'
   | 'checkin:read'
-  | 'checkin:write'
   | 'dock:page'
   | 'dock:button'
   | 'dock:capsule'
@@ -277,6 +275,12 @@ export interface HomeworkItemPayload {
   due: string;
   note: string;
   ts: number;
+  subjectName?: string;
+}
+
+export interface RecentDaySubjectPayload {
+  subjectName: string;
+  items: HomeworkItemPayload[];
 }
 
 export interface PluginRuntimeRequest {
@@ -286,14 +290,18 @@ export interface PluginRuntimeRequest {
     params: Record<string, unknown> & { form?: Record<string, unknown> };
     activeDate: string;
     settings: Record<string, unknown>;
-    storage: Record<string, unknown>;
+    storage?: Record<string, unknown>;
     homeworkCount: number;
     subjectCount: number;
+    subjectNames?: Record<string, string>;
     homework?: Record<string, HomeworkItemPayload[]>;
+    recentDays?: Record<string, Record<string, RecentDaySubjectPayload>>;
     checkin?: {
       leaveSeats: number[];
-      registeredItems: string[];
-      missingByItem: Record<string, number[]>;
+      registered: string[];
+      missing: Record<string, number[]>;
+      seatCount: number;
+      activeSeatCount: number;
     };
     context?: {
       theme: string;
@@ -314,14 +322,6 @@ export interface PluginActionResult {
   modalBody?: PluginUiNode;
   settingPatches?: Record<string, unknown>;
   storagePatches?: Record<string, unknown>;
-  addHomework?: {
-    subject: string;
-    book: string;
-    detail?: string;
-    due?: string;
-    note?: string;
-    date?: string;
-  };
   navigateDate?: string;
   pageBodyOverride?: PluginUiNode;
   overridePageKey?: string;

@@ -15,6 +15,7 @@ final List<ZuoyetiePluginManifest> kBuiltinPlugins = <ZuoyetiePluginManifest>[
     defaultEnabled: false,
     permissions: <String>[
       'homework:read',
+      'clipboard:write',
       'dock:page',
       'dock:button',
       'settings:register',

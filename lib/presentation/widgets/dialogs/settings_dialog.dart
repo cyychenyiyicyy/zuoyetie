@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../application/providers/desktop_shell_controller.dart';
 import '../../../application/providers/homework_controller.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../data/repositories/central_control_repository.dart';
 import 'central_control_settings_section.dart';
 import 'checkin_settings_section.dart';
 import 'cloud_ai_settings_section.dart';
@@ -36,11 +37,121 @@ class SettingsDialog extends ConsumerStatefulWidget {
 class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   late int _tab;
   double? _previewScale;
+  bool _settingsPinUnlocked = false;
+  final TextEditingController _pinCtrl = TextEditingController();
+  String _pinError = '';
+  bool _verifyingPin = false;
 
   @override
   void initState() {
     super.initState();
     _tab = widget.initialTab.clamp(0, 10);
+  }
+
+  @override
+  void dispose() {
+    _pinCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _unlockSettingsWithPin(String expectedHash) async {
+    final pin = _pinCtrl.text.trim();
+    if (pin.isEmpty) {
+      setState(() => _pinError = '请输入集控设置解锁 PIN');
+      return;
+    }
+    setState(() {
+      _verifyingPin = true;
+      _pinError = '';
+    });
+    final ok = await CentralControlRepository.verifyPbkdf2Pin(pin, expectedHash);
+    if (!mounted) return;
+    setState(() {
+      _verifyingPin = false;
+      if (ok) {
+        _settingsPinUnlocked = true;
+        _pinCtrl.clear();
+        _pinError = '';
+      } else {
+        _pinError = '解锁 PIN 不正确，请核对后重试';
+      }
+    });
+  }
+
+  Widget _buildSettingsLockedGate(HomeworkDb db, ZuoyetieTokens t) {
+    final pol = db.control.effectivePolicy;
+    final hasPin = pol.hasSettingsPin && pol.settingsPinHash.isNotEmpty;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Card(
+          elevation: 0,
+          color: t.surfaceContainerLow,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+            side: BorderSide(color: t.outlineVariant.withValues(alpha: 0.7)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Icon(Icons.lock_rounded, size: 42, color: t.primary),
+                const SizedBox(height: 12),
+                Text(
+                  '本机设置已由集控锁定',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: t.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  hasPin
+                      ? '「${db.control.orgName}」管理员启用了设置保护，请输入设置解锁 PIN 后临时修改。'
+                      : '「${db.control.orgName}」管理员已锁定此页设置，如需调整请在集控管理后台下发策略。（「集控中心」与「关于」页仍可直接查看）',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: t.onSurfaceVariant,
+                    height: 1.45,
+                  ),
+                ),
+                if (hasPin) ...<Widget>[
+                  const SizedBox(height: 16),
+                  TextField(
+                    key: const ValueKey('settings-lock-pin-input'),
+                    controller: _pinCtrl,
+                    obscureText: true,
+                    decoration: InputDecoration(
+                      labelText: '设置解锁 PIN',
+                      prefixIcon: const Icon(Icons.pin_outlined),
+                      errorText: _pinError.isNotEmpty ? _pinError : null,
+                    ),
+                    onSubmitted: (_) =>
+                        unawaited(_unlockSettingsWithPin(pol.settingsPinHash)),
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    key: const ValueKey('settings-lock-unlock-btn'),
+                    onPressed: _verifyingPin
+                        ? null
+                        : () => unawaited(
+                            _unlockSettingsWithPin(pol.settingsPinHash),
+                          ),
+                    icon: const Icon(Icons.lock_open_rounded, size: 18),
+                    label: Text(_verifyingPin ? '验证中...' : '验证并解锁设置'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -220,7 +331,13 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     ),
                     const SizedBox(height: 14),
                     Expanded(
-                      child: _tab == 4
+                      child: (hwState.db.control.isActive &&
+                              hwState.db.control.effectivePolicy.lockSettings &&
+                              !_settingsPinUnlocked &&
+                              _tab != 6 &&
+                              _tab != 10)
+                          ? _buildSettingsLockedGate(hwState.db, t)
+                          : _tab == 4
                           ? const SubjectSettings(studio: true, scrollable: true)
                           : SingleChildScrollView(
                               key: ValueKey(_tab),
@@ -260,10 +377,12 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   Widget _buildDisplayTab(HomeworkDb db, ZuoyetieTokens t) {
     final ctrl = ref.read(homeworkControllerProvider.notifier);
     final shellCtrl = ref.read(desktopShellControllerProvider.notifier);
+    final shellState = ref.watch(desktopShellControllerProvider);
     final policy = db.control.isActive ? db.control.effectivePolicy : null;
     final themeLocked = policy?.lockTheme == true;
     final scaleLocked = policy?.lockScale == true;
     final startupLocked = policy?.lockStartupWindow == true;
+    final autoStartLocked = policy?.autoStart == true;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -357,10 +476,25 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         ),
         const Divider(),
         if (!kIsWeb)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            secondary: Icon(Icons.power_settings_new_rounded, color: t.primary),
+            title: Text(
+              autoStartLocked
+                  ? '开机自动启动（前台全屏/最大化 · 集控已启用）'
+                  : '开机自动启动（前台显示看板）',
+            ),
+            subtitle: const Text('登录教室电脑后自动在前台弹出作业看板，不再藏在后台托盘'),
+            value: autoStartLocked || shellState.autoStartEnabled,
+            onChanged: autoStartLocked
+                ? null
+                : (v) => unawaited(shellCtrl.setOsAutoStart(v)),
+          ),
+        if (!kIsWeb)
           ListTile(
             leading: Icon(Icons.open_in_full_rounded, color: t.primary),
             title: Text(startupLocked ? '启动时窗口状态（集控已锁定）' : '启动时窗口状态'),
-            subtitle: const Text('下次打开看板时生效，后台启动仍保持静默'),
+            subtitle: const Text('开机或打开看板时的默认窗口状态（最大化 / 全屏自动适配屏幕区域）'),
             trailing: DropdownButton<StartupWindow>(
               value: db.prefs.startupWindow,
               items: const [
@@ -439,6 +573,15 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
           trailing: FilledButton.tonal(
             onPressed: _importHomeworkJson,
             child: const Text('选择文件'),
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.cloud_download_outlined),
+          title: const Text('从旧版 Gitee 同步仓库导入历史'),
+          subtitle: const Text('一键拉取原 Gitee 备份仓库中的 data.json 并安全合并到当前班级'),
+          trailing: FilledButton.tonal(
+            onPressed: _openGiteeImportDialog,
+            child: const Text('从 Gitee 导入'),
           ),
         ),
         ListTile(
@@ -590,6 +733,130 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     } catch (e) {
       if (mounted) {
         showZuoyetieSnackBar(context, '导入失败：$e', isError: true);
+      }
+    }
+  }
+
+  /// M24: Guided legacy Gitee sync repository importer dialog.
+  Future<void> _openGiteeImportDialog() async {
+    final ownerCtrl = TextEditingController();
+    final repoCtrl = TextEditingController();
+    final branchCtrl = TextEditingController(text: 'master');
+    final pathCtrl = TextEditingController(text: 'data.json');
+    final tokenCtrl = TextEditingController();
+
+    final ok = await showZuoyetieDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('从旧版 Gitee 同步仓库导入历史'),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              TextField(
+                controller: ownerCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Gitee 用户名 / 组织名',
+                  hintText: '例如：class2026',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: repoCtrl,
+                decoration: const InputDecoration(
+                  labelText: '仓库名',
+                  hintText: '例如：homework-backup',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: TextField(
+                      controller: branchCtrl,
+                      decoration: const InputDecoration(
+                        labelText: '分支',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: pathCtrl,
+                      decoration: const InputDecoration(
+                        labelText: '文件路径',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: tokenCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: '私人令牌 Access Token（公开仓库可留空）',
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('拉取并合并'),
+          ),
+        ],
+      ),
+    );
+
+    final owner = ownerCtrl.text.trim();
+    final repo = repoCtrl.text.trim();
+    final branch = branchCtrl.text.trim();
+    final filePath = pathCtrl.text.trim();
+    final token = tokenCtrl.text.trim();
+    ownerCtrl.dispose();
+    repoCtrl.dispose();
+    branchCtrl.dispose();
+    pathCtrl.dispose();
+    tokenCtrl.dispose();
+
+    if (ok != true || !mounted) return;
+    try {
+      final addedDays = await ref
+          .read(homeworkControllerProvider.notifier)
+          .importFromGiteeRepo(
+            owner: owner,
+            repo: repo,
+            branch: branch,
+            filePath: filePath,
+            token: token,
+          );
+      if (mounted) {
+        showZuoyetieSnackBar(
+          context,
+          '已从 Gitee 合并历史作业（新增 $addedDays 天记录）',
+          icon: Icons.check_circle_outline_rounded,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showZuoyetieSnackBar(
+          context,
+          e.toString().replaceFirst('Exception: ', ''),
+          isError: true,
+        );
       }
     }
   }

@@ -111,12 +111,14 @@ class WebDavSyncRepository {
 
       HomeworkDb remote;
       var remoteExisted = false;
+      var remoteWasEmpty = false;
       if (getRes.statusCode == 200) {
-        remoteExisted = true;
         final text = utf8.decode(getRes.bodyBytes).trim();
         if (text.isEmpty) {
           remote = HomeworkDb.blank();
+          remoteWasEmpty = true;
         } else {
+          remoteExisted = true;
           final decoded = jsonDecode(text);
           if (decoded is! Map<String, dynamic>) {
             return const CloudSyncResult(ok: false, message: 'WebDAV 远端文件格式无效');
@@ -125,17 +127,42 @@ class WebDavSyncRepository {
         }
       } else if (getRes.statusCode == 404) {
         remote = HomeworkDb.blank();
+        remoteWasEmpty = true;
       } else if (getRes.statusCode == 401 || getRes.statusCode == 403) {
         return const CloudSyncResult(ok: false, message: 'WebDAV 认证失败，请检查账号密码');
       } else {
         return CloudSyncResult(ok: false, message: 'WebDAV 读取失败（HTTP ${getRes.statusCode}）');
       }
 
-      final (merged, added) = ServerCloudSyncRepository.mergeRemoteDays(
-        db,
-        remote,
-        previous: previous,
-      );
+      // H1: When remote is missing (404) or empty, NEVER run 3-way deletion against
+      // previous baseline (which would wipe local homework!) and NEVER upload an empty
+      // file when local is also empty.
+      final HomeworkDb merged;
+      final int added;
+      final int conflicts;
+      if (remoteWasEmpty) {
+        final localHasData = db.days.isNotEmpty ||
+            db.profiles.isNotEmpty ||
+            !db.checkin.isDefaultEmpty;
+        if (!localHasData) {
+          return const CloudSyncResult(
+            ok: true,
+            message: 'WebDAV 远端与本地均为空，未执行覆盖写入',
+          );
+        }
+        merged = db;
+        added = 0;
+        conflicts = 0;
+      } else {
+        final (m, a, c) = ServerCloudSyncRepository.mergeRemoteDaysWithStats(
+          db,
+          remote,
+          previous: previous,
+        );
+        merged = m;
+        added = a;
+        conflicts = c;
+      }
       final nextPayload = ServerCloudSyncRepository.payload(merged);
       final nextJson = jsonEncode(<String, dynamic>{
         ...nextPayload,
@@ -184,11 +211,17 @@ class WebDavSyncRepository {
         }
       }
 
+      final msgParts = <String>[
+        if (remoteWasEmpty) 'WebDAV 已初始化同步' else 'WebDAV 已同步',
+        if (added > 0) '新增 $added 条作业',
+        if (conflicts > 0) '保留 $conflicts 条冲突副本',
+      ];
       return CloudSyncResult(
         ok: true,
-        message: added > 0 ? 'WebDAV 已同步，新增 $added 条作业' : 'WebDAV 已同步',
+        message: msgParts.join('，'),
         mergedDb: merged.copyWith(sync: config.copyWith(baseline: nextPayload)),
         addedCount: added,
+        conflictCount: conflicts,
       );
     } catch (_) {
       return const CloudSyncResult(ok: false, message: 'WebDAV 同步失败，请检查网络与服务器地址');

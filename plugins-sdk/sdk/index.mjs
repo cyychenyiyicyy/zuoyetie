@@ -4,10 +4,8 @@
 
 export const PERMISSIONS = Object.freeze([
   'homework:read',
-  'homework:write',
   'subjects:read',
   'checkin:read',
-  'checkin:write',
   'dock:page',
   'dock:button',
   'dock:capsule',
@@ -175,14 +173,14 @@ export function validateManifest(manifest) {
     if (node.props?.icon && !ICON_SET.has(node.props.icon)) {
       warnings.push(`${pathLabel}: unknown icon "${node.props.icon}"`);
     }
-    if (node.type === 'checkboxList' && perms.length > 0 && !permSet.has('storage:kv')) {
-      warnings.push(`${pathLabel}: checkboxList writes to plugin storage, declare "storage:kv" permission`);
+    if (node.type === 'checkboxList' && !permSet.has('storage:kv')) {
+      errors.push(`${pathLabel}: checkboxList requires explicit "storage:kv" permission (empty permissions deny access)`);
     }
-    if (node.type === 'homeworkSummary' && perms.length > 0 && !permSet.has('homework:read')) {
-      warnings.push(`${pathLabel}: homeworkSummary reads homework, declare "homework:read" permission`);
+    if (node.type === 'homeworkSummary' && !permSet.has('homework:read')) {
+      errors.push(`${pathLabel}: homeworkSummary requires explicit "homework:read" permission`);
     }
-    if (node.type === 'checkinSummary' && perms.length > 0 && !permSet.has('checkin:read')) {
-      warnings.push(`${pathLabel}: checkinSummary reads check-in stats, declare "checkin:read" permission`);
+    if (node.type === 'checkinSummary' && !permSet.has('checkin:read')) {
+      errors.push(`${pathLabel}: checkinSummary requires explicit "checkin:read" permission`);
     }
     if (Array.isArray(node.children)) {
       node.children.forEach((child, idx) => checkUiNode(child, `${pathLabel}.children[${idx}]`));
@@ -223,7 +221,7 @@ export function validateManifest(manifest) {
       if (!SETTING_SET.has(s.type)) errors.push(`settings[${i}]: unknown setting type "${s.type}"`);
     });
   }
-  if (manifest.runtimeScript && perms.length > 0 && !permSet.has('runtime:node')) {
+  if (manifest.runtimeScript && !permSet.has('runtime:node')) {
     errors.push('runtimeScript is declared without "runtime:node" permission');
   }
   const serialized = JSON.stringify(manifest);

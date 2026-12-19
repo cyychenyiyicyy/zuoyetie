@@ -209,7 +209,7 @@ class _AiLabDialogState extends ConsumerState<AiLabDialog> {
                             onChanged: (v) =>
                                 shellCtrl.setOsAutoStart(v ?? false),
                           ),
-                        if (!kIsWeb) const Text('开机后台静默自启（--background）'),
+                        if (!kIsWeb) const Text('开机自动启动作业帖'),
                       ],
                     ),
                   ],

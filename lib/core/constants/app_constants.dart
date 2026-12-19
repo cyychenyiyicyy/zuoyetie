@@ -6,8 +6,8 @@ class AppConstants {
 
   static const String appName = '作业帖';
   static const String appEnName = 'Zuoyetie';
-  static const String appVersion = '1.9.0';
-  static const int dbVersion = 1;
+  static const String appVersion = '2.0.0';
+  static const int dbVersion = 2;
 
   // User data directory names (new independent app + legacy ClassTool/作业贴 paths for migration)
   static const String dataDirName = 'zuoyetie';

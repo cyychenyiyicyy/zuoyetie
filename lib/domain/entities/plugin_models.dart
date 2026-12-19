@@ -3,12 +3,11 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 /// Complete catalog of Zuoyetie Plugin v2 permissions with human-readable Chinese labels.
+/// Note (Section 6): Homework & check-in access is strictly READ-ONLY for plugins!
 const Map<String, String> kPluginPermissionLabels = <String, String>{
-  'homework:read': '读取每日作业与科目',
-  'homework:write': '新增或修改作业条目',
-  'subjects:read': '读取科目、作业本与常用词',
-  'checkin:read': '读取作业登记与请假统计',
-  'checkin:write': '修改作业登记与请假状态',
+  'homework:read': '只读每日与近期多日作业及科目名',
+  'subjects:read': '只读科目、作业本与常用词',
+  'checkin:read': '只读作业登记、缺交与请假概况',
   'dock:page': '注册底栏独立页面',
   'dock:button': '注册底栏快捷按钮',
   'dock:capsule': '注册底栏实时信息胶囊',
@@ -22,7 +21,7 @@ const Map<String, String> kPluginPermissionLabels = <String, String>{
   'network:fetch': '运行时发起网络请求',
   'timer:schedule': '定时自动刷新数据',
   'theme:read': '读取当前主题与集控学校信息',
-  'runtime:node': '运行本地 TypeScript/Node.js 脚本',
+  'runtime:node': '运行本地 TypeScript/Node.js 脚本（集控下需管理员显式放行）',
 };
 
 /// Maps 75+ string icon tokens declared in plugin manifests / UI DSL to Material
@@ -522,11 +521,13 @@ class ZuoyetiePluginManifest {
   String fullButtonKey(String buttonId) => '$id::$buttonId';
   String fullCapsuleKey(String capsuleId) => '$id::$capsuleId';
 
+  /// Section 6: Strict explicit permission check — empty permissions = deny all,
+  /// no `*` wildcard, and homework/checkin writes are permanently disallowed.
   bool hasPermission(String permission) {
-    if (permissions.contains('*') || permissions.contains(permission)) {
-      return true;
+    if (permission == 'homework:write' || permission == 'checkin:write') {
+      return false;
     }
-    return false;
+    return permissions.contains(permission);
   }
 
   Map<String, dynamic> defaultSettingsMap() => <String, dynamic>{

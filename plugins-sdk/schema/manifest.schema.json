@@ -36,10 +36,8 @@
         "type": "string",
         "enum": [
           "homework:read",
-          "homework:write",
           "subjects:read",
           "checkin:read",
-          "checkin:write",
           "dock:page",
           "dock:button",
           "dock:capsule",
