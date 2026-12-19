@@ -175,19 +175,22 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
   String currentOsVersion() => platform_impl.currentOsVersion();
 
   Future<void> _ensureHardwareIdentity() async {
-    if (_machineId.isNotEmpty) return;
+    if (_machineId.isNotEmpty || !ref.mounted) return;
     try {
       final dataDir = await ref
           .read(homeworkRepositoryProvider)
           .getDataDirectoryPath();
+      if (!ref.mounted) return;
       _machineId = await platform_impl.readStableMachineId(dataDir);
+      if (!ref.mounted) return;
       _macAddress = await platform_impl.readPrimaryMacAddress();
     } catch (_) {}
   }
 
   Future<void> _onLoadedOrConfigChanged() async {
-    if (kIsWeb) return;
+    if (kIsWeb || !ref.mounted) return;
     await _ensureHardwareIdentity();
+    if (!ref.mounted) return;
     final hwState = ref.read(homeworkControllerProvider);
     final cfg = hwState.db.control;
     if (!cfg.isActive) {
@@ -198,6 +201,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         _provisioningChecked = true;
         unawaited(_tryZeroTouchProvisioning());
       }
+      if (!ref.mounted) return;
       state = state.copyWith(
         sseConnected: false,
         forcedUpdateRequired: false,
@@ -213,6 +217,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     if (_activeSessionKey == key) return;
     _activeSessionKey = key;
     await refreshState();
+    if (!ref.mounted) return;
     _startLoops(cfg, key);
   }
 
@@ -225,11 +230,13 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
 
     try {
       await _ensureHardwareIdentity();
+      if (!ref.mounted) return;
       final dataDir = await ref
           .read(homeworkRepositoryProvider)
           .getDataDirectoryPath();
+      if (!ref.mounted) return;
       final raw = await platform_impl.readEnrollmentProvisioningFile(dataDir);
-      if (raw == null || raw.trim().isEmpty) return;
+      if (!ref.mounted || raw == null || raw.trim().isEmpty) return;
       final bundle = ParsedJoinBundle.tryParse(raw);
       if (bundle == null) return;
 
@@ -245,6 +252,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           hostname: defaultDeviceName(),
           pinnedSigningPublicKey: bundle.signingPublicKey,
         );
+        if (!ref.mounted) return;
         if (res.status == 'approved' && res.config != null) {
           await _commitEnrollment(res.config!, res.pendingCommands);
           await platform_impl.deleteEnrollmentProvisioningFile(dataDir);
@@ -257,6 +265,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           classId: bundle.classId.isEmpty ? null : bundle.classId,
           pinnedSigningPublicKey: bundle.signingPublicKey,
         );
+        if (!ref.mounted) return;
         await platform_impl.deleteEnrollmentProvisioningFile(dataDir);
         return;
       }
