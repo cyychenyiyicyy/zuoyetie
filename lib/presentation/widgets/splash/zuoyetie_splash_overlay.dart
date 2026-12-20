@@ -10,7 +10,7 @@ import '../../../core/theme/zuoyetie_tokens.dart';
 /// - Stage 2: Logo smoothly shrinks & slides left to yield seat for app name
 /// - Stage 3: Bold dark carousel (`通知帖 → 课表帖 → 公告帖 → 作业帖`, ~0.5s each), settling on `作业帖`
 /// - Stage 4: Green MD3 CircularProgressIndicator below Logo+Name bound to REAL [isReady]
-/// - Bottom signature: bundled application mark (`assets/icons/icon128.png`) + `HidaTerm`
+/// - Bottom signature: offline GitHub avatar (`assets/icons/author_avatar.png`) + `HidaTerm`
 /// - Tap anywhere to skip once [isReady]; honors `disableAnimations` reduced-motion accessibility.
 class ZuoyetieSplashOverlay extends StatefulWidget {
   const ZuoyetieSplashOverlay({
@@ -32,7 +32,7 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
 
   late final AnimationController _exitCtrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 280),
+    duration: const Duration(milliseconds: 112),
   );
 
   bool _logoVisible = false;
@@ -81,24 +81,24 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
     setState(() => _logoVisible = true);
 
     // Stage 2 (540ms -> 960ms): Logo smoothly shrinks & slides left to yield seat
-    _schedule(const Duration(milliseconds: 540), () {
+    _schedule(const Duration(milliseconds: 216), () {
       setState(() => _logoShifted = true);
     });
 
     // Stage 3 (920ms -> 2420ms): Word carousel ~0.5s each -> lands on 作业帖
-    _schedule(const Duration(milliseconds: 920), () {
+    _schedule(const Duration(milliseconds: 368), () {
       setState(() {
         _showTitle = true;
         _wordIndex = 0; // 通知帖
       });
     });
-    _schedule(const Duration(milliseconds: 1420), () {
+    _schedule(const Duration(milliseconds: 568), () {
       setState(() => _wordIndex = 1); // 课表帖
     });
-    _schedule(const Duration(milliseconds: 1920), () {
+    _schedule(const Duration(milliseconds: 768), () {
       setState(() => _wordIndex = 2); // 公告帖
     });
-    _schedule(const Duration(milliseconds: 2420), () {
+    _schedule(const Duration(milliseconds: 968), () {
       setState(() {
         _wordIndex = 3; // 作业帖 (final!)
         _showSpinner = true;
@@ -106,7 +106,7 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
     });
 
     // Stage 4: Wait briefly after landing on 作业帖 so eyes register it, then finish once real data is ready
-    _schedule(const Duration(milliseconds: 2820), () {
+    _schedule(const Duration(milliseconds: 1128), () {
       _carouselSettled = true;
       _tryFinish();
     });
@@ -190,14 +190,14 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
                         children: <Widget>[
                           AnimatedOpacity(
                             opacity: _logoVisible ? 1.0 : 0.0,
-                            duration: const Duration(milliseconds: 380),
+                            duration: const Duration(milliseconds: 152),
                             curve: Curves.easeOutCubic,
                             child: AnimatedScale(
                               scale: logoScale,
-                              duration: const Duration(milliseconds: 420),
+                              duration: const Duration(milliseconds: 168),
                               curve: Curves.easeOutCubic,
                               child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 420),
+                                duration: const Duration(milliseconds: 168),
                                 curve: Curves.easeInOutCubic,
                                 width: logoSize,
                                 height: logoSize,
@@ -210,7 +210,7 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
                             ),
                           ),
                           AnimatedSize(
-                            duration: const Duration(milliseconds: 380),
+                            duration: const Duration(milliseconds: 152),
                             curve: Curves.easeInOutCubic,
                             child: _showTitle
                                 ? Padding(
@@ -220,7 +220,7 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
                                         height: 56,
                                         child: AnimatedSwitcher(
                                           duration: const Duration(
-                                            milliseconds: 260,
+                                            milliseconds: 104,
                                           ),
                                           switchInCurve: Curves.easeOutCubic,
                                           switchOutCurve: Curves.easeInCubic,
@@ -266,7 +266,7 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
                       const SizedBox(height: 28),
                       AnimatedOpacity(
                         opacity: _showSpinner ? 1.0 : 0.0,
-                        duration: const Duration(milliseconds: 260),
+                        duration: const Duration(milliseconds: 104),
                         child: SizedBox(
                           width: 22,
                           height: 22,
@@ -295,7 +295,7 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
                         children: <Widget>[
                           ClipOval(
                             child: Image.asset(
-                              'assets/icons/icon128.png',
+                              'assets/icons/author_avatar.png',
                               width: 22,
                               height: 22,
                               fit: BoxFit.cover,

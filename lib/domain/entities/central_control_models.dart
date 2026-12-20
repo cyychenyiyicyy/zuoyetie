@@ -390,6 +390,8 @@ class CentralReleaseAsset {
   final String upstreamUrl;
   final String sha256Url;
 
+  bool get usable => size > 0 && RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(sha256);
+
   factory CentralReleaseAsset.fromJson(dynamic raw) {
     final m = raw is Map ? raw : const <String, dynamic>{};
     return CentralReleaseAsset(
@@ -436,6 +438,7 @@ class CentralReleaseInfo {
   final String htmlUrl;
   final String publishedAt;
   final List<CentralReleaseAsset> assets;
+  Iterable<CentralReleaseAsset> get usableAssets => assets.where((asset) => asset.usable);
 
   factory CentralReleaseInfo.fromJson(dynamic raw) {
     final m = raw is Map ? raw : const <String, dynamic>{};

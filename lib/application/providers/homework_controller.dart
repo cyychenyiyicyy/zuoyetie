@@ -951,23 +951,32 @@ class HomeworkController extends Notifier<HomeworkState> {
 
   HomeworkDb _applyPolicyToDb(HomeworkDb db, CentralPolicy policy) {
     var prefs = db.prefs;
-    if (policy.theme == 'light' ||
-        policy.theme == 'dark' ||
-        policy.theme == 'christmas') {
+    final before = state.db.control.effectivePolicy;
+    final initial =
+        !state.db.control.isActive ||
+        state.db.control.deviceToken != db.control.deviceToken;
+    if ((initial || policy.lockTheme || policy.theme != before.theme) &&
+        (policy.theme == 'light' ||
+            policy.theme == 'dark' ||
+            policy.theme == 'christmas')) {
       prefs = prefs.copyWith(theme: policy.theme);
     }
-    if (policy.scale != null) {
+    if (policy.scale != null &&
+        (initial || policy.lockScale || policy.scale != before.scale)) {
       prefs = prefs.copyWith(scale: policy.scale!);
     }
-    if (policy.startupWindow.isNotEmpty) {
+    if (policy.startupWindow.isNotEmpty &&
+        (initial ||
+            policy.lockStartupWindow ||
+            policy.startupWindow != before.startupWindow)) {
       final sw = StartupWindow.values.firstWhere(
         (v) => v.name == policy.startupWindow,
         orElse: () => prefs.startupWindow,
       );
       prefs = prefs.copyWith(startupWindow: sw);
     }
-    if (policy.autoStart) {
-      prefs = prefs.copyWith(autoStart: true);
+    if (policy.autoStart || before.autoStart) {
+      prefs = prefs.copyWith(autoStart: policy.autoStart);
     }
     var checkin = db.checkin;
     if (policy.seatCount != null || policy.excludedSeats != null) {
@@ -982,9 +991,8 @@ class HomeworkController extends Notifier<HomeworkState> {
 
     // M5: Apply managed subjects pushed from Central Control
     var profiles = db.profiles;
-    final before = state.db.control.effectivePolicy;
     final archived = {...db.archived};
-    if (policy.managedSubjects != null || before.managedSubjects != null) {
+    if (policy.managedSubjects != null && policy.managedSubjects!.isNotEmpty) {
       final merged = Map<String, SubjectProfile>.from(profiles);
       final previousIds =
           before.managedSubjects
@@ -1015,8 +1023,14 @@ class HomeworkController extends Notifier<HomeworkState> {
 
     // M5: Apply managed quick words pushed from Central Control
     var words = db.words;
-    if (policy.managedWords != null && policy.managedWords!.isNotEmpty) {
+    if (policy.managedWords != null &&
+        (initial ||
+            jsonEncode(policy.managedWords) !=
+                jsonEncode(before.managedWords))) {
       final merged = Map<String, List<String>>.from(words);
+      for (final id in before.managedWords?.keys ?? const <String>[]) {
+        merged.remove(id);
+      }
       for (final e in policy.managedWords!.entries) {
         if (e.value.isNotEmpty) {
           merged[e.key] = List<String>.from(e.value);

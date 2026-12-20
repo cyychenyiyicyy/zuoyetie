@@ -34,6 +34,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/books/
+    - assets/icons/author_avatar.png
     - assets/icons/brand.svg
     - assets/icons/icon.png
     - assets/icons/icon128.png

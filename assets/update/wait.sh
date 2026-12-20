@@ -39,7 +39,7 @@ printf '%s' "$ZUOYETIE_TARGET" > "$stage/.version"
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
 desktop="$HOME/Desktop"
 [ ! -d "$HOME/桌面" ] || desktop="$HOME/桌面"
-if [ "$old" != "$app" ] && [ ! -d "$app" ]; then
+if [ "$old" != "$app" ] && { [ ! -d "$app" ] || ! valid "$app"; }; then
   mkdir "$stage.old"
   if [ "$old" = "$base" ]; then
     for f in zuoyetie zuoyetie.bin data lib zuoyetie.png; do
@@ -49,6 +49,7 @@ if [ "$old" != "$app" ] && [ ! -d "$app" ]; then
     cp -a "$old/." "$stage.old/" || fail '无法备份旧版'
   fi
   valid "$stage.old" || fail '原版本备份不完整'
+  [ ! -d "$app" ] || rm -rf "$app" || fail '无法清理残缺旧目录'
   mv "$stage.old" "$app"
 fi
 valid "$app" || fail '当前用户目录异常，请管理员检查部署'

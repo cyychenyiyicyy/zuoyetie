@@ -96,10 +96,28 @@ class PluginRepository {
 
   /// Atomically installs a remote plugin bundle delivered by Central Control.
   Future<ZuoyetiePluginManifest?> installFromBundle(
-    Map<String, dynamic> bundle,
+    Map<String, dynamic> bundle, {
+    String bundleSha256 = '',
+  }) async {
+    final dir = await pluginsDirProvider();
+    return storage_impl.installPluginFromBundle(
+      dir,
+      bundle,
+      bundleSha256: bundleSha256,
+    );
+  }
+
+  /// Verifies a managed plugin's files on disk still match the signed bundle.
+  Future<bool> verifyManagedPluginIntegrity(
+    String pluginId,
+    String expectedBundleSha256,
   ) async {
     final dir = await pluginsDirProvider();
-    return storage_impl.installPluginFromBundle(dir, bundle);
+    return storage_impl.verifyManagedPluginIntegrity(
+      dir,
+      pluginId,
+      expectedBundleSha256,
+    );
   }
 
   /// Invokes a TypeScript/JS plugin's compiled `runtime.js` via Node when

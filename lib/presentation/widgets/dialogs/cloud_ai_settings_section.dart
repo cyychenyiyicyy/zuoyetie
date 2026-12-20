@@ -747,8 +747,17 @@ class _CloudAiSettingsSectionState
     final ctrl = ref.read(homeworkControllerProvider.notifier);
     final t = ZuoyetieTokens.of(context);
 
-    // Automatic Central Control Takeover: lock both Cloud Sync & AI when enrolled!
-    if (db.control.isActive) {
+    // Automatic Central Control Takeover:
+    // - Cloud Sync is always managed by Central Control when enrolled.
+    // - AI is taken over when Central Control configures AI, disables AI Lab, or locks settings;
+    //   otherwise allow local BYOK fallback so teachers are not stuck without AI.
+    final centralAiManaged =
+        !widget.aiOnly ||
+        !db.control.effectivePolicy.allowAiLab ||
+        db.control.effectivePolicy.lockSettings ||
+        (db.control.aiStatus.enabled &&
+            (db.control.aiStatus.llmReady || db.control.aiStatus.asrReady));
+    if (db.control.isActive && centralAiManaged) {
       return _buildCentralTakeoverCard(
         control: db.control,
         isAi: widget.aiOnly,

@@ -118,12 +118,15 @@ class DesktopShellController extends Notifier<DesktopShellState>
             final screen = _logicalDisplaySize();
             if (screen == null) return;
             final bounds = await windowManager.getBounds();
+            final isMax = await windowManager.isMaximized();
             final oversized =
                 bounds.width > screen.width + 24 ||
                 bounds.height > screen.height + 24 ||
                 bounds.left < -48 ||
-                bounds.top < -48;
-            if (oversized) {
+                bounds.top < -48 ||
+                bounds.right > screen.width + 48 ||
+                bounds.bottom > screen.height + 48;
+            if (oversized && isMax) {
               await windowManager.unmaximize();
               await Future<void>.delayed(const Duration(milliseconds: 60));
               await windowManager.setBounds(

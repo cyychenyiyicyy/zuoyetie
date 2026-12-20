@@ -17,10 +17,12 @@ class CentralDeviceStateSnapshot {
   const CentralDeviceStateSnapshot({
     required this.config,
     required this.pendingCommands,
+    this.rejections = const <String>[],
   });
 
   final CentralControlConfig config;
   final List<CentralCommand> pendingCommands;
+  final List<String> rejections;
 }
 
 class EnrollmentResult {
@@ -137,6 +139,7 @@ class CentralControlRepository {
     String fallbackDeviceId = '',
     String pinnedSigningPublicKey = '',
     String skippedUpdateVersion = '',
+    int previousServerTime = 0,
     Map<String, String> installedManagedPluginShas = const <String, String>{},
   }) async {
     final signed = raw['signedState'] as String? ?? '';
@@ -185,9 +188,16 @@ class CentralControlRepository {
     final serverTimeMs = raw['serverTime'] is num
         ? (raw['serverTime'] as num).toInt()
         : 0;
-    final clockOffsetMs = serverTimeMs > 0 ? (serverTimeMs - nowMs) : 0;
+    final clockOffsetMs = serverTimeMs - nowMs;
+    if (clockOffsetMs.abs() > const Duration(minutes: 10).inMilliseconds) {
+      throw Exception('集控状态时间偏差超过 10 分钟，请核对服务器和设备时钟');
+    }
+    if (serverTimeMs <= previousServerTime) {
+      throw Exception('拒绝重复或过期的集控状态');
+    }
+    final rejected = <String>[];
 
-    final cfg = CentralControlConfig(
+    var cfg = CentralControlConfig(
       enrolled: true,
       explicitlyUnenrolled: false,
       serverUrl: normalizeUrl(serverUrl),
@@ -228,18 +238,20 @@ class CentralControlRepository {
 
     final update = cfg.updateDirective;
     if (!await verifyEd25519Signature(
-          publicKeyBase64: key,
-          payload: update.canonicalSignPayload(),
-          signatureBase64: update.signature,
-        ) ||
-        (update.release?.assets.any(
-              (a) =>
-                  !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(a.sha256) ||
-                  a.size <= 0,
-            ) ??
-            false)) {
-      throw Exception('集控更新签名或摘要无效');
+      publicKeyBase64: key,
+      payload: update.canonicalSignPayload(),
+      signatureBase64: update.signature,
+    )) {
+      rejected.add('更新指令签名无效');
+      cfg = cfg.copyWith(updateDirective: const CentralUpdateDirective());
+    } else {
+      // Keep the signed payload intact. Only usableAssets may be installed.
+      for (final asset
+          in update.release?.assets ?? const <CentralReleaseAsset>[]) {
+        if (!asset.usable) rejected.add('安装包 ${asset.name} 大小或 SHA-256 无效');
+      }
     }
+    final accepted = <ManagedPluginDirective>[];
     for (final plugin in cfg.managedPlugins) {
       if (!RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(plugin.sha256) ||
           !await verifyEd25519Signature(
@@ -247,9 +259,12 @@ class CentralControlRepository {
             payload: plugin.canonicalSignPayload(),
             signatureBase64: plugin.signature,
           )) {
-        throw Exception('集控插件签名或摘要无效');
+        rejected.add('插件 ${plugin.id} 签名或摘要无效');
+      } else {
+        accepted.add(plugin);
       }
     }
+    cfg = cfg.copyWith(managedPlugins: accepted);
     final cmds = rawCmds is List<dynamic>
         ? rawCmds
               .map(CentralCommand.fromJson)
@@ -257,7 +272,11 @@ class CentralControlRepository {
               .toList()
         : const <CentralCommand>[];
 
-    return CentralDeviceStateSnapshot(config: cfg, pendingCommands: cmds);
+    return CentralDeviceStateSnapshot(
+      config: cfg,
+      pendingCommands: cmds,
+      rejections: rejected,
+    );
   }
 
   Future<CentralBootstrapInfo> fetchBootstrap(String serverUrl) async {
@@ -601,6 +620,9 @@ class CentralControlRepository {
       fallbackDeviceId: config.deviceId,
       pinnedSigningPublicKey: config.serverSigningPublicKey,
       skippedUpdateVersion: config.skippedUpdateVersion,
+      previousServerTime: config.lastSyncedAt > 0
+          ? config.lastSyncedAt + config.serverClockOffsetMs
+          : 0,
       installedManagedPluginShas: config.installedManagedPluginShas,
       raw: body,
     );
@@ -690,8 +712,17 @@ class CentralControlRepository {
         downloadUrl.startsWith('http://') || downloadUrl.startsWith('https://')
         ? Uri.parse(downloadUrl)
         : Uri.parse('${config.normalizedServerUrl}$downloadUrl');
+    if (uri.origin != Uri.parse(config.normalizedServerUrl).origin ||
+        uri.userInfo.isNotEmpty ||
+        !RegExp(r'^/api/v1/device/plugins/[^/]+/bundle$').hasMatch(uri.path)) {
+      throw Exception('插件下载地址不属于当前集控服务器');
+    }
+    final request = http.Request('GET', uri)
+      ..followRedirects = false
+      ..headers.addAll(_deviceHeaders(config));
     final res = await _client
-        .get(uri, headers: _deviceHeaders(config))
+        .send(request)
+        .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 25));
     if (res.statusCode != 200) {
       throw Exception('下载远程插件包失败（HTTP ${res.statusCode}）');

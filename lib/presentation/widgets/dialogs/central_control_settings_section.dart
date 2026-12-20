@@ -975,6 +975,13 @@ class _CentralControlSettingsSectionState
                                 color: cs.onSurfaceVariant,
                               ),
                             ),
+                          Text(
+                            '地址：${boot.serverUrl}${boot.signingPublicKey.isNotEmpty ? ' · 公钥指纹：${boot.signingPublicKey.length > 16 ? '${boot.signingPublicKey.substring(0, 8)}…${boot.signingPublicKey.substring(boot.signingPublicKey.length - 8)}' : boot.signingPublicKey}' : ''}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
                         ],
                       ),
                     ),

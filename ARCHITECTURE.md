@@ -29,8 +29,8 @@ lib/
    - 拖动底栏字号滑杆时仅更新局部 `ValueNotifier<double>` 预览，**松手（`onChangeEnd`）** 才持久化 `prefs.scale` 并触发 LPT 重算；将原版约 5 fps 的拖动卡顿彻底消除。
 3. **独立 `RepaintBoundary` 图层隔离**
    - 每个科目卡片、底栏均包裹独立 `RepaintBoundary`，局部刷新或编辑单科不会波及整屏重绘；弹窗采用半透明磨砂遮罩叠加于主看板之上。
-4. **外置 WebP 纹理按需解码**
-   - 原版内联在 HTML 中的约 700 KB Base64 背景彻底抽离至 `assets/bg-tex/*.webp`，按选中主题按需加载与缓存。
+4. **纯代码矢量主题绘制（零外部纹理依赖）**
+   - 20 套气泡主题与圣诞树冬日主题全部采用 Flutter Canvas 纯代码矢量绘制并配合 `RepaintBoundary` 缓存，彻底移除了历史 `assets/bg-tex/*.webp` 外部图片资源。
 5. **所有弹窗与重模块懒加载**
    - 设置、背景市场、本周总览、日历、长按口述、AI 识别 均为打开时按需挂载，不拖慢启动首屏。
 
@@ -41,7 +41,7 @@ lib/
 - **单窗紧凑置顶小窗**：弃用 Linux 端不稳定的原生多窗口方案，点击「小窗模式」时主窗口平滑收缩为无边框置顶紧凑窗口（`260×380` 起，记忆上次位置与尺寸，支持 9–18px 二分自适应免滚动条排版），一键还原大屏看板，跨平台零崩。
 - **数据 100% 平滑接管**：应用优先读写独立数据目录 `<userData>/zuoyetie/data/data.json`（原子写入 `.tmp` → `.bak` → rename）；首次启动若本目录为空，自动探测并只读迁移旧版 `Class Tool/data/data.json` 或 `作业贴/data/data.json`，原目录数据零破坏。
 - **整包签名更新 + 素材/目录数据热更**：
-  - 原生二进制走跨平台 Release 整包更新，保留原版 Ed25519 公钥（`KEYRING k1`）与规范签名校验；
+  - 原生二进制走跨平台 Release 整包更新，2.0 起使用 Ed25519 公钥（`KEYRING k2`）与规范签名校验；
   - 教材课时目录、卡片主题、话术配置支持下载至 `<userData>/zuoyetie/hot_assets/` 覆盖内置资源，实现轻量内容热更。
 - **Linux 全发行版兼容（glibc 2.28）CI 硬闸门**：
   - `.github/workflows/desktop-ci.yml` 的 Linux 构建任务在 Debian 10 兼容环境构建，并对最终二进制及所有 `.so` 执行 `objdump -T` 检查，任何超过 `GLIBC_2.28` 的符号立即阻断发布；同时产出通用 `.deb` 安装包与跨发行版 `.tar.gz` 便携包。

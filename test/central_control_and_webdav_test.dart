@@ -997,19 +997,19 @@ void main() {
         await tester.pump();
         expect(find.text('HidaTerm'), findsOneWidget);
 
-        await tester.pump(const Duration(milliseconds: 950));
+        await tester.pump(const Duration(milliseconds: 380));
         expect(find.text('通知帖'), findsOneWidget);
-        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('课表帖'), findsOneWidget);
-        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('公告帖'), findsOneWidget);
-        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('作业帖'), findsOneWidget);
 
         // Tap to skip once ready (pump start frame, past 280ms exit fade, and flush whenComplete)
         await tester.tap(find.byKey(const ValueKey('zuoyetie-splash-overlay')));
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump(const Duration(milliseconds: 140));
         await tester.pump();
         expect(finished, isTrue);
       },

@@ -72,9 +72,9 @@ class AppConstants {
   ];
 
   // Signed update channel (Ed25519 trust root preserved from yitie)
-  static const String updateKeyId = 'k1';
+  static const String updateKeyId = 'k2';
   static const String updateEd25519PubKeyBase64 =
-      'PWIg3RWWBW3g61fKaGlOhRYf9BVaUQlz8GtwqQWJmdw=';
+      'XkxdeZCB0U/5rHZQnOLGaihxEXNjTZna9pBQK0HteN4=';
 
   // Wizard constants
   static const int maxDetailLength = 36;

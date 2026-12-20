@@ -38,9 +38,9 @@ check('assets: 250 textbook lessons', lessonTotal === 250, `found ${lessonTotal}
 
 const art = fs.readFileSync(path.join(ROOT,'lib/core/constants/bubble_themes.dart'),'utf8');
 const assets = fs.readFileSync(path.join(ROOT,'pubspec.yaml'),'utf8');
-check('assets: 20 drawn themes, legacy WebP and avatar excluded',
+check('assets: 20 drawn themes, legacy WebP excluded, offline author avatar included',
   (art.match(/^  BubbleThemeSpec\(/gm)||[]).length === 20 && art.includes('extends CustomPainter') &&
-  !/bg-tex|author_avatar|^\s*- assets\/(icons\/)?\s*$/m.test(assets));
+  assets.includes('assets/icons/author_avatar.png') && !/bg-tex|^\s*- assets\/(icons\/)?\s*$/m.test(assets));
 
 // 2. Native runner architectural guards
 const linuxMain = fs.readFileSync(path.join(ROOT, 'linux', 'runner', 'my_application.cc'), 'utf8');

@@ -119,25 +119,34 @@ class TieCloudAiRepository implements AiServiceRepository {
   List<_AiRoute> _resolveRoutes(AiConfig config, String type) {
     final central = centralControlProvider?.call();
     if (central != null && central.isActive) {
-      final base = central.normalizedServerUrl;
-      return <_AiRoute>[
-        _AiRoute(
-          label: '集控 AI 代理（${central.orgName.isNotEmpty ? central.orgName : '集控服务'}）',
-          base: '$base/api/v1/device/ai',
-          key: central.deviceToken.trim(),
-          model: type == 'asr'
-              ? (central.aiStatus.asrModel.isNotEmpty
-                    ? central.aiStatus.asrModel
-                    : _cloudAsrModel)
-              : (central.aiStatus.llmModel.isNotEmpty
-                    ? central.aiStatus.llmModel
-                    : _cloudLlmModel),
-          endpointPath: type == 'asr'
-              ? '$base/api/v1/device/ai/speech_to_text'
-              : '$base/api/v1/device/ai/chat/completions',
-          isCloud: true,
-        ),
-      ];
+      if (!central.effectivePolicy.allowAiLab) return const <_AiRoute>[];
+      final serverReady =
+          central.aiStatus.enabled &&
+          (type == 'asr'
+              ? central.aiStatus.asrReady
+              : central.aiStatus.llmReady);
+      if (serverReady) {
+        final base = central.normalizedServerUrl;
+        return <_AiRoute>[
+          _AiRoute(
+            label: '集控 AI 代理（${central.orgName.isNotEmpty ? central.orgName : '集控服务'}）',
+            base: '$base/api/v1/device/ai',
+            key: central.deviceToken.trim(),
+            model: type == 'asr'
+                ? (central.aiStatus.asrModel.isNotEmpty
+                      ? central.aiStatus.asrModel
+                      : _cloudAsrModel)
+                : (central.aiStatus.llmModel.isNotEmpty
+                      ? central.aiStatus.llmModel
+                      : _cloudLlmModel),
+            endpointPath: type == 'asr'
+                ? '$base/api/v1/device/ai/speech_to_text'
+                : '$base/api/v1/device/ai/chat/completions',
+            isCloud: true,
+          ),
+        ];
+      }
+      // Server did not enable/configure this AI modality: fall back to local BYOK if configured.
     }
     if (config.isCloudMode) {
       final server = config.normalizedCloudServerUrl;

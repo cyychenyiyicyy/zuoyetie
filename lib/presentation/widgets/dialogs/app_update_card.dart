@@ -99,11 +99,17 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
     }
     if (!mounted) return;
     if (control.isActive && managedRes == null) {
+      final latestControl = ref.read(homeworkControllerProvider).db.control;
+      final reason = latestControl.effectivePolicy.lockSettings
+          ? '管理员已锁定设置，无法在关于页手动更新。'
+          : latestControl.updateDirective.mode == 'off'
+          ? '集控管理员已关闭版本更新。'
+          : '集控暂未提供通过签名验证的用户版更新，请检查网络或联系管理员。';
       setState(() {
         _checking = false;
         _result = null;
         _selectedAsset = null;
-        _downloadError = '集控暂未提供通过签名验证的用户版更新，请检查网络或联系管理员。';
+        _downloadError = reason;
       });
       showZuoyetieSnackBar(context, _downloadError, isError: true);
       return;
@@ -353,7 +359,12 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
               const SizedBox(width: 8),
               FilledButton.tonalIcon(
                 key: const ValueKey('check-update-btn'),
-                onPressed: _checking || _downloading || _installing
+                onPressed:
+                    _checking ||
+                        _downloading ||
+                        _installing ||
+                        (control.isActive &&
+                            control.effectivePolicy.lockSettings)
                     ? null
                     : () => _checkUpdates(prefs),
                 icon: _checking

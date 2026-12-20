@@ -9,8 +9,8 @@
 | `assets/icons/brand.svg` 及派生应用/托盘图标 (`icon*.png`, `tray*`) | 作业帖应用图标与托盘图标 | 项目作者 `yiyi (cyychenyiyicyy)` 原创绘制，随项目主许可证（GPL-3.0，v1.9.0 及以前为 MIT）发布。 |
 | `assets/books/books-*.json` | 9 科 250 课时教材目录索引（课次序号、课题名称） | 由作者根据公开出版的高中教材目录手工整理的结构化索引数据，仅用于教室布置作业时快速点选课题；其中涉及的教材名称与课文标题著作权归原出版社与原作者所有，本仓库不含任何教材正文内容。 |
 | 字体（Material Icons / 系统 CJK 与 Emoji 字体） | 图标字体与界面中文字体 | Material Icons 随 Flutter SDK（Apache-2.0）分发；运行界面中文字体与 Emoji 依赖操作系统本地字体（Linux `.deb` 声明依赖 `fonts-noto-cjk \| fonts-wqy-zenhei` 与推荐 `fonts-noto-color-emoji`，对应 SIL OFL-1.1 / Apache-2.0）。CI 预览截图临时下载的 Noto Sans CJK 字体（SIL OFL-1.1）不打包进安装包。 |
-| 安卓 assets/logo.png、桌面 icon128.png | 启动与署名 | 使用项目品牌图标，原作者头像不再打包。 |
-| lib/core/constants/bubble_themes.dart | 20 套气泡背景与贴纸 | 本项目通过 Flutter Canvas 绘制，沿用主题标识。历史 assets/bg-tex 目录中的 40 张 WebP 未查明授权，不纳入应用资源或安装包。 |
+| 安卓 `assets/author_avatar.png`、桌面 `assets/icons/author_avatar.png` | 开屏底部署名头像 | 项目作者 `yiyi (cyychenyiyicyy)` 本人 GitHub 头像的离线静态副本，随项目分发。 |
+| `lib/core/constants/bubble_themes.dart` | 20 套气泡背景与贴纸 | 本项目通过 Flutter Canvas 纯代码绘制，沿用主题标识；原历史 `assets/bg-tex/` 目录中 40 张未查明授权的 WebP 文件已从仓库彻底移除。 |
 
 <!-- inventory -->
 ## pub.dev 依赖明细

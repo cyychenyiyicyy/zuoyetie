@@ -283,6 +283,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           await platform_impl.deleteEnrollmentProvisioningFile(dataDir);
           return;
         }
+        throw Exception('等待设备获批，稍后重试');
       } else if (bundle.inviteCode.isNotEmpty) {
         await enrollWithInvite(
           serverUrl: bundle.serverUrl,
@@ -390,15 +391,121 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
   bool _bootCheck = !startedByUpdater;
   bool _downloading = false;
   String _preparedSha = '';
+  String _rejections = '';
+  String? _bootInstallStatus;
   DateTime? _retryAfter;
   final _sinceLaunch = Stopwatch()..start();
 
+  Future<File> _failedUpdateFile() async {
+    final data = await ref
+        .read(homeworkRepositoryProvider)
+        .getDataDirectoryPath();
+    return File(p.join(data, 'failed-update.json'));
+  }
+
+  Future<File> _pendingUpdateFile() async {
+    final data = await ref
+        .read(homeworkRepositoryProvider)
+        .getDataDirectoryPath();
+    return File(p.join(data, 'pending-update.json'));
+  }
+
+  Future<Map<String, String>?> _readFailedUpdate() async {
+    try {
+      final f = await _failedUpdateFile();
+      if (!await f.exists()) return null;
+      final raw = jsonDecode(await f.readAsString());
+      if (raw is! Map) return null;
+      final ver = (raw['version'] ?? '').toString().trim();
+      if (ver.isEmpty) return null;
+      return <String, String>{
+        'version': ver,
+        'sha256': (raw['sha256'] ?? '').toString().trim().toLowerCase(),
+        'reason': (raw['reason'] ?? '').toString().trim(),
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeFailedUpdate(
+    String version,
+    String sha256,
+    String reason,
+  ) async {
+    if (version.trim().isEmpty) return;
+    try {
+      final f = await _failedUpdateFile();
+      final tmp = File('${f.path}.tmp');
+      await tmp.writeAsString(
+        jsonEncode(<String, dynamic>{
+          'version': version.trim(),
+          'sha256': sha256.trim().toLowerCase(),
+          'reason': reason.trim(),
+          'recordedAt': DateTime.now().millisecondsSinceEpoch,
+        }),
+        flush: true,
+      );
+      await tmp.rename(f.path);
+    } catch (_) {}
+  }
+
+  Future<void> _clearFailedUpdate() async {
+    try {
+      final f = await _failedUpdateFile();
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
+  }
+
   Future<String> _lastInstallStatus() async {
+    if (_bootInstallStatus != null) return _bootInstallStatus!;
     final data = await ref
         .read(homeworkRepositoryProvider)
         .getDataDirectoryPath();
     final report = File(p.join(p.dirname(data), 'update-status'));
-    return await report.exists() ? (await report.readAsString()).trim() : '';
+    var statusText = '';
+    if (await report.exists()) {
+      statusText = (await report.readAsString()).trim();
+      try {
+        await report.delete();
+      } catch (_) {}
+    }
+    final recovered = (Platform.environment['ZUOYETIE_RECOVERED'] ?? '').trim();
+    final isFailure =
+        recovered.isNotEmpty ||
+        statusText.startsWith('Failed ') ||
+        statusText.startsWith('已回滚') ||
+        statusText.startsWith('失败');
+    final isSuccess =
+        statusText.startsWith('Updated ') || statusText.startsWith('更新成功');
+    if (isFailure) {
+      var failedVer = recovered;
+      var failedSha = '';
+      try {
+        final pending = await _pendingUpdateFile();
+        if (await pending.exists()) {
+          final raw = jsonDecode(await pending.readAsString());
+          if (raw is Map) {
+            if (failedVer.isEmpty) {
+              failedVer = (raw['version'] ?? '').toString().trim();
+            }
+            failedSha = (raw['sha256'] ?? '').toString().trim();
+          }
+          await pending.delete();
+        }
+      } catch (_) {}
+      if (failedVer.isNotEmpty) {
+        await _writeFailedUpdate(failedVer, failedSha, statusText);
+      }
+    } else if (isSuccess) {
+      await _clearFailedUpdate();
+      try {
+        final pending = await _pendingUpdateFile();
+        if (await pending.exists()) await pending.delete();
+      } catch (_) {}
+    }
+    _bootInstallStatus = statusText;
+    return statusText;
   }
 
   void reportUpdate(String text, [double? progress]) {
@@ -424,9 +531,12 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           'machineId': _machineId,
           'macAddress': _macAddress,
           'installType': installType,
-          'updateStatus': state.updateStatus.isEmpty
-              ? await _lastInstallStatus()
-              : state.updateStatus,
+          'updateStatus': [
+            _rejections,
+            state.updateStatus.isEmpty
+                ? await _lastInstallStatus()
+                : state.updateStatus,
+          ].where((s) => s.isNotEmpty).join(' · '),
           'activeDate': hwState.activeDate,
           'theme': hwState.db.prefs.theme,
           'scale': hwState.db.prefs.scale,
@@ -452,9 +562,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
                 .map((e) => e.toString())
                 .toList()
           : const <String>[];
-      final hasUnhandledCmd = pendingIds.any(
-        (id) => !_handledCommandIds.contains(id),
-      );
+      final hasUnhandledCmd = pendingIds.any((id) => id.isNotEmpty);
       // M1: Compare `!=` instead of `>` because switching classes or rolling back
       // policy history can move `policyVersion` in any direction!
       if (serverPolVer != cfg.policyVersion ||
@@ -476,15 +584,22 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     final hwCtrl = ref.read(homeworkControllerProvider.notifier);
     final cfg = ref.read(homeworkControllerProvider).db.control;
     if (!cfg.isActive || state.syncingState) return;
-    await _ensureHardwareIdentity();
     state = state.copyWith(syncingState: true, lastError: '');
     try {
+      await _ensureHardwareIdentity();
       final snap = await _repo.fetchDeviceState(
         cfg,
         machineId: _machineId,
         macAddress: _macAddress,
       );
       if (!ref.mounted) return;
+      final latest = ref.read(homeworkControllerProvider).db.control;
+      if (latest.deviceToken != cfg.deviceToken ||
+          latest.lastSyncedAt != cfg.lastSyncedAt) {
+        state = state.copyWith(syncingState: false);
+        return;
+      }
+      _rejections = snap.rejections.join('；');
       await hwCtrl.updateCentralControlConfig(snap.config);
       await _applyOsAutoStartPolicy(snap.config);
       await _evaluateForcedUpdate(snap.config, onlineReachable: true);
@@ -515,8 +630,8 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     try {
       final shellCtrl = ref.read(desktopShellControllerProvider.notifier);
       final shellState = ref.read(desktopShellControllerProvider);
-      if (cfg.effectivePolicy.autoStart && !shellState.autoStartEnabled) {
-        await shellCtrl.setOsAutoStart(true);
+      if (cfg.effectivePolicy.autoStart != shellState.autoStartEnabled) {
+        await shellCtrl.setOsAutoStart(cfg.effectivePolicy.autoStart);
       }
     } catch (_) {}
   }
@@ -536,6 +651,9 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         (rel == null && dir.mode != 'rollback') ||
         !onlineReachable ||
         cfg.serverSigningPublicKey.isEmpty) {
+      if (!dir.isForced || dir.mode == 'off') {
+        await _clearFailedUpdate();
+      }
       if (state.updateProgress != null) reportUpdate('已撤回更新');
       if (state.forcedUpdateRequired) {
         state = state.copyWith(
@@ -608,7 +726,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     // F1: STRICT platform match — NEVER fall back to another OS's installer,
     // and NEVER lock screen if no matching installer exists for this OS!
     final plat = currentPlatform();
-    final picked = rel?.assets
+    final picked = rel?.usableAssets
         .where(
           (a) =>
               a.platform == plat &&
@@ -620,6 +738,23 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         .firstOrNull;
     final usePrevious = isRollback && await hasPreviousVersion(targetVer);
     if (dir.timing != 'confirm' && (picked != null || usePrevious)) {
+      await _lastInstallStatus();
+      final failed = await _readFailedUpdate();
+      if (failed != null) {
+        final targetSha = (picked?.sha256 ?? '').toLowerCase();
+        final sameBad =
+            failed['version'] == targetVer &&
+            (failed['sha256']!.isEmpty ||
+                targetSha.isEmpty ||
+                failed['sha256'] == targetSha);
+        if (sameBad) {
+          reportUpdate(
+            'v$targetVer 曾回滚失败，已抑制自动重试（等待管理员撤回或更换安装包）',
+          );
+          return;
+        }
+        await _clearFailedUpdate();
+      }
       if (state.forcedUpdateRequired) {
         state = state.copyWith(
           forcedUpdateRequired: false,
@@ -757,11 +892,11 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           !boardInUse &&
           dir.canInstall(
             cfg.adjustedNow(),
-            atStartup: boot && _sinceLaunch.elapsed.inMinutes < 3,
+            atStartup: !startedByUpdater && _sinceLaunch.elapsed.inMinutes < 30,
           );
       if (!due()) {
         reportUpdate(
-          'v$version 已就绪 · ${dir.timing == "startup" ? "下次启动安装" : "等待允许重启时段"}',
+          'v$version 已就绪 · ${dir.timing == "startup" ? "等待空闲或下次启动" : "等待允许重启时段且无人操作"}',
         );
         return;
       }
@@ -779,6 +914,16 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       }
       reportUpdate('校验运行库 · 即将重启至 v$version', -1);
       await ref.read(homeworkControllerProvider.notifier).flushPendingWrites();
+      try {
+        final pending = await _pendingUpdateFile();
+        await pending.writeAsString(
+          jsonEncode(<String, dynamic>{
+            'version': version,
+            'sha256': (asset?.sha256 ?? '').toLowerCase(),
+          }),
+          flush: true,
+        );
+      } catch (_) {}
       await prepareInstaller(
         file,
         sha256: asset?.sha256 ?? '',
@@ -826,7 +971,9 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     if (!cfg.isActive) return null;
     final dir = cfg.updateDirective;
     final rel = dir.release;
-    if (rel == null ||
+    if (dir.mode == 'off' ||
+        cfg.effectivePolicy.lockSettings ||
+        rel == null ||
         state.syncingState ||
         state.lastError.isNotEmpty ||
         cfg.serverSigningPublicKey.isEmpty ||
@@ -840,7 +987,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
 
     final plat = currentPlatform();
     final assets = <UpdateReleaseAsset>[
-      for (final a in rel.assets)
+      for (final a in rel.usableAssets)
         if (a.platform == plat &&
             a.sha256.isNotEmpty &&
             a.name.toLowerCase().endsWith(
@@ -940,8 +1087,15 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       final shaMatched =
           directive.sha256.isNotEmpty &&
           persistedShas[directive.id] == directive.sha256;
+      final integrityOk =
+          alreadyInstalled &&
+          shaMatched &&
+          await pluginRepo.verifyManagedPluginIntegrity(
+            directive.id,
+            directive.sha256,
+          );
 
-      if (!alreadyInstalled || !shaMatched) {
+      if (!integrityOk) {
         try {
           // F3: Verify server Ed25519 signature on plugin directive before downloading!
           if (cfg.serverSigningPublicKey.isNotEmpty) {
@@ -973,13 +1127,26 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
               continue;
             }
           }
-          final installed = await pluginRepo.installFromBundle(bundle);
+          final installed = await pluginRepo.installFromBundle(
+            bundle,
+            bundleSha256: directive.sha256,
+          );
           if (installed != null) {
             persistedShas[directive.id] = directive.sha256;
             changed = true;
             shasChanged = true;
           }
         } catch (_) {
+          if (alreadyInstalled) {
+            await pluginCtrl.setPluginEnabled(directive.id, false);
+            final note = '插件 ${directive.id} 本地文件校验异常已禁用';
+            if (!_rejections.contains(note)) {
+              _rejections = [
+                _rejections,
+                note,
+              ].where((s) => s.isNotEmpty).join('；');
+            }
+          }
           // Best-effort remote install; retry on next refresh
         }
       }
@@ -1005,7 +1172,10 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       if (directive.mode == 'required') {
         await pluginCtrl.setPluginEnabled(directive.id, true);
       }
-      if (directive.presetSettings.isNotEmpty) {
+      if (directive.presetSettings.isNotEmpty &&
+          (directive.lockSettings ||
+              cfg.installedManagedPluginShas[directive.id] !=
+                  directive.sha256)) {
         for (final e in directive.presetSettings.entries) {
           await pluginCtrl.updatePluginSetting(directive.id, e.key, e.value);
         }
@@ -1034,7 +1204,9 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
 
     for (final cmd in commands) {
       if (cfg.serverSigningPublicKey.isEmpty) continue;
-      if (cmd.id.isEmpty || _handledCommandIds.contains(cmd.id)) continue;
+      if (cmd.id.isEmpty ||
+          (_handledCommandIds.contains(cmd.id) && cmd.type != 'clear_day'))
+        {continue;}
       if (cmd.expiresAt > 0 && cmd.expiresAt < nowMs) {
         _recordHandledCommandId(cmd.id);
         continue;
@@ -1082,6 +1254,25 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           // H3: Require explicit YYYY-MM-DD date in payload; NEVER blindly wipe active view!
           final targetDate = (cmd.payload['date'] ?? '').toString().trim();
           if (ZuoyetieDateUtils.isValidDateKey(targetDate)) {
+            final root = await ref
+                .read(homeworkRepositoryProvider)
+                .getDataDirectoryPath();
+            final receipts = File(p.join(root, 'clear-receipts.json'));
+            final seen = await receipts.exists()
+                ? jsonDecode(await receipts.readAsString())
+                      as Map<String, dynamic>
+                : <String, dynamic>{};
+            if (seen.containsKey(cmd.id)) {
+              unawaited(_safeAck(cfg, cmd.id, message: '已处理，未重复清空'));
+              break;
+            }
+            seen.removeWhere((_, expires) => expires is int && expires < nowMs);
+            seen[cmd.id] = cmd.expiresAt > 0
+                ? cmd.expiresAt
+                : nowMs + const Duration(days: 7).inMilliseconds;
+            final temp = File('${receipts.path}.tmp');
+            await temp.writeAsString(jsonEncode(seen), flush: true);
+            await temp.rename(receipts.path);
             await ref
                 .read(homeworkControllerProvider.notifier)
                 .clearDate(targetDate);
@@ -1098,7 +1289,8 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           unawaited(_safeAck(cfg, cmd.id, message: '已重载插件'));
           break;
         case 'check_update':
-          await refreshState();
+          _retryAfter = null;
+          await _evaluateForcedUpdate(cfg, onlineReachable: true);
           unawaited(_safeAck(cfg, cmd.id, message: '已检查更新'));
           break;
         case 'unenroll':

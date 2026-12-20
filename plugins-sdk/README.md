@@ -9,7 +9,7 @@
 
 ## 核心特性（与 v2.0 宿主能力严格对齐）
 
-1. **17 项最小权限体系（宿主 + 声明式 UI 双重真实拦截）**：
+1. **15 项现行最小权限（+2 项预留权限，宿主 + 声明式 UI 双重真实拦截）**：
    - 空权限 = 全部拒绝，不支持 `*` 通配符。
    - **只读作业与登记数据**：`homework:read`（含当日、近期最多 7 日多日作业与科目中文名 `subjectNames`）、`subjects:read`、`checkin:read`（请假/已登记/缺交概况）、`theme:read`；**不开放写作业与写登记权限**。
    - 界面与扩展位：`dock:page`、`dock:button`、`dock:capsule`、`settings:register`（另保留 `banner:top`、`board:widget` 扩展槽位）。
@@ -45,7 +45,7 @@ plugins-sdk/
 │   ├── SKILL.md                 # AI 助手可直接加载的完整开发工作流
 │   └── references/
 │       ├── components.md        # 28+ MD3 组件与 75+ 图标速查表
-│       ├── permissions.md       # 17 项权限、模板变量与 10 个内置动作
+│       ├── permissions.md       # 15 项现行权限 + 2 项预留权限、模板变量与 10 个内置动作
 │       └── runtime-api.md       # Node.js stdin/stdout 动态运行时协议（4 秒超时）
 ├── AI-PROMPT.md                 # 普通用户直接复制给任意 AI 的一句话写插件提示词
 └── examples/

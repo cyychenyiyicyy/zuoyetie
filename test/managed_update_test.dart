@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:zuoyetie/data/plugins/plugin_storage_native.dart';
 import 'package:zuoyetie/data/repositories/central_control_repository.dart';
 import 'package:zuoyetie/domain/entities/central_control_models.dart';
 
@@ -46,12 +48,14 @@ updates.updatePolicy({mode:'latest',scope:'global'});
 const update=updates.resolveForDevice({platform:'linux'});
 const plugin={id:'demo',name:'test',version:'1',sha256:'a'.repeat(64),permissions:['dock:page'],hasNodeRuntime:false,allowNode:false,mode:'required',presetSettings:{},lockSettings:false,downloadUrl:'/api/v1/device/plugins/demo/bundle'};
 plugin.signature=store.signing.sign('plugin:v2:'+JSON.stringify(plugin));
-const state={tokenHash:sha256Hex('token'),device:{id:'test'},signingPublicKey:store.signing.publicKeyBase64,
+const state={serverTime:Date.now(),tokenHash:sha256Hex('token'),device:{id:'test'},signingPublicKey:store.signing.publicKeyBase64,
   policy:{allowNodePlugins:false},announcements:[{id:'a',text:'original'}],plugins:[plugin],update};
 function sign(s){const signedState=JSON.stringify(s);return {signedState,stateSignature:store.signing.sign('state:v2:'+signedState)};}
 const valid=sign(state);
+const old=sign({...state,serverTime:Date.now()-86400000});
+const badPlugin=sign({...state,plugins:[plugin,{...plugin,id:'broken'}]});
 state.update.allowSkip=!state.update.allowSkip;
-console.log(JSON.stringify({valid,badUpdate:sign(state),key:state.signingPublicKey}));
+console.log(JSON.stringify({valid,old,badPlugin,badUpdate:sign(state),key:state.signingPublicKey}));
 store.db.close();
 """,
         tmp.path,
@@ -95,10 +99,79 @@ store.db.close();
           throwsException,
         );
       }
+      final disabled = await parse(sample['badUpdate'] as Map<String, dynamic>);
+      expect(disabled.config.updateDirective.release, isNull);
+      expect(disabled.rejections, isNotEmpty);
+      expect(disabled.config.announcements.single.text, 'original');
+      final partial = await parse(sample['badPlugin'] as Map<String, dynamic>);
+      expect(partial.config.managedPlugins.single.id, 'demo');
+      expect(partial.rejections.single, contains('broken'));
       await expectLater(
-        parse(sample['badUpdate'] as Map<String, dynamic>),
+        parse(sample['old'] as Map<String, dynamic>),
+        throwsException,
+      );
+      await expectLater(
+        CentralControlRepository.parseDeviceStatePayload(
+          serverUrl: 'http://localhost',
+          deviceToken: 'token',
+          pinnedSigningPublicKey: sample['key'] as String,
+          previousServerTime:
+              snap.config.lastSyncedAt + snap.config.serverClockOffsetMs,
+          raw: valid,
+        ),
         throwsException,
       );
     },
   );
+
+  test('managed plugin integrity check detects local tampering and injected files', () async {
+    final tmp = await Directory.systemTemp.createTemp('zyt-plug-int-');
+    addTearDown(() => tmp.delete(recursive: true));
+    final sha = 'b' * 64;
+    final bundle = <String, dynamic>{
+      'manifest': <String, dynamic>{
+        'id': 'school.demo',
+        'name': 'Demo',
+        'version': '1.0.0',
+        'permissions': <String>['dock:page'],
+      },
+      'files': <String, dynamic>{
+        'manifest.json': jsonEncode(<String, dynamic>{
+          'id': 'school.demo',
+          'name': 'Demo',
+          'version': '1.0.0',
+          'permissions': <String>['dock:page'],
+        }),
+        'runtime.mjs': 'console.log("ok");',
+      },
+    };
+    final installed = await installPluginFromBundle(
+      tmp.path,
+      bundle,
+      bundleSha256: sha,
+    );
+    expect(installed, isNotNull);
+    expect(
+      await verifyManagedPluginIntegrity(tmp.path, 'school.demo', sha),
+      isTrue,
+    );
+    // Tampering with an installed file must fail verification
+    final runtime = File(p.join(tmp.path, 'school.demo', 'runtime.mjs'));
+    await runtime.writeAsString('console.log("tampered");');
+    expect(
+      await verifyManagedPluginIntegrity(tmp.path, 'school.demo', sha),
+      isFalse,
+    );
+    // Re-install restores clean state, then injecting an unexpected file must fail
+    await installPluginFromBundle(tmp.path, bundle, bundleSha256: sha);
+    expect(
+      await verifyManagedPluginIntegrity(tmp.path, 'school.demo', sha),
+      isTrue,
+    );
+    await File(p.join(tmp.path, 'school.demo', 'extra.js')).writeAsString('x');
+    expect(
+      await verifyManagedPluginIntegrity(tmp.path, 'school.demo', sha),
+      isFalse,
+    );
+  });
 }

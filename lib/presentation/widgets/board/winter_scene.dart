@@ -11,16 +11,25 @@ class WinterSky extends StatefulWidget {
   State<WinterSky> createState() => _WinterSkyState();
 }
 
-class _WinterSkyState extends State<WinterSky> {
+class _WinterSkyState extends State<WinterSky> with WidgetsBindingObserver {
   final time = ValueNotifier<double>(0);
   Timer? timer;
+  bool _appVisible = true;
+
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  void _syncTimer() {
     final enabled =
+        _appVisible &&
+        mounted &&
         TickerMode.valuesOf(context).enabled &&
         !MediaQuery.disableAnimationsOf(context);
     timer?.cancel();
+    timer = null;
     if (enabled) {
       timer = Timer.periodic(
         const Duration(milliseconds: 40),
@@ -30,7 +39,22 @@ class _WinterSkyState extends State<WinterSky> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final visible = state == AppLifecycleState.resumed;
+    if (visible == _appVisible) return;
+    _appVisible = visible;
+    _syncTimer();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncTimer();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
     time.dispose();
     super.dispose();
