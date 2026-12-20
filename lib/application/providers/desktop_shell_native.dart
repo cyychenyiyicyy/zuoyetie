@@ -104,8 +104,9 @@ class DesktopShellController extends Notifier<DesktopShellState>
   }
 
   /// U10: Cold-boot maximize guard — waits for display workarea to settle and
-  /// automatically self-corrects if GTK/X11 produces an oversized window exceeding
-  /// the monitor's logical bounds!
+  /// automatically self-corrects if a maximized window has corrupted dimensions
+  /// exceeding ALL attached monitors, while NEVER interfering with dual-monitor
+  /// maximization on secondary screens!
   Future<void> _safeMaximizeWithWorkareaGuard() async {
     await windowManager.maximize();
     // GTK watches the active monitor work area for the window lifetime.
@@ -115,28 +116,43 @@ class DesktopShellController extends Notifier<DesktopShellState>
         Future<void>.delayed(Duration(milliseconds: delayMs), () async {
           if (!ref.mounted || state.isMiniMode || state.isFullScreen) return;
           try {
-            final screen = _logicalDisplaySize();
-            if (screen == null) return;
+            final displays = WidgetsBinding.instance.platformDispatcher.displays;
+            double maxW = 0;
+            double maxH = 0;
+            for (final d in displays) {
+              final dpr = d.devicePixelRatio > 0 ? d.devicePixelRatio : 1.0;
+              final lw = d.size.width / dpr;
+              final lh = d.size.height / dpr;
+              if (lw > maxW) maxW = lw;
+              if (lh > maxH) maxH = lh;
+            }
+            if (maxW < 640 || maxH < 480) {
+              final fallback = _logicalDisplaySize();
+              if (fallback == null) return;
+              maxW = fallback.width;
+              maxH = fallback.height;
+            }
             final bounds = await windowManager.getBounds();
             final isMax = await windowManager.isMaximized();
+            // Check width/height against largest attached display; never compare
+            // left/right against primary screen so secondary-monitor maximize stays untouched!
             final oversized =
-                bounds.width > screen.width + 24 ||
-                bounds.height > screen.height + 24 ||
-                bounds.left < -48 ||
-                bounds.top < -48 ||
-                bounds.right > screen.width + 48 ||
-                bounds.bottom > screen.height + 48;
+                bounds.width > maxW + 48 ||
+                bounds.height > maxH + 48 ||
+                bounds.left < -10000 ||
+                bounds.top < -10000;
             if (oversized && isMax) {
+              final primary = _logicalDisplaySize() ?? Size(maxW, maxH);
               await windowManager.unmaximize();
               await Future<void>.delayed(const Duration(milliseconds: 60));
               await windowManager.setBounds(
                 Rect.fromLTWH(
                   0,
                   0,
-                  screen.width.clamp(AppConstants.minWindowWidth, screen.width),
-                  screen.height.clamp(
+                  primary.width.clamp(AppConstants.minWindowWidth, primary.width),
+                  primary.height.clamp(
                     AppConstants.minWindowHeight,
-                    screen.height,
+                    primary.height,
                   ),
                 ),
               );
@@ -162,7 +178,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
       await Future<void>.delayed(const Duration(milliseconds: 160));
       if (!ref.mounted || state.isMiniMode) return;
       final policy = hw.db.control.effectivePolicy;
-      final startup = hw.db.control.isActive && policy.autoStart
+      final startup = hw.db.control.isActive && policy.autoStart == true
           ? StartupWindow.values.firstWhere(
               (v) => v.name == policy.autoStartWindow,
               orElse: () => hw.db.prefs.startupWindow,

@@ -52,7 +52,7 @@ if [ "$old" != "$app" ] && { [ ! -d "$app" ] || ! valid "$app"; }; then
   [ ! -d "$app" ] || rm -rf "$app" || fail '无法清理残缺旧目录'
   mv "$stage.old" "$app"
 fi
-valid "$app" || fail '当前用户目录异常，请管理员检查部署'
+valid "$app" || fail '当前用户目录残缺，无法安全备份，请重新执行一行安装脚本或安装完整安装包'
 printf '%s' "$ZUOYETIE_CURRENT" > "$app/.version"
 echo READY
 n=0
@@ -111,4 +111,4 @@ while [ "$n" -lt 90 ]; do
 done
 kill -TERM "$child" 2>/dev/null || true
 wait "$child" || true
-rollback '90 秒未进入看板'
+rollback '90 秒内未收到应用健康信号'

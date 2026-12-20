@@ -42,6 +42,34 @@ jobs:
       - run: node plugins-sdk/scripts/validate-plugin.mjs plugins-sdk/examples/study-sprint plugins-sdk/examples/class-schedule plugins-sdk/examples/homework-stats --smoke
       - run: node installer/handoff-test.cjs
       - run: bash installer/launcher-test.sh
+      - name: Verify release signing key matches embedded k2 public key
+        if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && github.event_name != 'pull_request'
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          probe="$RUNNER_TEMP/k2-probe.zip"
+          printf 'zuoyetie-k2-signing-verification' > "$probe"
+          sha256sum "$probe" > "$probe.sha256"
+          node tool/sign-release.cjs "$probe"
+          node -e '
+            const fs = require("node:fs");
+            const crypto = require("node:crypto");
+            const path = require("node:path");
+            const probe = process.argv[1];
+            const src = fs.readFileSync("lib/core/constants/app_constants.dart", "utf8");
+            const m = src.match(/updateEd25519PubKeyBase64\s*=\s*\x27([^\x27]+)\x27/);
+            if (!m) throw new Error("Embedded public key not found");
+            const rawPub = Buffer.from(m[1], "base64");
+            const spkiPrefix = Buffer.from("302a300506032b6570032100", "hex");
+            const pubKey = crypto.createPublicKey({ key: Buffer.concat([spkiPrefix, rawPub]), format: "der", type: "spki" });
+            const sha = fs.readFileSync(probe + ".sha256", "utf8").trim().split(/\s+/)[0];
+            const sig = Buffer.from(fs.readFileSync(probe + ".sig", "utf8").trim(), "base64");
+            const msg = Buffer.from("release:v2:" + path.basename(probe) + ":" + sha);
+            if (!crypto.verify(null, msg, pubKey, sig)) throw new Error("Signature verification failed against embedded k2 public key");
+            console.log("VERIFIED k2 signing & verification roundtrip:", m[1]);
+          ' "$probe"
+          rm -f "$probe" "$probe.sha256" "$probe.sig"
       - name: Verify static analysis
         run: |
           set +e

@@ -242,12 +242,8 @@ Future<ZuoyetiePluginManifest?> installPluginFromBundle(
   await stageDir.create(recursive: true);
   try {
     final rawFiles = bundle['files'];
-    final fileHashes = <String, String>{};
+    final writtenFiles = <String>[];
     var wroteManifest = false;
-    Future<String> shaHex(List<int> bytes) async {
-      final digest = await Sha256().hash(bytes);
-      return digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    }
 
     if (rawFiles is Map) {
       for (final e in rawFiles.entries) {
@@ -257,9 +253,8 @@ Future<ZuoyetiePluginManifest?> installPluginFromBundle(
         final outFile = File(p.join(stageDir.path, rel));
         if (!_isStrictChildPath(stageDir.path, outFile.path)) continue;
         await outFile.parent.create(recursive: true);
-        final bytes = utf8.encode(content);
-        await outFile.writeAsBytes(bytes, flush: true);
-        fileHashes[rel] = await shaHex(bytes);
+        await outFile.writeAsBytes(utf8.encode(content), flush: true);
+        writtenFiles.add(rel);
         if (rel == 'manifest.json') wroteManifest = true;
       }
     }
@@ -271,13 +266,19 @@ Future<ZuoyetiePluginManifest?> installPluginFromBundle(
         manifestBytes,
         flush: true,
       );
-      fileHashes['manifest.json'] = await shaHex(manifestBytes);
+      writtenFiles.add('manifest.json');
     }
     if (bundleSha256.isNotEmpty) {
-      await File(p.join(stageDir.path, '.managed-integrity.json')).writeAsString(
+      // Store canonical envelope metadata only; verification recomputes the exact
+      // coreBundleJson from LIVE disk file contents against the server-signed SHA-256!
+      await File(p.join(stageDir.path, '.managed-meta.json')).writeAsString(
         jsonEncode(<String, dynamic>{
-          'bundleSha256': bundleSha256.toLowerCase(),
-          'files': fileHashes,
+          'id': bundle['id'] ?? parsed.id,
+          'version': bundle['version'] ?? parsed.version,
+          'hasNodeRuntime': bundle['hasNodeRuntime'] == true,
+          'manifest': rawManifest,
+          'fileKeys': writtenFiles,
+          'wroteSynthesizedManifest': !wroteManifest,
         }),
         flush: true,
       );
@@ -297,8 +298,9 @@ Future<ZuoyetiePluginManifest?> installPluginFromBundle(
   }
 }
 
-/// Verifies every installed file of a Central Control managed plugin matches
-/// the recorded SHA-256 integrity manifest and expected bundle SHA-256.
+/// Verifies every installed file of a Central Control managed plugin by
+/// reconstructing the canonical coreBundleJson from LIVE disk files and
+/// comparing its SHA-256 directly against the server-signed [expectedBundleSha256].
 Future<bool> verifyManagedPluginIntegrity(
   String pluginsDir,
   String pluginId,
@@ -310,36 +312,46 @@ Future<bool> verifyManagedPluginIntegrity(
   if (!_isStrictChildPath(pluginsDir, targetDir.path) || !await targetDir.exists()) {
     return false;
   }
-  final metaFile = File(p.join(targetDir.path, '.managed-integrity.json'));
+  final metaFile = File(p.join(targetDir.path, '.managed-meta.json'));
   if (!await metaFile.exists()) return false;
   try {
     final meta = jsonDecode(await metaFile.readAsString());
     if (meta is! Map) return false;
-    final recordedBundle = (meta['bundleSha256'] ?? '').toString().toLowerCase();
-    if (recordedBundle != expectedBundleSha256.trim().toLowerCase()) return false;
-    final files = meta['files'];
-    if (files is! Map || files.isEmpty) return false;
+    final rawKeys = meta['fileKeys'];
+    if (rawKeys is! List || rawKeys.isEmpty) return false;
+    final synthManifest = meta['wroteSynthesizedManifest'] == true;
     final expectedRelPaths = <String>{};
-    for (final e in files.entries) {
-      final rel = e.key.toString().replaceAll('\\', '/');
+    final liveFiles = <String, String>{};
+    for (final k in rawKeys) {
+      final rel = k.toString().replaceAll('\\', '/');
       if (rel.isEmpty || rel.contains('..') || rel.startsWith('/')) return false;
       expectedRelPaths.add(rel);
       final f = File(p.join(targetDir.path, rel));
       if (!_isStrictChildPath(targetDir.path, f.path) || !await f.exists()) {
         return false;
       }
-      final digest = await Sha256().hash(await f.readAsBytes());
-      final actual = digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-      if (actual != e.value.toString().toLowerCase()) return false;
+      final content = await f.readAsString();
+      if (!(synthManifest && rel == 'manifest.json')) {
+        liveFiles[rel] = content;
+      }
     }
-    // Also reject unexpected injected files in the managed plugin directory.
+    // Reject any unexpected injected files in the managed plugin directory.
     await for (final entity in targetDir.list(recursive: true, followLinks: false)) {
       if (entity is! File) continue;
       final rel = p.relative(entity.path, from: targetDir.path).replaceAll('\\', '/');
-      if (rel == '.managed-integrity.json') continue;
+      if (rel == '.managed-meta.json') continue;
       if (!expectedRelPaths.contains(rel)) return false;
     }
-    return true;
+    final coreBundleJson = jsonEncode(<String, dynamic>{
+      'id': meta['id'],
+      'version': meta['version'],
+      'hasNodeRuntime': meta['hasNodeRuntime'] == true,
+      'manifest': meta['manifest'],
+      'files': liveFiles,
+    });
+    final digest = await Sha256().hash(utf8.encode(coreBundleJson));
+    final actualHex = digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return actualHex == expectedBundleSha256.trim().toLowerCase();
   } catch (_) {
     return false;
   }

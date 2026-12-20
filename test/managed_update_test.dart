@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:zuoyetie/data/plugins/plugin_storage_native.dart';
@@ -124,27 +125,29 @@ store.db.close();
     },
   );
 
-  test('managed plugin integrity check detects local tampering and injected files', () async {
+  test('managed plugin integrity check verifies live files against server-signed bundle SHA-256', () async {
     final tmp = await Directory.systemTemp.createTemp('zyt-plug-int-');
     addTearDown(() => tmp.delete(recursive: true));
-    final sha = 'b' * 64;
-    final bundle = <String, dynamic>{
-      'manifest': <String, dynamic>{
-        'id': 'school.demo',
-        'name': 'Demo',
-        'version': '1.0.0',
-        'permissions': <String>['dock:page'],
-      },
-      'files': <String, dynamic>{
-        'manifest.json': jsonEncode(<String, dynamic>{
-          'id': 'school.demo',
-          'name': 'Demo',
-          'version': '1.0.0',
-          'permissions': <String>['dock:page'],
-        }),
-        'runtime.mjs': 'console.log("ok");',
-      },
+    final manifest = <String, dynamic>{
+      'id': 'school.demo',
+      'name': 'Demo',
+      'version': '1.0.0',
+      'permissions': <String>['dock:page'],
     };
+    final files = <String, dynamic>{
+      'manifest.json': jsonEncode(manifest),
+      'runtime.mjs': 'console.log("ok");',
+    };
+    final bundle = <String, dynamic>{
+      'id': 'school.demo',
+      'version': '1.0.0',
+      'hasNodeRuntime': false,
+      'manifest': manifest,
+      'files': files,
+    };
+    final coreJson = jsonEncode(bundle);
+    final digest = await Sha256().hash(utf8.encode(coreJson));
+    final sha = digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
     final installed = await installPluginFromBundle(
       tmp.path,
       bundle,
@@ -155,7 +158,7 @@ store.db.close();
       await verifyManagedPluginIntegrity(tmp.path, 'school.demo', sha),
       isTrue,
     );
-    // Tampering with an installed file must fail verification
+    // Tampering with an installed file must fail verification against signed sha
     final runtime = File(p.join(tmp.path, 'school.demo', 'runtime.mjs'));
     await runtime.writeAsString('console.log("tampered");');
     expect(
@@ -173,5 +176,19 @@ store.db.close();
       await verifyManagedPluginIntegrity(tmp.path, 'school.demo', sha),
       isFalse,
     );
+  });
+
+  test('CentralPolicy autoStart distinguishes unset null vs explicit true/false', () {
+    final unset = CentralPolicy.fromJson(const <String, dynamic>{'theme': 'light'});
+    expect(unset.autoStart, isNull);
+    expect(unset.toJson().containsKey('autoStart'), isFalse);
+
+    final enabled = CentralPolicy.fromJson(const <String, dynamic>{'autoStart': true});
+    expect(enabled.autoStart, isTrue);
+    expect(enabled.toJson()['autoStart'], isTrue);
+
+    final disabled = CentralPolicy.fromJson(const <String, dynamic>{'autoStart': false});
+    expect(disabled.autoStart, isFalse);
+    expect(disabled.toJson()['autoStart'], isFalse);
   });
 }

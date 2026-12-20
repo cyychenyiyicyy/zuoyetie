@@ -11,7 +11,7 @@ class CentralPolicy {
     this.lockScale = false,
     this.startupWindow = '',
     this.lockStartupWindow = false,
-    this.autoStart = false,
+    this.autoStart,
     this.autoStartWindow = 'fullscreen',
     this.customTitleBadge = '',
     this.allowCardStudio = true,
@@ -46,7 +46,7 @@ class CentralPolicy {
   final bool lockScale;
   final String startupWindow; // '' | 'normal' | 'maximized' | 'fullscreen'
   final bool lockStartupWindow;
-  final bool autoStart; // H21: foreground OS autostart
+  final bool? autoStart; // H21: foreground OS autostart (null = leave device local setting unchanged)
   final String autoStartWindow; // 'fullscreen' | 'maximized' | 'normal'
   final String customTitleBadge;
   final bool allowCardStudio;
@@ -134,7 +134,7 @@ class CentralPolicy {
       lockScale: raw['lockScale'] == true,
       startupWindow: (raw['startupWindow'] ?? '').toString().trim(),
       lockStartupWindow: raw['lockStartupWindow'] == true,
-      autoStart: raw['autoStart'] == true,
+      autoStart: raw['autoStart'] is bool ? raw['autoStart'] as bool : null,
       autoStartWindow: (raw['autoStartWindow'] ?? 'fullscreen')
           .toString()
           .trim(),
@@ -173,7 +173,7 @@ class CentralPolicy {
     'lockScale': lockScale,
     'startupWindow': startupWindow,
     'lockStartupWindow': lockStartupWindow,
-    'autoStart': autoStart,
+    if (autoStart != null) 'autoStart': autoStart,
     'autoStartWindow': autoStartWindow,
     'customTitleBadge': customTitleBadge,
     'allowCardStudio': allowCardStudio,

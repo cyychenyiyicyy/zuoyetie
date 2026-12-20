@@ -975,8 +975,8 @@ class HomeworkController extends Notifier<HomeworkState> {
       );
       prefs = prefs.copyWith(startupWindow: sw);
     }
-    if (policy.autoStart || before.autoStart) {
-      prefs = prefs.copyWith(autoStart: policy.autoStart);
+    if (policy.autoStart != null) {
+      prefs = prefs.copyWith(autoStart: policy.autoStart!);
     }
     var checkin = db.checkin;
     if (policy.seatCount != null || policy.excludedSeats != null) {
@@ -1021,9 +1021,15 @@ class HomeworkController extends Notifier<HomeworkState> {
       profiles = merged;
     }
 
-    // M5: Apply managed quick words pushed from Central Control
+    // M5: Apply managed quick words pushed from Central Control (or withdraw previously managed keys when cleared to null)
     var words = db.words;
-    if (policy.managedWords != null &&
+    if (policy.managedWords == null && before.managedWords != null) {
+      final merged = Map<String, List<String>>.from(words);
+      for (final id in before.managedWords!.keys) {
+        merged.remove(id);
+      }
+      words = merged;
+    } else if (policy.managedWords != null &&
         (initial ||
             jsonEncode(policy.managedWords) !=
                 jsonEncode(before.managedWords))) {

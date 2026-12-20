@@ -392,9 +392,17 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
   bool _downloading = false;
   String _preparedSha = '';
   String _rejections = '';
+  List<String> _rejectionList = const <String>[];
+  Set<String> _rejectedPluginIds = const <String>{};
   String? _bootInstallStatus;
   DateTime? _retryAfter;
   final _sinceLaunch = Stopwatch()..start();
+
+  void _addRejection(String note) {
+    if (note.trim().isEmpty || _rejectionList.contains(note)) return;
+    _rejectionList = <String>[..._rejectionList, note];
+    _rejections = _rejectionList.join('；');
+  }
 
   Future<File> _failedUpdateFile() async {
     final data = await ref
@@ -471,14 +479,15 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       } catch (_) {}
     }
     final recovered = (Platform.environment['ZUOYETIE_RECOVERED'] ?? '').trim();
-    final isFailure =
+    // Only permanently suppress a package after an actual post-swap rollback,
+    // NOT on transient pre-swap failures (e.g. lock/network glitch).
+    final isRollbackFailure =
         recovered.isNotEmpty ||
-        statusText.startsWith('Failed ') ||
-        statusText.startsWith('已回滚') ||
-        statusText.startsWith('失败');
+        statusText.startsWith('Rolled back ') ||
+        statusText.startsWith('已回滚');
     final isSuccess =
         statusText.startsWith('Updated ') || statusText.startsWith('更新成功');
-    if (isFailure) {
+    if (isRollbackFailure) {
       var failedVer = recovered;
       var failedSha = '';
       try {
@@ -537,6 +546,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
                 ? await _lastInstallStatus()
                 : state.updateStatus,
           ].where((s) => s.isNotEmpty).join(' · '),
+          'rejections': _rejectionList,
           'activeDate': hwState.activeDate,
           'theme': hwState.db.prefs.theme,
           'scale': hwState.db.prefs.scale,
@@ -599,10 +609,16 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         state = state.copyWith(syncingState: false);
         return;
       }
-      _rejections = snap.rejections.join('；');
+      _rejectionList = List<String>.from(snap.rejections);
+      _rejections = _rejectionList.join('；');
+      _rejectedPluginIds = Set<String>.from(snap.rejectedPluginIds);
       await hwCtrl.updateCentralControlConfig(snap.config);
       await _applyOsAutoStartPolicy(snap.config);
-      await _evaluateForcedUpdate(snap.config, onlineReachable: true);
+      await _evaluateForcedUpdate(
+        snap.config,
+        onlineReachable: true,
+        updateRejected: snap.rejections.any((r) => r.contains('更新指令签名无效')),
+      );
       _bootCheck = false;
       await _syncManagedPlugins(snap.config);
       await _processCommands(snap.pendingCommands);
@@ -611,6 +627,17 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       }
     } on DeviceRevokedException {
       await _handleRemoteRevoked('该设备的集控凭证已失效或被管理员吊销');
+    } on ClockSkewException catch (e) {
+      _rejectionList = <String>[e.message];
+      _rejections = e.message;
+      if (ref.mounted) {
+        state = state.copyWith(
+          syncingState: false,
+          forcedUpdateRequired: false,
+          clearForcedUpdateAsset: true,
+          lastError: e.message,
+        );
+      }
     } catch (e) {
       if (ref.mounted) {
         // F1: Never leave a forced-update lock active when offline!
@@ -624,14 +651,16 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     }
   }
 
-  /// H21: Applies Central Control foreground OS autostart policy when active.
+  /// H21: Applies Central Control foreground OS autostart policy ONLY when explicitly set (`true`/`false`).
   Future<void> _applyOsAutoStartPolicy(CentralControlConfig cfg) async {
     if (!cfg.isActive) return;
+    final desired = cfg.effectivePolicy.autoStart;
+    if (desired == null) return;
     try {
       final shellCtrl = ref.read(desktopShellControllerProvider.notifier);
       final shellState = ref.read(desktopShellControllerProvider);
-      if (cfg.effectivePolicy.autoStart != shellState.autoStartEnabled) {
-        await shellCtrl.setOsAutoStart(cfg.effectivePolicy.autoStart);
+      if (desired != shellState.autoStartEnabled) {
+        await shellCtrl.setOsAutoStart(desired);
       }
     } catch (_) {}
   }
@@ -643,6 +672,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
   Future<void> _evaluateForcedUpdate(
     CentralControlConfig cfg, {
     required bool onlineReachable,
+    bool updateRejected = false,
   }) async {
     final dir = cfg.updateDirective;
     final rel = dir.release;
@@ -651,7 +681,12 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         (rel == null && dir.mode != 'rollback') ||
         !onlineReachable ||
         cfg.serverSigningPublicKey.isEmpty) {
-      if (!dir.isForced || dir.mode == 'off') {
+      // Only clear failed-update suppression when a valid signed directive turns updates off;
+      // never clear suppression because of a temporary signature/network rejection!
+      if (!updateRejected &&
+          onlineReachable &&
+          cfg.serverSigningPublicKey.isNotEmpty &&
+          dir.mode == 'off') {
         await _clearFailedUpdate();
       }
       if (state.updateProgress != null) reportUpdate('已撤回更新');
@@ -737,7 +772,8 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         )
         .firstOrNull;
     final usePrevious = isRollback && await hasPreviousVersion(targetVer);
-    if (dir.timing != 'confirm' && (picked != null || usePrevious)) {
+    // Suppress both silent and confirm retries when this exact (version, sha256) already rolled back.
+    if (picked != null || usePrevious) {
       await _lastInstallStatus();
       final failed = await _readFailedUpdate();
       if (failed != null) {
@@ -751,10 +787,18 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           reportUpdate(
             'v$targetVer 曾回滚失败，已抑制自动重试（等待管理员撤回或更换安装包）',
           );
+          if (state.forcedUpdateRequired) {
+            state = state.copyWith(
+              forcedUpdateRequired: false,
+              clearForcedUpdateAsset: true,
+            );
+          }
           return;
         }
         await _clearFailedUpdate();
       }
+    }
+    if (dir.timing != 'confirm' && (picked != null || usePrevious)) {
       if (state.forcedUpdateRequired) {
         state = state.copyWith(
           forcedUpdateRequired: false,
@@ -1058,9 +1102,14 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     var shasChanged = false;
 
     // M3: Remove managed plugins that were previously installed by Central Control
-    // and have now been unassigned from this classroom/device!
+    // and have now been unassigned from this classroom/device — EXCEPT plugins
+    // currently rejected due to a bad server signature/digest (disable only, never wipe!).
     final removedIds = persistedShas.keys
-        .where((id) => !activeDirectiveIds.contains(id))
+        .where(
+          (id) =>
+              !activeDirectiveIds.contains(id) &&
+              !_rejectedPluginIds.contains(id),
+        )
         .toList();
     for (final id in removedIds) {
       await pluginCtrl.setPluginEnabled(id, false);
@@ -1068,9 +1117,16 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       persistedShas.remove(id);
       shasChanged = true;
     }
+    for (final id in _rejectedPluginIds) {
+      await pluginCtrl.setPluginEnabled(id, false);
+    }
+
+    final failedPluginIds = <String>{..._rejectedPluginIds};
 
     for (final directive in cfg.managedPlugins) {
       if (cfg.serverSigningPublicKey.isEmpty || directive.sha256.isEmpty) {
+        failedPluginIds.add(directive.id);
+        await pluginCtrl.setPluginEnabled(directive.id, false);
         continue;
       }
       if (directive.mode == 'blocked') {
@@ -1104,7 +1160,12 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
               payload: directive.canonicalSignPayload(),
               signatureBase64: directive.signature,
             );
-            if (!sigOk) continue;
+            if (!sigOk) {
+              failedPluginIds.add(directive.id);
+              await pluginCtrl.setPluginEnabled(directive.id, false);
+              _addRejection('插件 ${directive.id} 签名校验失败已禁用');
+              continue;
+            }
           }
           final bundle = await _repo.downloadPluginBundle(
             cfg,
@@ -1124,6 +1185,9 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
                 .map((b) => b.toRadixString(16).padLeft(2, '0'))
                 .join();
             if (actualHex.toLowerCase() != directive.sha256.toLowerCase()) {
+              failedPluginIds.add(directive.id);
+              await pluginCtrl.setPluginEnabled(directive.id, false);
+              _addRejection('插件 ${directive.id} 包摘要校验失败已禁用');
               continue;
             }
           }
@@ -1135,18 +1199,19 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
             persistedShas[directive.id] = directive.sha256;
             changed = true;
             shasChanged = true;
+          } else {
+            failedPluginIds.add(directive.id);
+            await pluginCtrl.setPluginEnabled(directive.id, false);
+            _addRejection('插件 ${directive.id} 安装失败已禁用');
           }
         } catch (_) {
-          if (alreadyInstalled) {
-            await pluginCtrl.setPluginEnabled(directive.id, false);
-            final note = '插件 ${directive.id} 本地文件校验异常已禁用';
-            if (!_rejections.contains(note)) {
-              _rejections = [
-                _rejections,
-                note,
-              ].where((s) => s.isNotEmpty).join('；');
-            }
-          }
+          failedPluginIds.add(directive.id);
+          await pluginCtrl.setPluginEnabled(directive.id, false);
+          _addRejection(
+            alreadyInstalled
+                ? '插件 ${directive.id} 本地完整性校验失败且重装失败，已保持禁用'
+                : '插件 ${directive.id} 下载或校验失败已禁用',
+          );
           // Best-effort remote install; retry on next refresh
         }
       }
@@ -1168,7 +1233,12 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     }
 
     // Apply required/optional enablement & managed setting presets
+    // NEVER re-enable any plugin that failed signature/SHA/integrity checks!
     for (final directive in cfg.managedPlugins) {
+      if (directive.mode == 'blocked' ||
+          failedPluginIds.contains(directive.id)) {
+        continue;
+      }
       if (directive.mode == 'required') {
         await pluginCtrl.setPluginEnabled(directive.id, true);
       }
@@ -1258,24 +1328,31 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
                 .read(homeworkRepositoryProvider)
                 .getDataDirectoryPath();
             final receipts = File(p.join(root, 'clear-receipts.json'));
-            final seen = await receipts.exists()
-                ? jsonDecode(await receipts.readAsString())
-                      as Map<String, dynamic>
-                : <String, dynamic>{};
+            Map<String, dynamic> seen = <String, dynamic>{};
+            try {
+              if (await receipts.exists()) {
+                final decoded = jsonDecode(await receipts.readAsString());
+                if (decoded is Map<String, dynamic>) seen = decoded;
+              }
+            } catch (_) {
+              seen = <String, dynamic>{};
+            }
             if (seen.containsKey(cmd.id)) {
               unawaited(_safeAck(cfg, cmd.id, message: '已处理，未重复清空'));
               break;
             }
+            await ref
+                .read(homeworkControllerProvider.notifier)
+                .clearDate(targetDate);
             seen.removeWhere((_, expires) => expires is int && expires < nowMs);
             seen[cmd.id] = cmd.expiresAt > 0
                 ? cmd.expiresAt
                 : nowMs + const Duration(days: 7).inMilliseconds;
-            final temp = File('${receipts.path}.tmp');
-            await temp.writeAsString(jsonEncode(seen), flush: true);
-            await temp.rename(receipts.path);
-            await ref
-                .read(homeworkControllerProvider.notifier)
-                .clearDate(targetDate);
+            try {
+              final temp = File('${receipts.path}.tmp');
+              await temp.writeAsString(jsonEncode(seen), flush: true);
+              await temp.rename(receipts.path);
+            } catch (_) {}
             unawaited(_safeAck(cfg, cmd.id, message: '已清空 $targetDate 看板'));
           } else {
             unawaited(

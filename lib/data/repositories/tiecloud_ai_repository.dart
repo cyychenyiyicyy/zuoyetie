@@ -116,38 +116,7 @@ class TieCloudAiRepository implements AiServiceRepository {
     return Uri.parse('$clean${AppConstants.aiDefaultAsrPath}');
   }
 
-  List<_AiRoute> _resolveRoutes(AiConfig config, String type) {
-    final central = centralControlProvider?.call();
-    if (central != null && central.isActive) {
-      if (!central.effectivePolicy.allowAiLab) return const <_AiRoute>[];
-      final serverReady =
-          central.aiStatus.enabled &&
-          (type == 'asr'
-              ? central.aiStatus.asrReady
-              : central.aiStatus.llmReady);
-      if (serverReady) {
-        final base = central.normalizedServerUrl;
-        return <_AiRoute>[
-          _AiRoute(
-            label: '集控 AI 代理（${central.orgName.isNotEmpty ? central.orgName : '集控服务'}）',
-            base: '$base/api/v1/device/ai',
-            key: central.deviceToken.trim(),
-            model: type == 'asr'
-                ? (central.aiStatus.asrModel.isNotEmpty
-                      ? central.aiStatus.asrModel
-                      : _cloudAsrModel)
-                : (central.aiStatus.llmModel.isNotEmpty
-                      ? central.aiStatus.llmModel
-                      : _cloudLlmModel),
-            endpointPath: type == 'asr'
-                ? '$base/api/v1/device/ai/speech_to_text'
-                : '$base/api/v1/device/ai/chat/completions',
-            isCloud: true,
-          ),
-        ];
-      }
-      // Server did not enable/configure this AI modality: fall back to local BYOK if configured.
-    }
+  List<_AiRoute> _resolveLocalRoutes(AiConfig config, String type) {
     if (config.isCloudMode) {
       final server = config.normalizedCloudServerUrl;
       final cred = config.effectiveCloudCredential;
@@ -176,6 +145,48 @@ class TieCloudAiRepository implements AiServiceRepository {
           isCloud: false,
         ),
     ];
+  }
+
+  List<_AiRoute> _resolveRoutes(AiConfig config, String type) {
+    final central = centralControlProvider?.call();
+    if (central != null && central.isActive) {
+      if (!central.effectivePolicy.allowAiLab ||
+          (type == 'asr' && !central.effectivePolicy.allowVoiceAi)) {
+        return const <_AiRoute>[];
+      }
+      final serverReady =
+          central.aiStatus.enabled &&
+          (type == 'asr'
+              ? central.aiStatus.asrReady
+              : central.aiStatus.llmReady);
+      final localFallback = central.effectivePolicy.lockSettings
+          ? const <_AiRoute>[]
+          : _resolveLocalRoutes(config, type);
+      if (serverReady) {
+        final base = central.normalizedServerUrl;
+        return <_AiRoute>[
+          _AiRoute(
+            label: '集控 AI 代理（${central.orgName.isNotEmpty ? central.orgName : '集控服务'}）',
+            base: '$base/api/v1/device/ai',
+            key: central.deviceToken.trim(),
+            model: type == 'asr'
+                ? (central.aiStatus.asrModel.isNotEmpty
+                      ? central.aiStatus.asrModel
+                      : _cloudAsrModel)
+                : (central.aiStatus.llmModel.isNotEmpty
+                      ? central.aiStatus.llmModel
+                      : _cloudLlmModel),
+            endpointPath: type == 'asr'
+                ? '$base/api/v1/device/ai/speech_to_text'
+                : '$base/api/v1/device/ai/chat/completions',
+            isCloud: true,
+          ),
+          ...localFallback,
+        ];
+      }
+      return localFallback;
+    }
+    return _resolveLocalRoutes(config, type);
   }
 
   @override
@@ -308,6 +319,13 @@ class TieCloudAiRepository implements AiServiceRepository {
   }) async {
     final routes = _resolveRoutes(config, 'asr');
     if (routes.isEmpty) {
+      final central = centralControlProvider?.call();
+      if (central != null &&
+          central.isActive &&
+          (!central.effectivePolicy.allowAiLab ||
+              !central.effectivePolicy.allowVoiceAi)) {
+        throw Exception('集控管理员已禁用 AI 语音识别功能');
+      }
       throw Exception(
         config.isCloudMode
             ? '请先在「设置 → AI 接入」填写自部署服务器地址与授权码'
@@ -410,6 +428,12 @@ class TieCloudAiRepository implements AiServiceRepository {
   }) async {
     final routes = _resolveRoutes(config, 'llm');
     if (routes.isEmpty) {
+      final central = centralControlProvider?.call();
+      if (central != null &&
+          central.isActive &&
+          !central.effectivePolicy.allowAiLab) {
+        throw Exception('集控管理员已禁用 AI 作业解析功能');
+      }
       throw Exception(
         config.isCloudMode
             ? '请先在「设置 → AI 接入」填写自部署服务器地址与授权码'

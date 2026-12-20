@@ -997,13 +997,13 @@ void main() {
         await tester.pump();
         expect(find.text('HidaTerm'), findsOneWidget);
 
-        await tester.pump(const Duration(milliseconds: 380));
+        await tester.pump(const Duration(milliseconds: 480));
         expect(find.text('通知帖'), findsOneWidget);
-        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('课表帖'), findsOneWidget);
-        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('公告帖'), findsOneWidget);
-        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('作业帖'), findsOneWidget);
 
         // Tap to skip once ready (pump start frame, past 280ms exit fade, and flush whenComplete)

@@ -13,16 +13,26 @@ class CentralSseEvent {
   final Map<String, dynamic> data;
 }
 
+class ClockSkewException implements Exception {
+  const ClockSkewException(this.message, this.offsetMs);
+  final String message;
+  final int offsetMs;
+  @override
+  String toString() => message;
+}
+
 class CentralDeviceStateSnapshot {
   const CentralDeviceStateSnapshot({
     required this.config,
     required this.pendingCommands,
     this.rejections = const <String>[],
+    this.rejectedPluginIds = const <String>{},
   });
 
   final CentralControlConfig config;
   final List<CentralCommand> pendingCommands;
   final List<String> rejections;
+  final Set<String> rejectedPluginIds;
 }
 
 class EnrollmentResult {
@@ -190,12 +200,16 @@ class CentralControlRepository {
         : 0;
     final clockOffsetMs = serverTimeMs - nowMs;
     if (clockOffsetMs.abs() > const Duration(minutes: 10).inMilliseconds) {
-      throw Exception('集控状态时间偏差超过 10 分钟，请核对服务器和设备时钟');
+      throw ClockSkewException(
+        '集控状态时间偏差超过 10 分钟，请核对服务器和设备时钟（NTP）',
+        clockOffsetMs,
+      );
     }
     if (serverTimeMs <= previousServerTime) {
       throw Exception('拒绝重复或过期的集控状态');
     }
     final rejected = <String>[];
+    final rejectedPluginIds = <String>{};
 
     var cfg = CentralControlConfig(
       enrolled: true,
@@ -260,6 +274,7 @@ class CentralControlRepository {
             signatureBase64: plugin.signature,
           )) {
         rejected.add('插件 ${plugin.id} 签名或摘要无效');
+        rejectedPluginIds.add(plugin.id);
       } else {
         accepted.add(plugin);
       }
@@ -276,6 +291,7 @@ class CentralControlRepository {
       config: cfg,
       pendingCommands: cmds,
       rejections: rejected,
+      rejectedPluginIds: rejectedPluginIds,
     );
   }
 

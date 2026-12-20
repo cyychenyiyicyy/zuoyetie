@@ -36,6 +36,7 @@ try {
     [IO.Compression.ZipFile]::ExtractToDirectory($package,$stage)
   }
   if (!(Test-UpdateBundle $stage)) { throw 'Incomplete Flutter Windows bundle' }
+  if (!(Test-UpdateBundle $dir)) { throw 'Current Windows app directory is incomplete; please reinstall via setup or install.ps1' }
   [IO.File]::WriteAllText("$stage\.version",$env:ZUOYETIE_TARGET)
   [IO.File]::WriteAllText("$dir\.version",$env:ZUOYETIE_CURRENT)
   Get-ChildItem -LiteralPath $dir -Filter 'unins*' -File | Copy-Item -Destination $stage
@@ -70,7 +71,11 @@ try {
   }
   $env:ZUOYETIE_HEALTH = ''
   $env:ZUOYETIE_RECOVERED = $env:ZUOYETIE_TARGET
-  Write-UpdateStatus "Failed $env:ZUOYETIE_TARGET - $reason"
+  if ($swapped) {
+    Write-UpdateStatus "Rolled back $env:ZUOYETIE_TARGET - $reason"
+  } else {
+    Write-UpdateStatus "Failed $env:ZUOYETIE_TARGET - $reason"
+  }
   if ($ready -and $parentProcess.HasExited) {
     Start-Process -FilePath "$dir\zuoyetie.exe" -WorkingDirectory $dir
   } else { [Console]::WriteLine("ERROR $reason") }

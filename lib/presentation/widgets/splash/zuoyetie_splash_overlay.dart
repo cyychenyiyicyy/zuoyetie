@@ -80,25 +80,25 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
     // Stage 1 (0ms -> 520ms): Logo appears large at center (fade + gentle scale)
     setState(() => _logoVisible = true);
 
-    // Stage 2 (540ms -> 960ms): Logo smoothly shrinks & slides left to yield seat
-    _schedule(const Duration(milliseconds: 216), () {
+    // Stage 2: Logo smoothly shrinks & slides left to yield seat
+    _schedule(const Duration(milliseconds: 280), () {
       setState(() => _logoShifted = true);
     });
 
-    // Stage 3 (920ms -> 2420ms): Word carousel ~0.5s each -> lands on 作业帖
-    _schedule(const Duration(milliseconds: 368), () {
+    // Stage 3: Word carousel ~300ms each -> lands on 作业帖 (readable yet snappy ~1.65s total)
+    _schedule(const Duration(milliseconds: 460), () {
       setState(() {
         _showTitle = true;
         _wordIndex = 0; // 通知帖
       });
     });
-    _schedule(const Duration(milliseconds: 568), () {
+    _schedule(const Duration(milliseconds: 760), () {
       setState(() => _wordIndex = 1); // 课表帖
     });
-    _schedule(const Duration(milliseconds: 768), () {
+    _schedule(const Duration(milliseconds: 1060), () {
       setState(() => _wordIndex = 2); // 公告帖
     });
-    _schedule(const Duration(milliseconds: 968), () {
+    _schedule(const Duration(milliseconds: 1360), () {
       setState(() {
         _wordIndex = 3; // 作业帖 (final!)
         _showSpinner = true;
@@ -106,7 +106,7 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
     });
 
     // Stage 4: Wait briefly after landing on 作业帖 so eyes register it, then finish once real data is ready
-    _schedule(const Duration(milliseconds: 1128), () {
+    _schedule(const Duration(milliseconds: 1620), () {
       _carouselSettled = true;
       _tryFinish();
     });
