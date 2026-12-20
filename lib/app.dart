@@ -9,7 +9,7 @@ import 'presentation/widgets/splash/zuoyetie_splash_overlay.dart';
 
 /// Root MaterialApp configured for Flutter 3.50+ (`material_ui`) with Chinese
 /// localization, live theme switching (Light / Dark / Christmas), and the
-/// 4-stage Zuoyetie 2.0 startup splash animation bound to real DB loading.
+/// Zuoyetie 2.0 startup splash animation bound to real DB loading.
 class ZuoyetieApp extends ConsumerStatefulWidget {
   const ZuoyetieApp({super.key, this.enableSplash = true});
 
@@ -31,6 +31,17 @@ class _ZuoyetieAppState extends ConsumerState<ZuoyetieApp> {
       homeworkControllerProvider.select((s) => s.loaded),
     );
 
+    final server = ref.watch(
+      homeworkControllerProvider.select((s) {
+        final db = s.db;
+        if (db.control.isActive) return db.control.normalizedServerUrl;
+        if (db.sync.enabled && db.sync.mode == 'server') {
+          return db.sync.serverUrl;
+        }
+        return '';
+      }),
+    );
+
     return MaterialApp(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
@@ -45,6 +56,9 @@ class _ZuoyetieAppState extends ConsumerState<ZuoyetieApp> {
           if (widget.enableSplash && !_splashDone)
             ZuoyetieSplashOverlay(
               isReady: loaded,
+              imageUrl: server.isEmpty
+                  ? ''
+                  : '${server.replaceFirst(RegExp(r'/+$'), '')}/api/v1/public/splash',
               onFinished: () {
                 if (mounted) setState(() => _splashDone = true);
               },

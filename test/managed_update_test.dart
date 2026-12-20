@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -9,6 +11,125 @@ import 'package:zuoyetie/data/repositories/central_control_repository.dart';
 import 'package:zuoyetie/domain/entities/central_control_models.dart';
 
 void main() {
+  test('plugin bundles stay inside the configured server path', () async {
+    var requests = 0;
+    final repo = CentralControlRepository(
+      client: MockClient((request) async {
+        requests++;
+        expect(
+          request.url.path,
+          '/campus/app/api/v1/device/plugins/demo/bundle',
+        );
+        expect(request.followRedirects, isFalse);
+        return http.Response('{"id":"demo"}', 200);
+      }),
+    );
+    const cfg = CentralControlConfig(
+      serverUrl: 'https://example.org/campus/app/',
+    );
+    const path = '/api/v1/device/plugins/demo/bundle';
+    expect((await repo.downloadPluginBundle(cfg, path))['id'], 'demo');
+    for (final bad in [
+      'https://other.example/campus/app$path',
+      'https://example.org$path',
+      '$path?other=1',
+      '/api/v1/device/plugins/../bundle',
+    ]) {
+      await expectLater(repo.downloadPluginBundle(cfg, bad), throwsException);
+    }
+    expect(requests, 1);
+  });
+
+  test(
+    'class plugin push downloads, verifies and installs behind a reverse proxy',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('zyt-push-');
+      final process = await Process.start('node', [
+        '--input-type=module',
+        '-e',
+        r"""
+import {createApp} from './companions/server/server.mjs';
+import {once} from 'node:events';
+const server=createApp({DATA_DIR:process.argv[1],PUBLIC_BASE_URL:'http://localhost/school/board'});
+server.listen(0,'127.0.0.1');
+await once(server,'listening');
+const base='http://127.0.0.1:'+server.address().port+'/school/board';
+let cookie='';
+async function post(path,body){
+ const res=await fetch(base+'/api/v1/'+path,{method:'POST',headers:{cookie,'content-type':'application/json'},body:JSON.stringify(body)});
+ if(!res.ok)throw Error(path+' '+res.status);
+ cookie=res.headers.get('set-cookie')?.split(';')[0]||cookie;
+ return res.json();
+}
+await post('admin/setup',{orgName:'Test',username:'admin',password:'test-password',initialClasses:[{name:'Test',enrollCode:'ENROLL11'}]});
+const dev=await post('enroll/class',{enrollCode:'ENROLL11',platform:'windows',machineId:'TEST',deviceName:'Test'});
+await post('admin/plugins/install-official',{});
+const code='managed.exam-countdown';
+const classes=await (await fetch(base+'/api/v1/admin/classes',{headers:{cookie}})).json();
+console.log(JSON.stringify({base,token:dev.deviceToken,id:dev.deviceId}));
+process.stdin.once('data',async()=>{
+ const response=await fetch(base+'/api/v1/admin/plugins/'+code+'/assignments',{method:'PUT',headers:{cookie,'content-type':'application/json'},body:JSON.stringify({assignments:[{scope:'class',targetId:classes[0].id,mode:'required'}]})});
+ if(!response.ok)throw Error('assignment '+response.status);
+});
+process.stdin.once('end',()=>process.exit(0));
+""",
+        dir.path,
+      ]);
+      addTearDown(() async {
+        await process.stdin.close();
+        await process.exitCode;
+        await dir.delete(recursive: true);
+      });
+      final line = await process.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .first;
+      final session = jsonDecode(line) as Map<String, dynamic>;
+      final cfg = CentralControlConfig(
+        serverUrl: session['base'] as String,
+        deviceId: session['id'] as String,
+        deviceToken: session['token'] as String,
+        enrolled: true,
+      );
+      final repo = CentralControlRepository();
+      final stream = http.Client();
+      addTearDown(stream.close);
+      final events = repo.openEventStream(cfg, stream);
+      await events
+          .firstWhere((e) {
+            if (e.event == 'hello' ||
+                e.event == 'ready' ||
+                e.event == 'connected') {
+              process.stdin.writeln('assign');
+            }
+            return e.event == 'plugins';
+          })
+          .timeout(const Duration(seconds: 10));
+      final snapshot = await repo.fetchDeviceState(cfg);
+      final directive = snapshot.config.managedPlugins.single;
+      expect(directive.id, 'managed.exam-countdown');
+      final bundle = await repo.downloadPluginBundle(
+        snapshot.config,
+        directive.downloadUrl,
+      );
+      final target = p.join(dir.path, 'client');
+      final plugin = await installPluginFromBundle(
+        target,
+        bundle,
+        bundleSha256: directive.sha256,
+      );
+      expect(plugin?.id, directive.id);
+      expect(
+        await verifyManagedPluginIntegrity(
+          target,
+          directive.id,
+          directive.sha256,
+        ),
+        isTrue,
+      );
+    },
+  );
+
   test('startup and overnight maintenance windows', () {
     const startup = CentralUpdateDirective();
     const window = CentralUpdateDirective(timing: 'window');
@@ -147,7 +268,9 @@ store.db.close();
     };
     final coreJson = jsonEncode(bundle);
     final digest = await Sha256().hash(utf8.encode(coreJson));
-    final sha = digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final sha = digest.bytes
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
     final installed = await installPluginFromBundle(
       tmp.path,
       bundle,
@@ -178,17 +301,26 @@ store.db.close();
     );
   });
 
-  test('CentralPolicy autoStart distinguishes unset null vs explicit true/false', () {
-    final unset = CentralPolicy.fromJson(const <String, dynamic>{'theme': 'light'});
-    expect(unset.autoStart, isNull);
-    expect(unset.toJson().containsKey('autoStart'), isFalse);
+  test(
+    'CentralPolicy autoStart distinguishes unset null vs explicit true/false',
+    () {
+      final unset = CentralPolicy.fromJson(const <String, dynamic>{
+        'theme': 'light',
+      });
+      expect(unset.autoStart, isNull);
+      expect(unset.toJson().containsKey('autoStart'), isFalse);
 
-    final enabled = CentralPolicy.fromJson(const <String, dynamic>{'autoStart': true});
-    expect(enabled.autoStart, isTrue);
-    expect(enabled.toJson()['autoStart'], isTrue);
+      final enabled = CentralPolicy.fromJson(const <String, dynamic>{
+        'autoStart': true,
+      });
+      expect(enabled.autoStart, isTrue);
+      expect(enabled.toJson()['autoStart'], isTrue);
 
-    final disabled = CentralPolicy.fromJson(const <String, dynamic>{'autoStart': false});
-    expect(disabled.autoStart, isFalse);
-    expect(disabled.toJson()['autoStart'], isFalse);
-  });
+      final disabled = CentralPolicy.fromJson(const <String, dynamic>{
+        'autoStart': false,
+      });
+      expect(disabled.autoStart, isFalse);
+      expect(disabled.toJson()['autoStart'], isFalse);
+    },
+  );
 }

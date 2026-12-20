@@ -4,23 +4,18 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/zuoyetie_tokens.dart';
 
-/// Exact 4-stage Desktop Splash Overlay per Zuoyetie 2.0 specification (Section 9):
-/// - Clean light/theme background; centered hero + bottom author signature (no slogan/subtitle)
-/// - Stage 1: Pure graphic Logo fades in & scales gently at center
-/// - Stage 2: Logo smoothly shrinks & slides left to yield seat for app name
-/// - Stage 3: Bold dark carousel (`通知帖 → 课表帖 → 公告帖 → 作业帖`, ~0.5s each), settling on `作业帖`
-/// - Stage 4: Green MD3 CircularProgressIndicator below Logo+Name bound to REAL [isReady]
-/// - Bottom signature: offline GitHub avatar (`assets/icons/author_avatar.png`) + `HidaTerm`
-/// - Tap anywhere to skip once [isReady]; honors `disableAnimations` reduced-motion accessibility.
+/// The optional server image is layered over the offline startup animation.
 class ZuoyetieSplashOverlay extends StatefulWidget {
   const ZuoyetieSplashOverlay({
     super.key,
     required this.isReady,
     required this.onFinished,
+    this.imageUrl = '',
   });
 
   final bool isReady;
   final VoidCallback onFinished;
+  final String imageUrl;
 
   @override
   State<ZuoyetieSplashOverlay> createState() => _ZuoyetieSplashOverlayState();
@@ -28,8 +23,6 @@ class ZuoyetieSplashOverlay extends StatefulWidget {
 
 class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
     with SingleTickerProviderStateMixin {
-  static const List<String> _words = <String>['通知帖', '课表帖', '公告帖', '作业帖'];
-
   late final AnimationController _exitCtrl = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 112),
@@ -39,10 +32,9 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
   bool _logoShifted = false;
   bool _showTitle = false;
   bool _showSpinner = false;
-  bool _carouselSettled = false;
+  bool _animationDone = false;
   bool _exiting = false;
   bool _reducedMotion = false;
-  int _wordIndex = 0;
 
   final List<Timer> _timers = <Timer>[];
 
@@ -58,8 +50,8 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
           _logoShifted = true;
           _showTitle = true;
           _showSpinner = true;
-          _wordIndex = _words.length - 1;
-          _carouselSettled = true;
+
+          _animationDone = true;
         });
         _tryFinish();
         return;
@@ -85,29 +77,14 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
       setState(() => _logoShifted = true);
     });
 
-    // Stage 3: Word carousel ~300ms each -> lands on 作业帖 (readable yet snappy ~1.65s total)
     _schedule(const Duration(milliseconds: 460), () {
       setState(() {
         _showTitle = true;
-        _wordIndex = 0; // 通知帖
-      });
-    });
-    _schedule(const Duration(milliseconds: 760), () {
-      setState(() => _wordIndex = 1); // 课表帖
-    });
-    _schedule(const Duration(milliseconds: 1060), () {
-      setState(() => _wordIndex = 2); // 公告帖
-    });
-    _schedule(const Duration(milliseconds: 1360), () {
-      setState(() {
-        _wordIndex = 3; // 作业帖 (final!)
         _showSpinner = true;
       });
     });
-
-    // Stage 4: Wait briefly after landing on 作业帖 so eyes register it, then finish once real data is ready
     _schedule(const Duration(milliseconds: 1620), () {
-      _carouselSettled = true;
+      _animationDone = true;
       _tryFinish();
     });
   }
@@ -121,7 +98,7 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
   }
 
   void _tryFinish() {
-    if (_exiting || !widget.isReady || !_carouselSettled) return;
+    if (_exiting || !widget.isReady || !_animationDone) return;
     _finishNow();
   }
 
@@ -179,7 +156,7 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
           child: SafeArea(
             child: Stack(
               children: <Widget>[
-                // Center hero: Logo + Name carousel + Green Spinner
+                // Center hero: Logo + Name + Green Spinner
                 Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -218,41 +195,16 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
                                     child: ClipRect(
                                       child: SizedBox(
                                         height: 56,
-                                        child: AnimatedSwitcher(
-                                          duration: const Duration(
-                                            milliseconds: 104,
-                                          ),
-                                          switchInCurve: Curves.easeOutCubic,
-                                          switchOutCurve: Curves.easeInCubic,
-                                          transitionBuilder:
-                                              (
-                                                Widget child,
-                                                Animation<double> anim,
-                                              ) {
-                                                final slide = Tween<Offset>(
-                                                  begin: const Offset(0, 0.35),
-                                                  end: Offset.zero,
-                                                ).animate(anim);
-                                                return FadeTransition(
-                                                  opacity: anim,
-                                                  child: SlideTransition(
-                                                    position: slide,
-                                                    child: child,
-                                                  ),
-                                                );
-                                              },
-                                          child: Align(
-                                            key: ValueKey<int>(_wordIndex),
-                                            alignment: Alignment.centerLeft,
-                                            child: Text(
-                                              _words[_wordIndex],
-                                              style: TextStyle(
-                                                fontSize: 40,
-                                                fontWeight: FontWeight.w800,
-                                                letterSpacing: 1.5,
-                                                color: ink,
-                                                height: 1.1,
-                                              ),
+                                        child: Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
+                                            '作业帖',
+                                            style: TextStyle(
+                                              fontSize: 40,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 1.5,
+                                              color: ink,
+                                              height: 1.1,
                                             ),
                                           ),
                                         ),
@@ -321,6 +273,64 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
                     ),
                   ),
                 ),
+                if (widget.imageUrl.isNotEmpty)
+                  Positioned.fill(
+                    child: Image.network(
+                      widget.imageUrl,
+                      fit: BoxFit.cover,
+                      excludeFromSemantics: true,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      frameBuilder: (context, picture, frame, _) {
+                        if (frame == null) return const SizedBox.shrink();
+                        return ColoredBox(
+                          color: Colors.white,
+                          child: Column(
+                            children: [
+                              Expanded(child: SizedBox.expand(child: picture)),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 16,
+                                  horizontal: 12,
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: DefaultTextStyle(
+                                    style: const TextStyle(
+                                      color: Color(0xFF172820),
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Image.asset(
+                                          'assets/icons/icon256.png',
+                                          width: 36,
+                                          height: 36,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        const Text('作业帖'),
+                                        const SizedBox(width: 28),
+                                        ClipOval(
+                                          child: Image.asset(
+                                            'assets/icons/author_avatar.png',
+                                            width: 36,
+                                            height: 36,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        const Text('HidaTerm'),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
               ],
             ),
           ),

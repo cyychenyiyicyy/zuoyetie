@@ -388,6 +388,9 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     }
   }
 
+  bool _refreshQueued = false;
+  DateTime? _lastFullSync;
+
   bool _bootCheck = !startedByUpdater;
   bool _downloading = false;
   String _preparedSha = '';
@@ -575,7 +578,11 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       final hasUnhandledCmd = pendingIds.any((id) => id.isNotEmpty);
       // M1: Compare `!=` instead of `>` because switching classes or rolling back
       // policy history can move `policyVersion` in any direction!
-      if (serverPolVer != cfg.policyVersion ||
+      // A dropped plugin event doesn't change policyVersion.
+      if (_lastFullSync == null ||
+          DateTime.now().difference(_lastFullSync!) >=
+              const Duration(minutes: 2) ||
+          serverPolVer != cfg.policyVersion ||
           hasUnhandledCmd ||
           _bootCheck ||
           !state.sseConnected ||
@@ -593,7 +600,11 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
   Future<void> refreshState() async {
     final hwCtrl = ref.read(homeworkControllerProvider.notifier);
     final cfg = ref.read(homeworkControllerProvider).db.control;
-    if (!cfg.isActive || state.syncingState) return;
+    if (!cfg.isActive) return;
+    if (state.syncingState) {
+      _refreshQueued = true;
+      return;
+    }
     state = state.copyWith(syncingState: true, lastError: '');
     try {
       await _ensureHardwareIdentity();
@@ -621,6 +632,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       );
       _bootCheck = false;
       await _syncManagedPlugins(snap.config);
+      _lastFullSync = DateTime.now();
       await _processCommands(snap.pendingCommands);
       if (ref.mounted) {
         state = state.copyWith(syncingState: false, lastError: '');
@@ -647,6 +659,11 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           clearForcedUpdateAsset: true,
           lastError: e.toString().replaceFirst('Exception: ', ''),
         );
+      }
+    } finally {
+      if (_refreshQueued && ref.mounted) {
+        _refreshQueued = false;
+        unawaited(refreshState());
       }
     }
   }
@@ -784,9 +801,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
                 targetSha.isEmpty ||
                 failed['sha256'] == targetSha);
         if (sameBad) {
-          reportUpdate(
-            'v$targetVer 曾回滚失败，已抑制自动重试（等待管理员撤回或更换安装包）',
-          );
+          reportUpdate('v$targetVer 曾回滚失败，已抑制自动重试（等待管理员撤回或更换安装包）');
           if (state.forcedUpdateRequired) {
             state = state.copyWith(
               forcedUpdateRequired: false,
@@ -1275,8 +1290,9 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     for (final cmd in commands) {
       if (cfg.serverSigningPublicKey.isEmpty) continue;
       if (cmd.id.isEmpty ||
-          (_handledCommandIds.contains(cmd.id) && cmd.type != 'clear_day'))
-        {continue;}
+          (_handledCommandIds.contains(cmd.id) && cmd.type != 'clear_day')) {
+        continue;
+      }
       if (cmd.expiresAt > 0 && cmd.expiresAt < nowMs) {
         _recordHandledCommandId(cmd.id);
         continue;

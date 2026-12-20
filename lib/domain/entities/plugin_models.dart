@@ -15,7 +15,7 @@ const Map<String, String> kPluginPermissionLabels = <String, String>{
   'board:widget': '在看板区域渲染插件微件',
   'settings:register': '注册插件设置表单',
   'ui:notify': '弹出底部轻提示条',
-  'ui:modal': '弹出自定义 MD3 对话框',
+  'ui:modal': '显示对话框',
   'clipboard:write': '复制文本到剪贴板',
   'storage:kv': '读写插件私有持久化存储',
   'network:fetch': '运行时发起网络请求',

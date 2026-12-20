@@ -728,9 +728,15 @@ class CentralControlRepository {
         downloadUrl.startsWith('http://') || downloadUrl.startsWith('https://')
         ? Uri.parse(downloadUrl)
         : Uri.parse('${config.normalizedServerUrl}$downloadUrl');
-    if (uri.origin != Uri.parse(config.normalizedServerUrl).origin ||
+    final base = Uri.parse(config.normalizedServerUrl);
+    final prefix = '${base.path}/api/v1/device/plugins/';
+    if (uri.origin != base.origin ||
         uri.userInfo.isNotEmpty ||
-        !RegExp(r'^/api/v1/device/plugins/[^/]+/bundle$').hasMatch(uri.path)) {
+        uri.hasQuery ||
+        uri.hasFragment ||
+        !uri.path.startsWith(prefix) ||
+        !RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{2,64}/bundle$')
+            .hasMatch(uri.path.substring(prefix.length))) {
       throw Exception('插件下载地址不属于当前集控服务器');
     }
     final request = http.Request('GET', uri)

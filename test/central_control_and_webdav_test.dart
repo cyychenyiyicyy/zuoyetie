@@ -982,7 +982,7 @@ void main() {
     );
 
     testWidgets(
-      'Section 9: Desktop 4-stage ZuoyetieSplashOverlay carousel & tap-to-skip',
+      'Section 9: Desktop ZuoyetieSplashOverlay fixed title & tap-to-skip',
       (tester) async {
         var finished = false;
         await tester.pumpWidget(
@@ -998,11 +998,14 @@ void main() {
         expect(find.text('HidaTerm'), findsOneWidget);
 
         await tester.pump(const Duration(milliseconds: 480));
-        expect(find.text('通知帖'), findsOneWidget);
+        expect(find.text('通知帖'), findsNothing);
+        expect(find.text('作业帖'), findsOneWidget);
         await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text('课表帖'), findsOneWidget);
+        expect(find.text('课表帖'), findsNothing);
+        expect(find.text('作业帖'), findsOneWidget);
         await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text('公告帖'), findsOneWidget);
+        expect(find.text('公告帖'), findsNothing);
+        expect(find.text('作业帖'), findsOneWidget);
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('作业帖'), findsOneWidget);
 
