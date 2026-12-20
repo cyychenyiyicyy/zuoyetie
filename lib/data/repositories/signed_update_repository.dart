@@ -138,7 +138,7 @@ class SignedUpdateRepository implements UpdateRepository {
           latestVersion: AppConstants.appVersion,
           message: includePreRelease
               ? '未发现可用的正式版或预览版发布'
-              : '未发现正式版发布，可尝试开启「检查预览版本」',
+              : '未发现可用的正式版发布',
         );
       }
 

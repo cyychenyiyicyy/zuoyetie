@@ -77,16 +77,25 @@ async function main(){
   try {
     const origin='http://127.0.0.1:'+server.address().port;
     const build=win?buildWindowsInstallScript:buildLinuxInstallScript;
-    const options={origin,assetUrl:origin+'/download',assetSha256:sha,publicKey:'test-key'};
+    const options={origin,version:'old',assetUrl:origin+'/download',assetSha256:sha,publicKey:'test-key'};
     const invalid=runFile('missing',build({origin}));
     invalid.stdout.resume();
     assert.notEqual((await once(invalid,'exit'))[0],0);
     // Isolate HKCU and the real Desktop during tests.
     const code=build(options).replace("[Environment]::GetFolderPath('Desktop')",'$env:ZYT_TEST')
       .replace(/^  Set-ItemProperty .*$/m,'  [IO.File]::WriteAllText("$env:ZYT_TEST\\autostart",$exe)');
+    if(win){
+      const failed=runFile('interrupted',code.replace('$shortcut.Save()', "throw 'Simulated shortcut error'"));
+      failed.stdout.resume();
+      assert.notEqual((await once(failed,'exit'))[0],0);
+      assert.ok(fs.existsSync(path.join(app,'.install-pending')));
+    }
     const install=runFile('install',code);
     install.stdout.on('data',data=>process.stdout.write(data));
     assert.equal((await once(install,'exit'))[0],0);
+    assert.equal(fs.readFileSync(path.join(app,'.version'),'utf8'),'old');
+    assert.ok(!fs.existsSync(path.join(app,'.install-pending')));
+    if(win) assert.ok(fs.statSync(path.join(temp,'作业帖.lnk')).size>0);
     const preset=JSON.parse(fs.readFileSync(path.join(cfg,'zuoyetie/enrollment.json'),'utf8'));
     assert.equal(preset.inviteCode,'TEST1234');
     assert.equal(preset.signingPublicKey,'test-key');

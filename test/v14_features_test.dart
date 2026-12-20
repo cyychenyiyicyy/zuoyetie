@@ -370,9 +370,7 @@ void main() {
       expect(repo._db.update.checkPreview, isFalse);
       expect(repo._db.update.useMirror, isTrue);
 
-      await tester.tap(find.byKey(const ValueKey('update-preview-switch')));
-      await tester.pumpAndSettle();
-      expect(repo._db.update.checkPreview, isTrue);
+      expect(find.byKey(const ValueKey('update-preview-switch')), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('update-mirror-switch')));
       await tester.pumpAndSettle();

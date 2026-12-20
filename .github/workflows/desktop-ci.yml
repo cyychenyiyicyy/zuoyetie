@@ -6,11 +6,6 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
-    inputs:
-      publish_preview:
-        description: 'Update the rolling preview release after validation'
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -90,23 +85,6 @@ jobs:
         with:
           name: UI
           path: screenshots/
-      - name: Publish preview screenshots
-        if: github.event_name == 'workflow_dispatch' && inputs.publish_preview && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! gh release view preview-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create preview-latest --repo "$GITHUB_REPOSITORY" \
-              --prerelease --title "Zuoyetie Preview Artifacts" \
-              --notes "Rolling CI preview screenshots and desktop builds."
-          fi
-          if [[ "$GITHUB_REF" == refs/heads/feature/card-studio ]]; then
-            FILE="Zuoyetie-ui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
-            zip -j "$FILE" screenshots/*.png
-            gh release upload preview-latest "$FILE" --repo "$GITHUB_REPOSITORY"
-          else
-            gh release upload preview-latest screenshots/*.png --repo "$GITHUB_REPOSITORY" --clobber
-          fi
 
   build-linux:
     needs: analyze-and-test
@@ -267,25 +245,6 @@ jobs:
           docker run --rm -v "$PWD/packages:/packages:ro" -v "$PWD/installer/deb-smoke.sh:/smoke.sh:ro" \
             ${{ matrix.base }} bash /smoke.sh
 
-  publish-linux:
-    needs: verify-deb
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_preview && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/download-artifact@v6
-        with:
-          name: Linux
-          path: packages
-      - name: Upload verified Linux packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag=preview-latest
-          opts=(--clobber)
-          if [[ "$GITHUB_REF" == refs/heads/feature/card-studio ]]; then opts=(); fi
-          gh release upload "$tag" packages/* --repo "$GITHUB_REPOSITORY" "${opts[@]}"
-
   build-windows:
     needs: analyze-and-test
     runs-on: windows-latest
@@ -320,16 +279,6 @@ jobs:
         with:
           name: Windows
           path: build/distribution/
-      - name: Upload Windows x64 installer to GitHub Release
-        if: github.event_name == 'workflow_dispatch' && inputs.publish_preview && github.ref == 'refs/heads/main'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $targetTag = 'preview-latest'
-          $options = @()
-          if ($env:GITHUB_REF -ne 'refs/heads/feature/card-studio') { $options += '--clobber' }
-          gh release upload $targetTag build/distribution/* --repo "$env:GITHUB_REPOSITORY" @options
 
   publish-release:
     needs: [verify-deb, build-windows]

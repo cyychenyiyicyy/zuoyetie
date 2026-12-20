@@ -149,6 +149,7 @@ var
 begin
   if CurUninstallStep = usUninstall then
     if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Zuoyetie', RunValue) then
-      if CompareText(RunValue, '"' + ExpandConstant('{app}\zuoyetie.exe') + '" --background') = 0 then
+      if (CompareText(RunValue, '"' + ExpandConstant('{app}\zuoyetie.exe') + '" --background') = 0) or
+         (CompareText(RunValue, '"' + ExpandConstant('{app}\zuoyetie.exe') + '"') = 0) then
         RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Zuoyetie');
 end;

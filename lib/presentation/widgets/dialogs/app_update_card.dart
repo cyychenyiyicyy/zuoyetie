@@ -113,7 +113,7 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
         await ref
             .read(updateRepositoryProvider)
             .checkForUpdates(
-              includePreRelease: prefs.checkPreview,
+              includePreRelease: false,
               useMirror: prefs.useMirror,
               customMirror: prefs.customMirror,
             );
@@ -403,19 +403,6 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                SwitchListTile(
-                  key: const ValueKey('update-preview-switch'),
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: const Text('检查预览版本（Pre-release）'),
-                  subtitle: const Text('开启后同步检测 GitHub 预览构建，关闭则仅接收正式版'),
-                  value: prefs.checkPreview,
-                  onChanged: _downloading
-                      ? null
-                      : (v) => ctrl.updateUpdatePrefs(
-                          prefs.copyWith(checkPreview: v),
-                        ),
-                ),
                 SwitchListTile(
                   key: const ValueKey('update-mirror-switch'),
                   contentPadding: EdgeInsets.zero,
