@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/update_handoff.dart';
 import '../../application/providers/ai_lab_controller.dart';
 import '../../application/providers/central_control_controller.dart';
 import '../../application/providers/desktop_shell_controller.dart';
@@ -205,6 +206,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     PluginUiNode? modalBody,
   }) async {
     if (actionId == 'openModal' && modalBody != null) {
+      if (!plugin.hasPermission('ui:modal')) return;
       await _showPluginModal(
         plugin: plugin,
         title: modalTitle ?? plugin.name,
@@ -240,7 +242,10 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
         body: res.modalBody!,
       );
     }
-    if (res.notice != null && res.notice!.isNotEmpty && mounted) {
+    if ((res.isError || plugin.hasPermission('ui:notify')) &&
+        res.notice != null &&
+        res.notice!.isNotEmpty &&
+        mounted) {
       showZuoyetieSnackBar(context, res.notice!, isError: res.isError);
     }
   }
@@ -493,6 +498,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
       },
     );
 
+    if (hwState.loaded && startedByUpdater) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(markBoardHealthy());
+      });
+    }
     if (hwState.loaded && !_setupChecked && !shellState.isMiniMode) {
       _setupChecked = true;
       if (!ref.read(deviceUsageProvider).finished) {
@@ -521,11 +531,15 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     final centralCfg = hwState.db.control;
     final activeAnnouncements = centralCfg.isActive
         ? centralCfg.announcements
-              .where((a) => !ccState.dismissedAnnouncementIds.contains(a.id))
+              .where(
+                (a) =>
+                    !ccState.dismissedAnnouncementIds.contains(a.dismissalKey),
+              )
               .toList()
         : const <CentralAnnouncement>[];
     final boardTopOffset =
-        AppConstants.titleBarHeight + (activeAnnouncements.isNotEmpty ? 44.0 : 0.0);
+        AppConstants.titleBarHeight +
+        (activeAnnouncements.isNotEmpty ? 44.0 : 0.0);
 
     return Focus(
       focusNode: _shortcutFocus,
@@ -674,9 +688,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                     : !shellState.isDesktopSupported
                     ? const SizedBox(
                         height: AppConstants.titleBarHeight,
-                        child: Center(
-                          child: Text('作业帖 · 兼容模式（系统窗口，关闭即退出）'),
-                        ),
+                        child: Center(child: Text('作业帖 · 兼容模式（系统窗口，关闭即退出）')),
                       )
                     : WindowTitleBar(
                         isMaximized: shellState.isMaximized,
@@ -706,7 +718,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                   orgName: centralCfg.orgName,
                   onDismiss: (id) => ref
                       .read(centralControlControllerProvider.notifier)
-                      .dismissAnnouncement(id),
+                      .dismissAnnouncement(
+                        activeAnnouncements
+                            .firstWhere((a) => a.id == id)
+                            .dismissalKey,
+                      ),
                 ),
               ),
 
@@ -753,6 +769,42 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                 ),
               ),
 
+            if (ccState.updateProgress != null)
+              Positioned(
+                top: boardTopOffset + 8,
+                right: 16,
+                child: IgnorePointer(
+                  child: Material(
+                    elevation: 3,
+                    borderRadius: BorderRadius.circular(18),
+                    color: t.surface,
+                    child: SizedBox(
+                      width: 290,
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              ccState.updateStatus,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            LinearProgressIndicator(
+                              value: ccState.updateProgress! < 0
+                                  ? null
+                                  : ccState.updateProgress,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             // Fixed-px Bottom 3-Segment Dock
             Positioned(
               left: 0,

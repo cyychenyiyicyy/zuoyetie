@@ -120,7 +120,9 @@ class LocalHomeworkRepository implements HomeworkRepository {
     String dataDir,
   ) async {
     final assetsDir = p.join(dataDir, 'card-assets');
-    Future<Map<String, CardStyle>> hydrateMap(Map<String, CardStyle> src) async {
+    Future<Map<String, CardStyle>> hydrateMap(
+      Map<String, CardStyle> src,
+    ) async {
       if (src.isEmpty) return src;
       var changed = false;
       final out = <String, CardStyle>{};
@@ -178,16 +180,15 @@ class LocalHomeworkRepository implements HomeworkRepository {
       for (final e in src.entries) {
         final s = e.value;
         if (s.image != null && s.image!.isNotEmpty) {
-          var fileName = s.imageFile;
-          if (fileName == null || fileName.isEmpty) {
+          // Derive the identity from the new bytes even when the old style had a file.
+          final String fileName;
+          {
             final digest = await sha256.hash(s.image!);
             final hex = digest.bytes
                 .map((b) => b.toRadixString(16).padLeft(2, '0'))
                 .join()
                 .substring(0, 24);
             fileName = '$hex.img';
-          } else {
-            fileName = p.basename(fileName);
           }
           if (!await assetsDir.exists()) {
             await assetsDir.create(recursive: true);

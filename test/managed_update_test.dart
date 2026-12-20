@@ -1,0 +1,104 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zuoyetie/data/repositories/central_control_repository.dart';
+import 'package:zuoyetie/domain/entities/central_control_models.dart';
+
+void main() {
+  test('startup and overnight maintenance windows', () {
+    const startup = CentralUpdateDirective();
+    const window = CentralUpdateDirective(timing: 'window');
+    final noon = DateTime(2026, 12, 19, 12);
+    expect(startup.canInstall(noon, atStartup: true), isTrue);
+    expect(startup.canInstall(noon, atStartup: false), isFalse);
+    expect(window.canInstall(noon, atStartup: true), isFalse);
+    const immediate = CentralUpdateDirective(timing: 'immediate');
+    expect(immediate.canInstall(noon, atStartup: true), isTrue);
+    expect(immediate.canInstall(noon, atStartup: false), isFalse);
+    expect(
+      window.canInstall(DateTime(2026, 12, 19, 23), atStartup: false),
+      isTrue,
+    );
+    expect(
+      window.canInstall(DateTime(2026, 12, 19, 6), atStartup: false),
+      isTrue,
+    );
+    expect(
+      window.canInstall(DateTime(2026, 12, 19, 7), atStartup: false),
+      isFalse,
+    );
+  });
+  test(
+    'Node signatures bind policy, announcements, permissions, asset and device',
+    () async {
+      final tmp = await Directory.systemTemp.createTemp('zyt-state-');
+      final proc = await Process.run('node', [
+        '--input-type=module',
+        '-e',
+        r"""
+import {openDatabase,sha256Hex} from './companions/server/src/db.mjs';
+import {createUpdateService} from './companions/server/src/updates.mjs';
+const store=openDatabase(process.argv[1]);
+const updates=createUpdateService(store,{notifyUpdatePolicyChanged(){}});
+await updates.registerUploadedPackage({version:'2.1.0',platform:'linux',fileName:'app.tar.gz',buffer:Buffer.from('sample')});
+updates.updatePolicy({mode:'latest',scope:'global'});
+const update=updates.resolveForDevice({platform:'linux'});
+const plugin={id:'demo',name:'test',version:'1',sha256:'a'.repeat(64),permissions:['dock:page'],hasNodeRuntime:false,allowNode:false,mode:'required',presetSettings:{},lockSettings:false,downloadUrl:'/api/v1/device/plugins/demo/bundle'};
+plugin.signature=store.signing.sign('plugin:v2:'+JSON.stringify(plugin));
+const state={tokenHash:sha256Hex('token'),device:{id:'test'},signingPublicKey:store.signing.publicKeyBase64,
+  policy:{allowNodePlugins:false},announcements:[{id:'a',text:'original'}],plugins:[plugin],update};
+function sign(s){const signedState=JSON.stringify(s);return {signedState,stateSignature:store.signing.sign('state:v2:'+signedState)};}
+const valid=sign(state);
+state.update.allowSkip=!state.update.allowSkip;
+console.log(JSON.stringify({valid,badUpdate:sign(state),key:state.signingPublicKey}));
+store.db.close();
+""",
+        tmp.path,
+      ], stdoutEncoding: utf8);
+      expect(proc.exitCode, 0, reason: proc.stderr.toString());
+      final sample = jsonDecode(
+        proc.stdout.toString().trim().split('\n').last,
+      ) as Map<String, dynamic>;
+      final valid = sample['valid'] as Map<String, dynamic>;
+      Future<CentralDeviceStateSnapshot> parse(Map<String, dynamic> raw) =>
+          CentralControlRepository.parseDeviceStatePayload(
+            serverUrl: 'http://localhost',
+            deviceToken: 'token',
+            pinnedSigningPublicKey: sample['key'] as String,
+            raw: raw,
+          );
+      final snap = await parse(valid);
+      expect(snap.config.announcements.single.text, 'original');
+      expect(
+        snap.config.updateDirective.release!.assets.single.name,
+        'app.tar.gz',
+      );
+      await expectLater(
+        parse({...valid, 'stateSignature': ''}),
+        throwsException,
+      );
+      for (final part in [
+        'allowNodePlugins',
+        'original',
+        'dock:page',
+        'app.tar.gz',
+      ]) {
+        await expectLater(
+          parse({
+            ...valid,
+            'signedState': (valid['signedState'] as String).replaceFirst(
+              part,
+              'changed',
+            ),
+          }),
+          throwsException,
+        );
+      }
+      await expectLater(
+        parse(sample['badUpdate'] as Map<String, dynamic>),
+        throwsException,
+      );
+    },
+  );
+}

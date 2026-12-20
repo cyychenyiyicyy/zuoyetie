@@ -10,7 +10,7 @@ import '../../../core/theme/zuoyetie_tokens.dart';
 /// - Stage 2: Logo smoothly shrinks & slides left to yield seat for app name
 /// - Stage 3: Bold dark carousel (`通知帖 → 课表帖 → 公告帖 → 作业帖`, ~0.5s each), settling on `作业帖`
 /// - Stage 4: Green MD3 CircularProgressIndicator below Logo+Name bound to REAL [isReady]
-/// - Bottom signature: offline bundled circular GitHub avatar (`assets/icons/author_avatar.png`) + `HidaTerm`
+/// - Bottom signature: bundled application mark (`assets/icons/icon128.png`) + `HidaTerm`
 /// - Tap anywhere to skip once [isReady]; honors `disableAnimations` reduced-motion accessibility.
 class ZuoyetieSplashOverlay extends StatefulWidget {
   const ZuoyetieSplashOverlay({
@@ -166,9 +166,10 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
     final double logoScale = _logoVisible ? 1.0 : 0.86;
 
     return FadeTransition(
-      opacity: Tween<double>(begin: 1.0, end: 0.0).animate(
-        CurvedAnimation(parent: _exitCtrl, curve: Curves.easeOutCubic),
-      ),
+      opacity: Tween<double>(
+        begin: 1.0,
+        end: 0.0,
+      ).animate(CurvedAnimation(parent: _exitCtrl, curve: Curves.easeOutCubic)),
       child: GestureDetector(
         key: const ValueKey('zuoyetie-splash-overlay'),
         behavior: HitTestBehavior.opaque,
@@ -224,7 +225,10 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
                                           switchInCurve: Curves.easeOutCubic,
                                           switchOutCurve: Curves.easeInCubic,
                                           transitionBuilder:
-                                              (Widget child, Animation<double> anim) {
+                                              (
+                                                Widget child,
+                                                Animation<double> anim,
+                                              ) {
                                                 final slide = Tween<Offset>(
                                                   begin: const Offset(0, 0.35),
                                                   end: Offset.zero,
@@ -291,7 +295,7 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
                         children: <Widget>[
                           ClipOval(
                             child: Image.asset(
-                              'assets/icons/author_avatar.png',
+                              'assets/icons/icon128.png',
                               width: 22,
                               height: 22,
                               fit: BoxFit.cover,

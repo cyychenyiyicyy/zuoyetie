@@ -12,13 +12,24 @@ import '../../domain/repositories/update_repository.dart';
 /// GitHub Releases updater with preview-channel toggle, domestic acceleration
 /// mirror fallback, streaming in-app download + SHA-256 verification, and
 /// legacy Ed25519 signed-manifest verification.
+Future<Hash> fileSha256(File file) async {
+  final sink = Sha256().newHashSink();
+  await for (final chunk in file.openRead()) {
+    sink.add(chunk);
+  }
+  sink.close();
+  return sink.hash();
+}
+
 class SignedUpdateRepository implements UpdateRepository {
   SignedUpdateRepository({
     this.hotAssetsDirProvider,
     http.Client? client,
+    this.releasePublicKey = AppConstants.updateEd25519PubKeyBase64,
   }) : _client = client ?? http.Client();
 
   final Future<String?> Function()? hotAssetsDirProvider;
+  final String releasePublicKey;
   final http.Client _client;
   final Ed25519 _ed25519 = Ed25519();
 
@@ -53,10 +64,7 @@ class SignedUpdateRepository implements UpdateRepository {
       addPrefix('自定义加速节点', customMirror);
     }
     for (var i = 0; i < AppConstants.updateAccelerationMirrors.length; i++) {
-      addPrefix(
-        '加速节点 ${i + 1}',
-        AppConstants.updateAccelerationMirrors[i],
-      );
+      addPrefix('加速节点 ${i + 1}', AppConstants.updateAccelerationMirrors[i]);
     }
     out.add((label: 'GitHub 直连（回退）', url: cleanRaw));
     return out;
@@ -83,10 +91,7 @@ class SignedUpdateRepository implements UpdateRepository {
       final sigBytes = base64Decode(sig.sig);
       final payloadBytes = utf8.encode(manifest.canonicalSignaturePayload());
 
-      final publicKey = SimplePublicKey(
-        pubKeyBytes,
-        type: KeyPairType.ed25519,
-      );
+      final publicKey = SimplePublicKey(pubKeyBytes, type: KeyPairType.ed25519);
       return await _ed25519.verify(
         payloadBytes,
         signature: Signature(sigBytes, publicKey: publicKey),
@@ -151,9 +156,8 @@ class SignedUpdateRepository implements UpdateRepository {
 
       return UpdateCheckResult(
         hasUpdate: hasNewer,
-        signatureVerified: selected.platformAssets.any(
-          (a) => a.sha256Url.isNotEmpty,
-        ),
+        signatureVerified:
+            false, // Verified only after downloading the detached signature.
         currentVersion: AppConstants.appVersion,
         latestVersion: latestVer,
         releaseUrl: selected.htmlUrl,
@@ -195,6 +199,16 @@ class SignedUpdateRepository implements UpdateRepository {
     await dir.create(recursive: true);
 
     final safeName = p.basename(asset.name);
+    if (safeName.isEmpty ||
+        safeName != asset.name ||
+        safeName.contains('\\') ||
+        safeName.contains('..')) {
+      throw Exception('安装包名称异常');
+    }
+    if (asset.serverDownloadUrl.isNotEmpty &&
+        !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(asset.expectedSha256)) {
+      throw Exception('集控安装包缺少摘要');
+    }
     final finalPath = p.join(dir.path, safeName);
     final partPath = '$finalPath.part';
     final candidates = <({String label, String url, bool sendAuth})>[];
@@ -263,8 +277,7 @@ class SignedUpdateRepository implements UpdateRepository {
     }
 
     final partFile = File(partPath);
-    final bytes = await partFile.readAsBytes();
-    final digest = await Sha256().hash(bytes);
+    final digest = await fileSha256(partFile);
     final actualHex = _bytesToHex(digest.bytes);
 
     String? expectedHex = asset.expectedSha256.trim().isNotEmpty
@@ -288,17 +301,44 @@ class SignedUpdateRepository implements UpdateRepository {
       throw Exception('安装包 SHA-256 校验失败，已自动清理损坏文件，请重新下载');
     }
 
+    if (serverSigningPublicKey.isEmpty && !downloadedFromCentral) {
+      try {
+        final signature = await _client
+            .get(Uri.parse('${asset.downloadUrl}.sig'))
+            .timeout(const Duration(seconds: 15));
+        if (signature.statusCode != 200 ||
+            !await _ed25519.verify(
+              utf8.encode('release:v2:$safeName:$actualHex'),
+              signature: Signature(
+                base64Decode(signature.body.trim()),
+                publicKey: SimplePublicKey(
+                  base64Decode(releasePublicKey),
+                  type: KeyPairType.ed25519,
+                ),
+              ),
+            )) {
+          throw const FormatException();
+        }
+      } catch (_) {
+        await partFile.delete();
+        throw Exception('公开版更新缺少有效的 Ed25519 签名，已保留当前版本');
+      }
+    }
     // F3: When downloaded from LAN HTTP Central Control server with a pinned public key,
     // verify the server's Ed25519 signature over `asset:<assetId>:<sha256>` when header is present.
-    if (downloadedFromCentral &&
-        serverSigningPublicKey.trim().isNotEmpty &&
-        assetId.trim().isNotEmpty &&
-        serverSigHeader != null &&
-        serverSigHeader.trim().isNotEmpty) {
+    if (downloadedFromCentral) {
+      if (serverSigningPublicKey.isEmpty ||
+          assetId.isEmpty ||
+          serverSigHeader == null ||
+          serverSigHeader.trim().isEmpty) {
+        await partFile.delete();
+        throw Exception('安装包缺少集控签名');
+      }
       try {
         final pkBytes = base64Decode(serverSigningPublicKey.trim());
         final sigBytes = base64Decode(serverSigHeader.trim());
-        final ok = pkBytes.length == 32 &&
+        final ok =
+            pkBytes.length == 32 &&
             sigBytes.length == 64 &&
             await _ed25519.verify(
               utf8.encode('asset:${assetId.trim()}:${actualHex.toLowerCase()}'),
@@ -344,9 +384,12 @@ class SignedUpdateRepository implements UpdateRepository {
     final req = http.Request('GET', Uri.parse(url));
     req.headers['User-Agent'] = 'Zuoyetie-Updater/${AppConstants.appVersion}';
     if (bearerToken.trim().isNotEmpty) {
+      req.followRedirects = false;
       req.headers['Authorization'] = 'Bearer ${bearerToken.trim()}';
     }
-    final streamed = await _client.send(req).timeout(const Duration(seconds: 25));
+    final streamed = await _client
+        .send(req)
+        .timeout(const Duration(seconds: 25));
     if (streamed.statusCode != 200) {
       await streamed.stream.drain<void>();
       throw Exception('HTTP ${streamed.statusCode}');
@@ -372,11 +415,14 @@ class SignedUpdateRepository implements UpdateRepository {
         if (isCancelled?.call() ?? false) {
           throw const UpdateCancelledException();
         }
+        if (received + chunk.length >
+            (expectedSize > 0 ? expectedSize : 512 * 1024 * 1024)) {
+          throw Exception('安装包超过预期大小');
+        }
         sink.add(chunk);
         received += chunk.length;
         final elapsedMs = sw.elapsedMilliseconds;
-        if (elapsedMs - lastEmitMs >= 120 ||
-            (total > 0 && received >= total)) {
+        if (elapsedMs - lastEmitMs >= 120 || (total > 0 && received >= total)) {
           lastEmitMs = elapsedMs;
           final speed = elapsedMs > 0 ? received * 1000.0 / elapsedMs : 0.0;
           onProgress?.call(
@@ -412,15 +458,7 @@ class SignedUpdateRepository implements UpdateRepository {
   }) async {
     final cleanRaw = rawShaUrl.trim();
     if (cleanRaw.isEmpty) return null;
-    final urls = <String>[
-      cleanRaw,
-      if (useMirror)
-        ...buildCandidateUrls(
-          cleanRaw,
-          useMirror: true,
-          customMirror: customMirror,
-        ).map((e) => e.url).where((u) => u != cleanRaw),
-    ];
+    final urls = <String>[cleanRaw];
     for (final url in urls) {
       try {
         final res = await _client
@@ -443,15 +481,7 @@ class SignedUpdateRepository implements UpdateRepository {
   }) async {
     const apiUrl =
         'https://api.github.com/repos/${AppConstants.githubOwner}/${AppConstants.githubRepo}/releases?per_page=15';
-    final urls = <String>[
-      apiUrl,
-      if (useMirror)
-        ...buildCandidateUrls(
-          apiUrl,
-          useMirror: true,
-          customMirror: customMirror,
-        ).map((e) => e.url).where((u) => u != apiUrl),
-    ];
+    final urls = <String>[apiUrl];
 
     for (final url in urls) {
       try {
@@ -537,14 +567,9 @@ class SignedUpdateRepository implements UpdateRepository {
       if (lower.contains('screenshot') || lower.contains('-ui-')) continue;
 
       final matchesOs = os == 'windows'
-          ? (lower.endsWith('.exe') ||
-                (lower.contains('windows') && lower.endsWith('.zip')))
-          : os == 'linux'
-          ? (lower.endsWith('.deb') ||
-                lower.endsWith('.tar.gz') ||
-                lower.endsWith('.appimage'))
-          : false;
-      if (!matchesOs) continue;
+          ? lower.contains('windows') && lower.endsWith('.zip')
+          : os == 'linux' && lower.endsWith('.tar.gz');
+      if (!matchesOs || !shaByName.containsKey(name)) continue;
       platformAssets.add(
         UpdateReleaseAsset(
           name: name,
@@ -555,20 +580,8 @@ class SignedUpdateRepository implements UpdateRepository {
       );
     }
 
-    // Prefer installer (.exe on Windows, .deb before .tar.gz on Linux) and newest run ID
-    platformAssets.sort((a, b) {
-      int rank(String name) {
-        final l = name.toLowerCase();
-        if (os == 'windows') return l.endsWith('.exe') ? 0 : 1;
-        if (l.endsWith('.deb')) return 0;
-        if (l.endsWith('.tar.gz')) return 1;
-        return 2;
-      }
-
-      final r = rank(a.name).compareTo(rank(b.name));
-      if (r != 0) return r;
-      return b.name.compareTo(a.name);
-    });
+    if (platformAssets.isEmpty) return null;
+    platformAssets.sort((a, b) => b.name.compareTo(a.name));
 
     var versionLabel = tagName.startsWith('v') || tagName.startsWith('V')
         ? tagName.substring(1)
@@ -578,9 +591,8 @@ class SignedUpdateRepository implements UpdateRepository {
     // For rolling `preview-latest` tag, derive version from newest asset filename if available
     if (tagName.toLowerCase() == 'preview-latest' &&
         platformAssets.isNotEmpty) {
-      final m = RegExp(r'(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)').firstMatch(
-        platformAssets.first.name,
-      );
+      final m = RegExp(r'(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)')
+          .firstMatch(platformAssets.first.name);
       if (m != null) {
         comparable = m.group(1)!;
         versionLabel = '$comparable (preview)';

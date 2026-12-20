@@ -7,8 +7,10 @@ import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../domain/entities/homework_db.dart';
 import '../../../domain/entities/plugin_models.dart';
 
-typedef PluginActionCallback =
-    void Function(String actionId, Map<String, dynamic> params);
+typedef PluginActionCallback = void Function(
+  String actionId,
+  Map<String, dynamic> params,
+);
 
 /// Rich Material Design 3 declarative UI renderer supporting 28+ native components
 /// (layout grids, tabs, accordions, tables, timelines, live countdowns, bar charts,
@@ -139,8 +141,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
             }
             final rows = <List<(int, PluginUiNode)>>[];
             for (var i = 0; i < n.children.length; i += cols) {
-              final end =
-                  i + cols > n.children.length ? n.children.length : i + cols;
+              final end = i + cols > n.children.length
+                  ? n.children.length
+                  : i + cols;
               rows.add(<(int, PluginUiNode)>[
                 for (var j = i; j < end; j++) (j, n.children[j]),
               ]);
@@ -228,7 +231,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
-          onTap: actionId.isNotEmpty ? () => _emitAction(actionId, params) : null,
+          onTap: actionId.isNotEmpty
+              ? () => _emitAction(actionId, params)
+              : null,
           leading: n.props['icon'] != null
               ? Icon(
                   resolvePluginIcon(n.props['icon']?.toString()),
@@ -246,7 +251,11 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
                 )
               : null,
           trailing: n.props['badge'] != null
-              ? _buildBadge(t, _txt(n.props['badge']), tone: n.props['tone']?.toString())
+              ? _buildBadge(
+                  t,
+                  _txt(n.props['badge']),
+                  tone: n.props['tone']?.toString(),
+                )
               : null,
         );
 
@@ -260,6 +269,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
         return _buildTimeline(t, n);
 
       case 'countdown':
+        if (!widget.plugin.hasPermission('timer:schedule')) {
+          return _buildPermissionBlockedBox(t, '需要 timer:schedule 权限');
+        }
         return _LiveCountdownCard(
           title: _txt(n.props['title']),
           subtitle: _txt(n.props['subtitle']),
@@ -403,11 +415,15 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
               ChoiceChip(
                 avatar: n.children[i].props['icon'] != null
                     ? Icon(
-                        resolvePluginIcon(n.children[i].props['icon']?.toString()),
+                        resolvePluginIcon(
+                          n.children[i].props['icon']?.toString(),
+                        ),
                         size: 16,
                       )
                     : null,
-                label: Text(_txt(n.children[i].props['label'] ?? '标签 ${i + 1}')),
+                label: Text(
+                  _txt(n.children[i].props['label'] ?? '标签 ${i + 1}'),
+                ),
                 selected: current == i,
                 onSelected: (_) => setState(() => _tabIndices[path] = i),
               ),
@@ -436,14 +452,20 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
         child: ExpansionTile(
           initiallyExpanded: n.props['expanded'] == true,
           leading: n.props['icon'] != null
-              ? Icon(resolvePluginIcon(n.props['icon']?.toString()), color: t.primary)
+              ? Icon(
+                  resolvePluginIcon(n.props['icon']?.toString()),
+                  color: t.primary,
+                )
               : null,
           title: Text(
             _txt(n.props['title']),
             style: TextStyle(fontWeight: FontWeight.w700, color: t.onSurface),
           ),
           subtitle: n.props['subtitle'] != null
-              ? Text(_txt(n.props['subtitle']), style: TextStyle(color: t.onSurfaceVariant))
+              ? Text(
+                  _txt(n.props['subtitle']),
+                  style: TextStyle(color: t.onSurfaceVariant),
+                )
               : null,
           childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           children: <Widget>[
@@ -472,7 +494,10 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
           for (var i = 0; i < items.length; i++) ...<Widget>[
             if (items[i] is Map<dynamic, dynamic>)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
                 child: Row(
                   children: <Widget>[
                     Text(
@@ -502,7 +527,10 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
                 ),
               ),
             if (i < items.length - 1)
-              Divider(height: 1, color: t.outlineVariant.withValues(alpha: 0.4)),
+              Divider(
+                height: 1,
+                color: t.outlineVariant.withValues(alpha: 0.4),
+              ),
           ],
         ],
       ),
@@ -605,7 +633,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
                   fontSize: 13,
                   fontWeight: FontWeight.w800,
                   color: status == 'active' ? t.primary : t.onSurfaceVariant,
-                  fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
                 ),
               ),
             ),
@@ -641,7 +671,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: status == 'active'
-                      ? t.primaryContainer.withValues(alpha: t.isDark ? 0.32 : 0.45)
+                      ? t.primaryContainer.withValues(
+                          alpha: t.isDark ? 0.32 : 0.45,
+                        )
                       : t.surfaceContainer,
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -661,7 +693,10 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
                       const SizedBox(height: 3),
                       Text(
                         _txt(item['subtitle']),
-                        style: TextStyle(fontSize: 12.5, color: t.onSurfaceVariant),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: t.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ],
@@ -736,7 +771,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
                       fontSize: 12.5,
                       fontWeight: FontWeight.w800,
                       color: t.primary,
-                      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                      fontFeatures: const <FontFeature>[
+                        FontFeature.tabularFigures(),
+                      ],
                     ),
                   ),
                 ),
@@ -906,7 +943,8 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
     final storageVal = storageKey != null
         ? widget.controller.currentStorageFor(widget.plugin)[storageKey]
         : null;
-    final val = (_formValues[name] ?? storageVal ?? n.props['defaultValue']) == true;
+    final val =
+        (_formValues[name] ?? storageVal ?? n.props['defaultValue']) == true;
     return SwitchListTile(
       contentPadding: EdgeInsets.zero,
       title: Text(
@@ -914,7 +952,10 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
         style: TextStyle(fontWeight: FontWeight.w700, color: t.onSurface),
       ),
       subtitle: n.props['subtitle'] != null
-          ? Text(_txt(n.props['subtitle']), style: TextStyle(color: t.onSurfaceVariant))
+          ? Text(
+              _txt(n.props['subtitle']),
+              style: TextStyle(color: t.onSurfaceVariant),
+            )
           : null,
       value: val,
       onChanged: (next) {
@@ -931,8 +972,12 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
 
   Widget _buildSliderInput(ZuoyetieTokens t, PluginUiNode n, String path) {
     final name = (n.props['name'] ?? path).toString();
-    final min = n.props['min'] is num ? (n.props['min'] as num).toDouble() : 0.0;
-    final max = n.props['max'] is num ? (n.props['max'] as num).toDouble() : 100.0;
+    final min = n.props['min'] is num
+        ? (n.props['min'] as num).toDouble()
+        : 0.0;
+    final max = n.props['max'] is num
+        ? (n.props['max'] as num).toDouble()
+        : 100.0;
     final safeMax = max > min ? max : min + 1.0;
     final raw = _formValues[name] ?? n.props['defaultValue'] ?? min;
     final current = (raw is num ? raw.toDouble() : min).clamp(min, safeMax);
@@ -944,7 +989,10 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
             Expanded(
               child: Text(
                 _txt(n.props['label']),
-                style: TextStyle(fontWeight: FontWeight.w700, color: t.onSurface),
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: t.onSurface,
+                ),
               ),
             ),
             Text(
@@ -970,8 +1018,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
         : const <dynamic>[];
     final opts = rawOpts.map(PluginSettingOption.fromJson).toList();
     if (opts.isEmpty) return const SizedBox.shrink();
-    final cur = (_formValues[name] ?? n.props['defaultValue'] ?? opts.first.value)
-        .toString();
+    final cur =
+        (_formValues[name] ?? n.props['defaultValue'] ?? opts.first.value)
+            .toString();
     final valid = opts.any((o) => o.value == cur) ? cur : opts.first.value;
     return Row(
       children: <Widget>[
@@ -1003,7 +1052,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
     final rawItems = n.props['items'] is List<dynamic>
         ? n.props['items'] as List<dynamic>
         : const <dynamic>[];
-    final checkedRaw = widget.controller.currentStorageFor(widget.plugin)[storageKey];
+    final checkedRaw = widget.controller.currentStorageFor(
+      widget.plugin,
+    )[storageKey];
     final checkedIds = checkedRaw is List
         ? checkedRaw.map((e) => e.toString()).toSet()
         : <String>{};
@@ -1013,7 +1064,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
           Builder(
             builder: (_) {
               final raw = rawItems[i];
-              final id = raw is Map ? (raw['id'] ?? 'item-$i').toString() : 'item-$i';
+              final id = raw is Map
+                  ? (raw['id'] ?? 'item-$i').toString()
+                  : 'item-$i';
               final label = raw is Map ? _txt(raw['label']) : _txt(raw);
               final sub = raw is Map && raw['subtitle'] != null
                   ? _txt(raw['subtitle'])
@@ -1032,12 +1085,18 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
                   ),
                 ),
                 subtitle: sub.isNotEmpty
-                    ? Text(sub, style: TextStyle(fontSize: 12, color: t.onSurfaceVariant))
+                    ? Text(
+                        sub,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: t.onSurfaceVariant,
+                        ),
+                      )
                     : null,
-                onChanged: (_) => _emitAction('toggleChecklistItem', <String, dynamic>{
-                  'storageKey': storageKey,
-                  'itemId': id,
-                }),
+                onChanged: (_) => _emitAction(
+                  'toggleChecklistItem',
+                  <String, dynamic>{'storageKey': storageKey, 'itemId': id},
+                ),
               );
             },
           ),
@@ -1246,8 +1305,14 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
     final tone = (n.props['tone'] ?? 'primary').toString();
     final (Color bg, Color fg) = switch (tone) {
       'error' => (t.errorContainer.withValues(alpha: 0.55), t.error),
-      'tertiary' => (t.tertiaryContainer.withValues(alpha: 0.55), t.onTertiaryContainer),
-      _ => (t.primaryContainer.withValues(alpha: t.isDark ? 0.35 : 0.55), t.primary),
+      'tertiary' => (
+        t.tertiaryContainer.withValues(alpha: 0.55),
+        t.onTertiaryContainer,
+      ),
+      _ => (
+        t.primaryContainer.withValues(alpha: t.isDark ? 0.35 : 0.55),
+        t.primary,
+      ),
     };
     return Container(
       padding: const EdgeInsets.all(14),
@@ -1312,11 +1377,7 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
       ),
       child: Text(
         label,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          color: fg,
-        ),
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: fg),
       ),
     );
   }
@@ -1342,11 +1403,19 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
     }
     if (variant == 'outlined') {
       return icon != null
-          ? OutlinedButton.icon(onPressed: handle, icon: icon, label: Text(label))
+          ? OutlinedButton.icon(
+              onPressed: handle,
+              icon: icon,
+              label: Text(label),
+            )
           : OutlinedButton(onPressed: handle, child: Text(label));
     }
     return icon != null
-        ? FilledButton.tonalIcon(onPressed: handle, icon: icon, label: Text(label))
+        ? FilledButton.tonalIcon(
+            onPressed: handle,
+            icon: icon,
+            label: Text(label),
+          )
         : FilledButton.tonal(onPressed: handle, child: Text(label));
   }
 
@@ -1562,7 +1631,9 @@ class _LiveCountdownCardState extends State<_LiveCountdownCard> {
                     fontSize: 34,
                     fontWeight: FontWeight.w900,
                     color: t.primary,
-                    fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 4),

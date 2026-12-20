@@ -17,6 +17,7 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
     _webdav = WebDavSyncRepository(client: _client);
   }
   final http.Client _client;
+  String? _lastTag, _lastUrl, _lastAuth, _lastPayload;
   late final WebDavSyncRepository _webdav;
   void close() => _client.close();
 
@@ -145,8 +146,10 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
           final baseOrder = baseList.map((e) => e.id).toList();
           final localOrder = localList.map((e) => e.id).toList();
           final remoteOrder = remoteList.map((e) => e.id).toList();
-          final remoteOrderChanged = jsonEncode(remoteOrder) != jsonEncode(baseOrder);
-          final localOrderChanged = jsonEncode(localOrder) != jsonEncode(baseOrder);
+          final remoteOrderChanged =
+              jsonEncode(remoteOrder) != jsonEncode(baseOrder);
+          final localOrderChanged =
+              jsonEncode(localOrder) != jsonEncode(baseOrder);
           final ordered = <HomeworkItem>[];
           if (localOrderChanged && !remoteOrderChanged) {
             final remaining = Map<String, HomeworkItem>.from(result);
@@ -284,14 +287,12 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
     required String url,
     required String bearerToken,
     Map<String, dynamic>? body,
+    String? etag,
   }) {
-    final req =
-        http.Request(
-            body == null ? 'GET' : 'PUT',
-            Uri.parse(url),
-          )
-          ..followRedirects = false
-          ..headers['Authorization'] = 'Bearer $bearerToken';
+    final req = http.Request(body == null ? 'GET' : 'PUT', Uri.parse(url))
+      ..followRedirects = false
+      ..headers['Authorization'] = 'Bearer $bearerToken';
+    if (etag != null) req.headers['If-None-Match'] = etag;
     if (body != null) {
       req.headers['Content-Type'] = 'application/json';
       req.bodyBytes = utf8.encode(jsonEncode(body));
@@ -359,7 +360,18 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
         final response = await _requestEndpoint(
           url: endpointUrl,
           bearerToken: bearerToken,
+          etag:
+              attempt == 0 &&
+                  _lastUrl == endpointUrl &&
+                  _lastAuth == bearerToken &&
+                  _lastPayload == computeSyncHash(db) &&
+                  config.baseline.isNotEmpty
+              ? _lastTag
+              : null,
         );
+        if (response.statusCode == 304) {
+          return CloudSyncResult(ok: true, message: labelPrefix, mergedDb: db);
+        }
         if (response.statusCode != 200) return _failure(response.statusCode);
         final raw = jsonDecode(utf8.decode(response.bodyBytes));
         if (raw is! Map<String, dynamic> ||
@@ -389,6 +401,10 @@ class ServerCloudSyncRepository implements CloudSyncRepository {
         }
         // M15: In read-only mode, record the remote server snapshot as baseline
         // (never pretend un-uploaded local drafts were accepted by the server).
+        _lastUrl = endpointUrl;
+        _lastAuth = bearerToken;
+        _lastPayload = computeSyncHash(merged);
+        _lastTag = uploaded || readOnly ? null : response.headers['etag'];
         final agreedBaseline = readOnly && !uploaded ? payload(remote) : next;
         final parts = <String>[
           labelPrefix,

@@ -394,7 +394,9 @@ class _StudioState extends ConsumerState<CardStudio> {
         codec.dispose();
       }
     } catch (_) {
-      if (mounted) setState(() => error = '无法载入，请选用 15 MB 以内的有效 PNG/JPG/WebP 图片。');
+      if (mounted) {
+        setState(() => error = '无法载入，请选用 15 MB 以内的有效 PNG/JPG/WebP 图片。');
+      }
     }
   }
 
@@ -670,9 +672,7 @@ class _StudioState extends ConsumerState<CardStudio> {
           label: Text(importing ? '正在导入…' : '上传本地贴纸'),
         ),
         const SizedBox(height: 8),
-        Expanded(
-          child: SingleChildScrollView(child: gallery),
-        ),
+        Expanded(child: SingleChildScrollView(child: gallery)),
       ],
     );
   }
@@ -1034,7 +1034,9 @@ class _StudioState extends ConsumerState<CardStudio> {
   Widget _buildMultiPartInspector(ZuoyetieTokens t, CardStyle currentDraft) {
     final partsList = _selectedParts.toList();
     final firstStyle = currentDraft.elements[partsList.first]!;
-    final allVisible = partsList.every((p) => currentDraft.elements[p]!.visible);
+    final allVisible = partsList.every(
+      (p) => currentDraft.elements[p]!.visible,
+    );
     final allBold = partsList.every((p) => currentDraft.elements[p]!.bold);
     final allLocked = partsList.every((p) => currentDraft.elements[p]!.locked);
 
@@ -1081,7 +1083,10 @@ class _StudioState extends ConsumerState<CardStudio> {
                   for (final p in partsList)
                     Chip(
                       visualDensity: VisualDensity.compact,
-                      label: Text(p.label, style: const TextStyle(fontSize: 12)),
+                      label: Text(
+                        p.label,
+                        style: const TextStyle(fontSize: 12),
+                      ),
                       onDeleted: () => selectPart(p, forceToggle: true),
                     ),
                 ],
@@ -1576,8 +1581,8 @@ class _StudioState extends ConsumerState<CardStudio> {
                                                     var next = draft;
                                                     for (final member
                                                         in _selectedParts) {
-                                                      final cur =
-                                                          next.elements[member]!;
+                                                      final cur = next
+                                                          .elements[member]!;
                                                       next = next.placePart(
                                                         member,
                                                         x: cur.x + dx,
@@ -1728,7 +1733,8 @@ class _StudioState extends ConsumerState<CardStudio> {
                                               onPressed: () => setState(
                                                 () => draft =
                                                     draft.change('texture', .32)
-                                                      ..image = null,
+                                                      ..image = null
+                                                      ..imageFile = null,
                                               ),
                                               child: const Text('移除图片'),
                                             ),
@@ -1812,8 +1818,8 @@ class _StudioState extends ConsumerState<CardStudio> {
                                         isExpanded: true,
                                         value: p,
                                         items: [
-                                          for (final part in CardPart.values
-                                              .where(
+                                          for (final part
+                                              in CardPart.values.where(
                                                 (v) => v != CardPart.sticker,
                                               ))
                                             DropdownMenuItem(
@@ -1949,9 +1955,7 @@ class _StudioState extends ConsumerState<CardStudio> {
                     onPressed: saving || importing ? null : save,
                     icon: const Icon(Icons.check_rounded),
                     label: Text(
-                      _isBatchSubjects
-                          ? '保存并应用到 ${_targets.length} 科'
-                          : '保存样式',
+                      _isBatchSubjects ? '保存并应用到 ${_targets.length} 科' : '保存样式',
                     ),
                   ),
                 ],
@@ -2176,10 +2180,7 @@ class _StudioActionCard extends StatelessWidget {
                       subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: t.onSurfaceVariant,
-                      ),
+                      style: TextStyle(fontSize: 11, color: t.onSurfaceVariant),
                     ),
                   ],
                 ),
@@ -2318,12 +2319,7 @@ class _BuiltinStickerGallery extends StatelessWidget {
                     borderRadius: BorderRadius.circular(14),
                     color: b.bgForTheme(themeId),
                   ),
-                  child: Image.asset(
-                    b.stickerAsset,
-                    fit: BoxFit.contain,
-                    cacheWidth: 96,
-                    filterQuality: FilterQuality.low,
-                  ),
+                  child: b.sticker(),
                 ),
               ),
             ),

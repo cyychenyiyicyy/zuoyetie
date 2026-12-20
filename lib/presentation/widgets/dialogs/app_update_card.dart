@@ -81,7 +81,7 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
   }
 
   Future<void> _checkUpdates(UpdatePrefs prefs) async {
-    if (_checking || _downloading) return;
+    if (_checking || _downloading || _installing) return;
     setState(() {
       _checking = true;
       _downloadError = '';
@@ -92,16 +92,31 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
     UpdateCheckResult? managedRes;
     if (control.isActive) {
       await ref.read(centralControlControllerProvider.notifier).refreshState();
-      managedRes = ref
+      if (!mounted) return;
+      managedRes = await ref
           .read(centralControlControllerProvider.notifier)
           .buildManagedUpdateCheckResult();
     }
-    final res = managedRes ??
-        await ref.read(updateRepositoryProvider).checkForUpdates(
-          includePreRelease: prefs.checkPreview,
-          useMirror: prefs.useMirror,
-          customMirror: prefs.customMirror,
-        );
+    if (!mounted) return;
+    if (control.isActive && managedRes == null) {
+      setState(() {
+        _checking = false;
+        _result = null;
+        _selectedAsset = null;
+        _downloadError = '集控暂未提供通过签名验证的用户版更新，请检查网络或联系管理员。';
+      });
+      showZuoyetieSnackBar(context, _downloadError, isError: true);
+      return;
+    }
+    final res =
+        managedRes ??
+        await ref
+            .read(updateRepositoryProvider)
+            .checkForUpdates(
+              includePreRelease: prefs.checkPreview,
+              useMirror: prefs.useMirror,
+              customMirror: prefs.customMirror,
+            );
     if (!mounted) return;
     setState(() {
       _checking = false;
@@ -122,12 +137,12 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
     final dataDir = await ref
         .read(homeworkRepositoryProvider)
         .getDataDirectoryPath();
-    return p.join(dataDir, 'updates');
+    return p.join(dataDir, 'updates', 'manual');
   }
 
   Future<void> _startDownload(UpdatePrefs prefs) async {
     final asset = _selectedAsset ?? _result?.recommendedAsset;
-    if (asset == null || _downloading) return;
+    if (asset == null || _downloading || _installing) return;
 
     final control = ref.read(homeworkControllerProvider).db.control;
     setState(() {
@@ -154,6 +169,16 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
             destinationDir: destDir,
             useMirror: prefs.useMirror,
             customMirror: prefs.customMirror,
+            assetId:
+                control.updateDirective.release?.assets
+                    .where(
+                      (a) =>
+                          a.name == asset.name &&
+                          a.sha256 == asset.expectedSha256,
+                    )
+                    .firstOrNull
+                    ?.id ??
+                '',
             authBearerToken: control.isActive ? control.deviceToken : '',
             preferServerDownload: control.isActive
                 ? control.updateDirective.preferServerDownload
@@ -173,6 +198,10 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
         _downloading = false;
         _downloaded = result;
       });
+      if (_result?.hasUpdate == true && !_cancelRequested) {
+        await _launchInstaller(result.filePath);
+        return;
+      }
       showZuoyetieSnackBar(
         context,
         result.sha256Verified
@@ -190,6 +219,9 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
     } catch (e) {
       if (!mounted) return;
       final msg = e.toString().replaceFirst('Exception: ', '');
+      ref
+          .read(centralControlControllerProvider.notifier)
+          .reportUpdate('手动下载失败 · $msg');
       setState(() {
         _downloading = false;
         _downloadError = msg;
@@ -204,12 +236,33 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
     final shell = ref.read(desktopShellControllerProvider.notifier);
     setState(() => _installing = true);
     try {
-      await prepareInstaller(filePath);
+      final cfg = ref.read(homeworkControllerProvider).db.control;
+      if (cfg.isActive) {
+        final manager = ref.read(centralControlControllerProvider.notifier);
+        await manager.refreshState();
+        final fresh = await manager.buildManagedUpdateCheckResult();
+        if (fresh == null ||
+            fresh.latestVersion != _result!.latestVersion ||
+            !fresh.platformAssets.any(
+              (a) => a.expectedSha256 == _downloaded!.sha256Hex,
+            )) {
+          throw Exception('集控更新已撤回或变更');
+        }
+      }
+      await ref.read(homeworkControllerProvider.notifier).flushPendingWrites();
+      await prepareInstaller(
+        filePath,
+        sha256: _downloaded!.sha256Hex,
+        version: _result!.latestVersion,
+      );
       await shell.quitForInstall();
     } catch (e) {
       if (mounted) {
+        ref
+            .read(centralControlControllerProvider.notifier)
+            .reportUpdate('手动安装失败 · $e');
         setState(() => _installing = false);
-        showZuoyetieSnackBar(context, '无法交接安装，请打开下载目录手动安装：$e', isError: true);
+        showZuoyetieSnackBar(context, '更新失败，已保留当前版本。$e', isError: true);
       }
     }
   }
@@ -250,6 +303,7 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
   Widget build(BuildContext context) {
     final hwState = ref.watch(homeworkControllerProvider);
     final prefs = hwState.db.update;
+    final updateState = ref.watch(centralControlControllerProvider);
     final control = hwState.db.control;
     final ctrl = ref.read(homeworkControllerProvider.notifier);
     final t = ZuoyetieTokens.of(context);
@@ -266,6 +320,13 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
+          if (control.isActive && updateState.updateStatus.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(updateState.updateStatus),
+            ),
+          if (res == null && _downloadError.isNotEmpty)
+            Text(_downloadError, style: TextStyle(color: t.error)),
           Row(
             children: <Widget>[
               const Expanded(
@@ -292,7 +353,7 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
               const SizedBox(width: 8),
               FilledButton.tonalIcon(
                 key: const ValueKey('check-update-btn'),
-                onPressed: _checking || _downloading
+                onPressed: _checking || _downloading || _installing
                     ? null
                     : () => _checkUpdates(prefs),
                 icon: _checking
@@ -318,7 +379,11 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
               ),
               child: Row(
                 children: <Widget>[
-                  Icon(Icons.bolt_rounded, size: 17, color: t.onPrimaryContainer),
+                  Icon(
+                    Icons.bolt_rounded,
+                    size: 17,
+                    color: t.onPrimaryContainer,
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -492,6 +557,12 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
                             ],
                           ),
                         ],
+                        if (_installing) ...[
+                          const SizedBox(height: 12),
+                          const LinearProgressIndicator(),
+                          const SizedBox(height: 8),
+                          const Text('正在校验并解压新版，完成后将自动返回看板。启动失败将恢复旧版。'),
+                        ],
                         if (_downloading && _progress != null) ...<Widget>[
                           const SizedBox(height: 12),
                           ClipRRect(
@@ -509,7 +580,7 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
                                   '${_formatBytes(_progress!.receivedBytes)}'
                                   '${_progress!.totalBytes > 0 ? ' / ${_formatBytes(_progress!.totalBytes)}' : ''}'
                                   '${_progress!.bytesPerSecond > 0 ? '  ·  ${_formatSpeed(_progress!.bytesPerSecond)}' : ''}'
-                                  '  ·  ${_progress!.sourceLabel}',
+                                  '  ·  ${_progress!.fraction == 1 ? "正在校验 SHA-256" : _progress!.sourceLabel}',
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: t.onSurfaceVariant,
@@ -568,7 +639,7 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
                                   Icons.install_desktop_rounded,
                                   size: 17,
                                 ),
-                                label: Text(_installing ? '正在退出…' : '退出并安装'),
+                                label: Text(_installing ? '正在检查运行库…' : '退出并安装'),
                               ),
                               OutlinedButton.icon(
                                 onPressed: () => _openContainingFolder(
@@ -580,30 +651,6 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
                                 ),
                                 label: const Text('打开所在目录'),
                               ),
-                              if (Platform.isLinux &&
-                                  _downloaded!.filePath.endsWith('.deb'))
-                                TextButton.icon(
-                                  onPressed: () async {
-                                    await Clipboard.setData(
-                                      ClipboardData(
-                                        text:
-                                            'sudo apt install "${_downloaded!.filePath}"',
-                                      ),
-                                    );
-                                    if (context.mounted) {
-                                      showZuoyetieSnackBar(
-                                        context,
-                                        '已复制终端安装命令',
-                                        icon: Icons.copy_rounded,
-                                      );
-                                    }
-                                  },
-                                  icon: const Icon(
-                                    Icons.copy_rounded,
-                                    size: 16,
-                                  ),
-                                  label: const Text('复制 apt 安装命令'),
-                                ),
                             ],
                           ),
                         ] else if (!_downloading &&
@@ -622,7 +669,7 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
                                     size: 17,
                                   ),
                                   label: Text(
-                                    '应用内下载 (${_formatBytes(activeAsset.size)})',
+                                    '立即更新并自动重启 (${_formatBytes(activeAsset.size)})',
                                   ),
                                 )
                               else

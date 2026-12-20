@@ -146,10 +146,9 @@ class _CentralControlSettingsSectionState
         _stopPolling();
         setState(() {
           _activePairing = null;
-          _errorMsg = res.error ??
-              (res.status == 'rejected'
-                  ? '管理员已拒绝此配对请求'
-                  : '配对码已过期，请重新生成');
+          _errorMsg =
+              res.error ??
+              (res.status == 'rejected' ? '管理员已拒绝此配对请求' : '配对码已过期，请重新生成');
         });
       }
     });
@@ -177,7 +176,9 @@ class _CentralControlSettingsSectionState
       });
     } catch (e) {
       if (mounted) {
-        setState(() => _errorMsg = e.toString().replaceFirst('Exception: ', ''));
+        setState(
+          () => _errorMsg = e.toString().replaceFirst('Exception: ', ''),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -226,7 +227,9 @@ class _CentralControlSettingsSectionState
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _errorMsg = e.toString().replaceFirst('Exception: ', ''));
+        setState(
+          () => _errorMsg = e.toString().replaceFirst('Exception: ', ''),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -255,7 +258,9 @@ class _CentralControlSettingsSectionState
       _startPolling(session);
     } catch (e) {
       if (mounted) {
-        setState(() => _errorMsg = e.toString().replaceFirst('Exception: ', ''));
+        setState(
+          () => _errorMsg = e.toString().replaceFirst('Exception: ', ''),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -318,7 +323,9 @@ class _CentralControlSettingsSectionState
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _errorMsg = e.toString().replaceFirst('Exception: ', ''));
+        setState(
+          () => _errorMsg = e.toString().replaceFirst('Exception: ', ''),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -594,7 +601,9 @@ class _CentralControlSettingsSectionState
                           ? null
                           : () async {
                               await ref
-                                  .read(centralControlControllerProvider.notifier)
+                                  .read(
+                                    centralControlControllerProvider.notifier,
+                                  )
                                   .refreshState();
                               await ref
                                   .read(homeworkControllerProvider.notifier)
@@ -608,10 +617,14 @@ class _CentralControlSettingsSectionState
                               }
                             },
                       icon: const Icon(Icons.sync_rounded, size: 18),
-                      label: Text(ccState.syncingState ? '同步中...' : '立即同步策略与作业'),
+                      label: Text(
+                        ccState.syncingState ? '同步中...' : '立即同步策略与作业',
+                      ),
                     ),
                     OutlinedButton.icon(
-                      onPressed: _busy ? null : () => unawaited(_confirmUnenroll(cfg)),
+                      onPressed: _busy
+                          ? null
+                          : () => unawaited(_confirmUnenroll(cfg)),
                       icon: const Icon(Icons.link_off_rounded, size: 18),
                       label: const Text('退出集控'),
                     ),
@@ -679,16 +692,23 @@ class _CentralControlSettingsSectionState
                 _TakeoverRow(
                   icon: Icons.system_update_alt_rounded,
                   title: '版本更新通道',
-                  status: switch (upd.mode) {
-                    'pinned' =>
-                      '强制指定版本 v${upd.targetVersion}（${upd.preferServerDownload ? '优先集控服务器下载' : 'GitHub'}）',
-                    'latest' =>
-                      '强制更新最新正式版（${upd.preferServerDownload ? '优先集控服务器下载' : 'GitHub'}）',
-                    _ =>
-                      upd.preferServerDownload ? '常规更新（默认优先集控服务器下载）' : '常规更新',
-                  },
-                  active: upd.isForced || upd.preferServerDownload,
+                  status: upd.isForced
+                      ? '${upd.mode == "rollback" ? "回退" : "更新"}至 ${upd.targetVersion.isEmpty ? "集控指定版本" : "v${upd.targetVersion}"} · ${switch (upd.timing) {
+                          "startup" => "下次启动自动安装",
+                          "immediate" => "空闲且在允许时段内自动安装",
+                          "window" => "${upd.windowStart} 至 ${upd.windowEnd} 自动安装",
+                          _ => "需要老师确认",
+                        }}'
+                      : '自动更新已关闭，可手动检查',
+                  active: upd.isForced,
                 ),
+                if (ccState.updateStatus.isNotEmpty)
+                  _TakeoverRow(
+                    icon: Icons.history_rounded,
+                    title: '更新进度与结果',
+                    status: ccState.updateStatus,
+                    active: ccState.updateProgress != null,
+                  ),
               ],
             ),
           ),
@@ -723,8 +743,15 @@ class _CentralControlSettingsSectionState
                     children: <Widget>[
                       for (final tag in lockedTags)
                         Chip(
-                          avatar: Icon(Icons.lock_rounded, size: 15, color: cs.primary),
-                          label: Text(tag, style: const TextStyle(fontSize: 12)),
+                          avatar: Icon(
+                            Icons.lock_rounded,
+                            size: 15,
+                            color: cs.primary,
+                          ),
+                          label: Text(
+                            tag,
+                            style: const TextStyle(fontSize: 12),
+                          ),
                           visualDensity: VisualDensity.compact,
                         ),
                     ],
@@ -738,10 +765,7 @@ class _CentralControlSettingsSectionState
     );
   }
 
-  Widget _buildUnenrolledView(
-    BuildContext context,
-    ColorScheme cs,
-  ) {
+  Widget _buildUnenrolledView(BuildContext context, ColorScheme cs) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -985,7 +1009,9 @@ class _CentralControlSettingsSectionState
                     for (final c in boot.classes)
                       ChoiceChip(
                         label: Text(
-                          c.grade.isNotEmpty ? '${c.grade} · ${c.name}' : c.name,
+                          c.grade.isNotEmpty
+                              ? '${c.grade} · ${c.name}'
+                              : c.name,
                         ),
                         selected: _selectedClassId == c.id,
                         onSelected: (_) =>
@@ -1041,7 +1067,11 @@ class _CentralControlSettingsSectionState
           children: <Widget>[
             Text(
               '最适合教室一体机大屏：无需输入任何授权码或密码。点击生成 6 位配对码后，管理员在手机或电脑后台选中班级一键批准，本机即刻自动完成绑定！',
-              style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant, height: 1.45),
+              style: TextStyle(
+                fontSize: 13,
+                color: cs.onSurfaceVariant,
+                height: 1.45,
+              ),
             ),
             const SizedBox(height: 14),
             TextField(
@@ -1114,7 +1144,9 @@ class _CentralControlSettingsSectionState
                   fontWeight: FontWeight.w900,
                   letterSpacing: 4,
                   color: cs.primary,
-                  fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
                 ),
               ),
             ),
@@ -1164,7 +1196,11 @@ class _CentralControlSettingsSectionState
           children: <Widget>[
             Text(
               '粘贴管理员在后台生成的「一键接入串」（ZYT1:... 或 zuoyetie://enroll?...），或直接导入批量部署配置文件 enrollment.json。',
-              style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant, height: 1.45),
+              style: TextStyle(
+                fontSize: 13,
+                color: cs.onSurfaceVariant,
+                height: 1.45,
+              ),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -1200,7 +1236,9 @@ class _CentralControlSettingsSectionState
                     label: const Text('导入 enrollment.json'),
                   ),
                 FilledButton.icon(
-                  onPressed: _busy ? null : () => unawaited(_enrollFromBundle()),
+                  onPressed: _busy
+                      ? null
+                      : () => unawaited(_enrollFromBundle()),
                   icon: const Icon(Icons.bolt_rounded, size: 18),
                   label: Text(_busy ? '接入中...' : '一键接入集控'),
                 ),

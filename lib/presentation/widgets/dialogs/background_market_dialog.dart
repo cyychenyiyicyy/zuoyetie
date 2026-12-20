@@ -4,7 +4,7 @@ import '../../../core/constants/bubble_themes.dart';
 import '../../../core/constants/subjects.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 
-/// Background Market dialog: left series rail + right gallery of 20 WebP bubble themes.
+/// Background Market dialog: left series rail + right gallery of 20 vector bubble themes.
 class BackgroundMarketDialog extends StatefulWidget {
   const BackgroundMarketDialog({
     super.key,
@@ -48,8 +48,10 @@ class _BackgroundMarketDialogState extends State<BackgroundMarketDialog> {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  Icon(widget.subject.icon,
-                      color: widget.subject.accentForTheme(t.themeId)),
+                  Icon(
+                    widget.subject.icon,
+                    color: widget.subject.accentForTheme(t.themeId),
+                  ),
                   const SizedBox(width: 8),
                   Text(
                     '${widget.subject.name} · 卡片气泡背景市场',
@@ -104,11 +106,11 @@ class _BackgroundMarketDialogState extends State<BackgroundMarketDialog> {
                       child: GridView.builder(
                         gridDelegate:
                             const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 3,
-                          mainAxisSpacing: 12,
-                          crossAxisSpacing: 12,
-                          childAspectRatio: 1.38,
-                        ),
+                              crossAxisCount: 3,
+                              mainAxisSpacing: 12,
+                              crossAxisSpacing: 12,
+                              childAspectRatio: 1.38,
+                            ),
                         itemCount: items.length + 1,
                         itemBuilder: (context, idx) {
                           if (idx == 0) {
@@ -173,16 +175,10 @@ class _BackgroundMarketDialogState extends State<BackgroundMarketDialog> {
             const SizedBox(height: 6),
             Text(
               '素卡（默认）',
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                color: t.onSurface,
-              ),
+              style: TextStyle(fontWeight: FontWeight.w700, color: t.onSurface),
             ),
             if (selected)
-              Text(
-                '使用中',
-                style: TextStyle(fontSize: 11, color: t.primary),
-              ),
+              Text('使用中', style: TextStyle(fontSize: 11, color: t.primary)),
           ],
         ),
       ),
@@ -211,75 +207,59 @@ class _BackgroundMarketDialogState extends State<BackgroundMarketDialog> {
             ),
             child: Stack(
               children: <Widget>[
-                Positioned.fill(
-                  child: Image.asset(
-                    spec.textureAsset,
-                    fit: BoxFit.cover,
-                    cacheWidth: 320,
-                    filterQuality: FilterQuality.low,
-                    opacity: AlwaysStoppedAnimation<double>(
-                      t.isDark ? 0.20 : 0.36,
-                    ),
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                  ),
-                ),
+                Positioned.fill(child: spec.texture(t.isDark ? 0.20 : 0.36)),
                 Positioned(
                   right: 6,
                   bottom: 4,
-                  child: Image.asset(
-                    spec.stickerAsset,
-                    width: 54,
-                    height: 54,
-                    cacheWidth: 128,
-                    filterQuality: FilterQuality.low,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                  ),
+                  child: SizedBox.square(dimension: 54, child: spec.sticker()),
                 ),
-              Padding(
-                padding: const EdgeInsets.all(10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      spec.name,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: t.onSurface,
-                      ),
-                    ),
-                    Text(
-                      spec.mascotName,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: t.onSurfaceVariant,
-                      ),
-                    ),
-                    const Spacer(),
-                    if (selected)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: t.primary,
-                          borderRadius: BorderRadius.circular(999),
+                Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        spec.name,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: t.onSurface,
                         ),
-                        child: Text(
-                          '使用中',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: t.onPrimary,
+                      ),
+                      Text(
+                        spec.mascotName,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: t.onSurfaceVariant,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (selected)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: t.primary,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '使用中',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: t.onPrimary,
+                            ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }

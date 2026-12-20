@@ -56,7 +56,8 @@ void main() {
         'c': 'cls_1',
         'o': '星海实验中学',
       });
-      final zyt1 = 'ZYT1:${base64UrlEncode(utf8.encode(raw)).replaceAll('=', '')}';
+      final zyt1 =
+          'ZYT1:${base64UrlEncode(utf8.encode(raw)).replaceAll('=', '')}';
       final p1 = ParsedJoinBundle.tryParse(zyt1);
       expect(p1, isNotNull);
       expect(p1!.serverUrl, 'https://cc.school.edu.cn');
@@ -84,50 +85,67 @@ void main() {
       expect(ParsedJoinBundle.tryParse('not-a-bundle'), isNull);
     });
 
-    test('HomeworkDb strips sync and central control credentials on safe export', () {
-      const db = HomeworkDb(
-        sync: SyncConfig(
-          on: 1,
-          mode: 'webdav',
-          webdavUrl: 'https://dav.jianguoyun.com/dav',
-          webdavUsername: 'teacher@school.edu',
-          webdavPassword: 'secret-app-password',
-          webdavPath: '/zuoyetie/class1.json',
-        ),
-        control: CentralControlConfig(
-          enrolled: true,
-          serverUrl: 'https://cc.school.edu',
-          deviceId: 'dev_1',
-          deviceToken: 'zt_dev_secret',
-          orgName: '示范中学',
-          classId: 'cls_1',
-          className: '高一(1)班',
-          aiStatus: CentralAiStatus(enabled: true, llmReady: true, asrReady: true),
-        ),
-      );
+    test(
+      'HomeworkDb strips sync and central control credentials on safe export',
+      () {
+        const db = HomeworkDb(
+          sync: SyncConfig(
+            on: 1,
+            mode: 'webdav',
+            webdavUrl: 'https://dav.jianguoyun.com/dav',
+            webdavUsername: 'teacher@school.edu',
+            webdavPassword: 'secret-app-password',
+            webdavPath: '/zuoyetie/class1.json',
+          ),
+          control: CentralControlConfig(
+            enrolled: true,
+            serverUrl: 'https://cc.school.edu',
+            deviceId: 'dev_1',
+            deviceToken: 'zt_dev_secret',
+            orgName: '示范中学',
+            classId: 'cls_1',
+            className: '高一(1)班',
+            aiStatus: CentralAiStatus(
+              enabled: true,
+              llmReady: true,
+              asrReady: true,
+            ),
+          ),
+        );
 
-      expect(db.control.isActive, isTrue);
-      expect(db.isEffectiveSyncActive, isTrue);
-      expect(db.isAiReady('llm'), isTrue);
-      expect(db.isAiReady('asr'), isTrue);
+        expect(db.control.isActive, isTrue);
+        expect(db.isEffectiveSyncActive, isTrue);
+        expect(db.isAiReady('llm'), isTrue);
+        expect(db.isAiReady('asr'), isTrue);
 
-      final exported = db.toSafeExportJson();
-      expect(exported.containsKey('sync'), isFalse);
-      expect(exported.containsKey('control'), isFalse);
+        final exported = db.toSafeExportJson();
+        expect(exported.containsKey('sync'), isFalse);
+        expect(exported.containsKey('control'), isFalse);
 
-      final roundTrip = HomeworkDb.fromJson(db.toJson());
-      expect(roundTrip.sync.mode, 'webdav');
-      expect(roundTrip.sync.isWebDavMode, isTrue);
-      expect(roundTrip.sync.webdavUsername, 'teacher@school.edu');
-      expect(roundTrip.control.enrolled, isTrue);
-      expect(roundTrip.control.orgName, '示范中学');
-    });
+        final roundTrip = HomeworkDb.fromJson(db.toJson());
+        expect(roundTrip.sync.mode, 'webdav');
+        expect(roundTrip.sync.isWebDavMode, isTrue);
+        expect(roundTrip.sync.webdavUsername, 'teacher@school.edu');
+        expect(roundTrip.control.enrolled, isTrue);
+        expect(roundTrip.control.orgName, '示范中学');
+      },
+    );
   });
 
   group('WebDAV Cloud Sync & Central Control Takeover Routing', () {
     const date = '2026-12-18';
-    const localItem = HomeworkItem(id: 'hw1', book: '练习册', detail: 'P10', ts: 1);
-    const remoteItem = HomeworkItem(id: 'hw2', book: '试卷', detail: '第一套', ts: 2);
+    const localItem = HomeworkItem(
+      id: 'hw1',
+      book: '练习册',
+      detail: 'P10',
+      ts: 1,
+    );
+    const remoteItem = HomeworkItem(
+      id: 'hw2',
+      book: '试卷',
+      detail: '第一套',
+      ts: 2,
+    );
 
     test('WebDavSyncRepository tests PROPFIND, creates parent dir, and 3-way merges', () async {
       final methods = <String>[];
@@ -146,7 +164,9 @@ void main() {
                   ServerCloudSyncRepository.payload(
                     const HomeworkDb(
                       days: <String, Map<String, List<HomeworkItem>>>{
-                        date: <String, List<HomeworkItem>>{'math': <HomeworkItem>[remoteItem]},
+                        date: <String, List<HomeworkItem>>{
+                          'math': <HomeworkItem>[remoteItem],
+                        },
                       },
                     ),
                   ),
@@ -184,14 +204,19 @@ void main() {
       const db = HomeworkDb(
         sync: syncCfg,
         days: <String, Map<String, List<HomeworkItem>>>{
-          date: <String, List<HomeworkItem>>{'math': <HomeworkItem>[localItem]},
+          date: <String, List<HomeworkItem>>{
+            'math': <HomeworkItem>[localItem],
+          },
         },
       );
       final syncRes = await repo.synchronize(db);
       expect(syncRes.ok, isTrue);
       expect(syncRes.addedCount, 1);
       expect(methods, contains('MKCOL /dav/zuoyetie/'));
-      expect(syncRes.mergedDb!.itemsFor(date, 'math').map((e) => e.id).toSet(), <String>{'hw1', 'hw2'});
+      expect(
+        syncRes.mergedDb!.itemsFor(date, 'math').map((e) => e.id).toSet(),
+        <String>{'hw1', 'hw2'},
+      );
       expect(savedBody, contains('练习册'));
       expect(savedBody, contains('试卷'));
     });
@@ -232,7 +257,9 @@ void main() {
           classId: 'cls_1',
         ),
         days: <String, Map<String, List<HomeworkItem>>>{
-          date: <String, List<HomeworkItem>>{'math': <HomeworkItem>[localItem]},
+          date: <String, List<HomeworkItem>>{
+            'math': <HomeworkItem>[localItem],
+          },
         },
       );
 
@@ -251,7 +278,11 @@ void main() {
           serverUrl: 'https://cc.school.edu',
           deviceId: 'dev_1',
           deviceToken: 'zt_dev_ai_token',
-          aiStatus: CentralAiStatus(enabled: true, llmReady: true, llmModel: 'school-llm'),
+          aiStatus: CentralAiStatus(
+            enabled: true,
+            llmReady: true,
+            llmModel: 'school-llm',
+          ),
         ),
         client: MockClient((req) async {
           hitUri = req.url;
@@ -272,7 +303,10 @@ void main() {
       );
 
       final msg = await aiRepo.testLlmConnection(const AiConfig());
-      expect(hitUri.toString(), 'https://cc.school.edu/api/v1/device/ai/chat/completions');
+      expect(
+        hitUri.toString(),
+        'https://cc.school.edu/api/v1/device/ai/chat/completions',
+      );
       expect(authHeader, 'Bearer zt_dev_ai_token');
       expect(msg, isNotEmpty);
     });
@@ -286,6 +320,12 @@ void main() {
           .map((b) => b.toRadixString(16).padLeft(2, '0'))
           .join();
 
+      final ed = Ed25519();
+      final key = await ed.newKeyPair();
+      final sig = await ed.sign(
+        utf8.encode('asset:asset_1:$expectedHex'),
+        keyPair: key,
+      );
       final requestedUrls = <String>[];
       final repo = SignedUpdateRepository(
         client: MockClient.streaming((req, _) async {
@@ -294,6 +334,7 @@ void main() {
           return http.StreamedResponse(
             Stream<List<int>>.value(bytes),
             200,
+            headers: {'x-signature-ed25519': base64Encode(sig.bytes)},
             contentLength: bytes.length,
           );
         }),
@@ -306,16 +347,24 @@ void main() {
         asset: UpdateReleaseAsset(
           name: 'Zuoyetie-2.1.0-Setup-x64.exe',
           downloadUrl: 'https://github.com/cyychenyiyicyy/zuoyetie/releases/download/v2.1.0/Zuoyetie-2.1.0-Setup-x64.exe',
-          serverDownloadUrl: 'https://cc.school.edu/api/v1/device/updates/download/asset_1',
+          serverDownloadUrl:
+              'https://cc.school.edu/api/v1/device/updates/download/asset_1',
           expectedSha256: expectedHex,
           size: bytes.length,
         ),
         destinationDir: tmpDir.path,
         authBearerToken: 'zt_dev_upd',
+        assetId: 'asset_1',
+        serverSigningPublicKey: base64Encode(
+          (await key.extractPublicKey()).bytes,
+        ),
         preferServerDownload: true,
       );
 
-      expect(requestedUrls.first, 'https://cc.school.edu/api/v1/device/updates/download/asset_1');
+      expect(
+        requestedUrls.first,
+        'https://cc.school.edu/api/v1/device/updates/download/asset_1',
+      );
       expect(res.sha256Verified, isTrue);
       expect(res.sha256Hex, expectedHex);
       expect(res.sourceLabel, contains('集控服务器'));
@@ -324,7 +373,9 @@ void main() {
   });
 
   group('MD3 Overlays & Plugin v2 Expanded UI Components', () {
-    testWidgets('CentralAnnouncementMarqueeBar renders and dismisses cleanly', (tester) async {
+    testWidgets('CentralAnnouncementMarqueeBar renders and dismisses cleanly', (
+      tester,
+    ) async {
       String? dismissedId;
       await tester.pumpWidget(
         MaterialApp(
@@ -354,154 +405,190 @@ void main() {
       expect(dismissedId, 'ann_1');
     });
 
-    testWidgets('CentralRemotePopupDialog displays urgent broadcast and fires ack', (tester) async {
-      var acked = false;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.build('light'),
-          home: Scaffold(
-            body: CentralRemotePopupDialog(
-              orgName: '星海实验中学',
-              command: const CentralCommand(
-                id: 'cmd_1',
-                type: 'popup',
-                payload: <String, dynamic>{
-                  'title': '紧急教务通知',
-                  'message': '请各班班长下课后到教务处领取期末准考证',
-                  'severity': 'urgent',
-                },
-              ),
-              onAcknowledge: () async {
-                acked = true;
-              },
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(find.text('紧急教务通知'), findsOneWidget);
-      expect(find.textContaining('期末准考证'), findsOneWidget);
-
-      await tester.tap(find.text('我知道了'));
-      await tester.pump();
-      expect(acked, isTrue);
-    });
-
-    testWidgets('PluginUiRenderer renders expanded v2 components without errors', (tester) async {
-      tester.view.physicalSize = const Size(1280, 900);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      final manifest = ZuoyetiePluginManifest.fromJson(<String, dynamic>{
-        'schemaVersion': 2,
-        'id': 'community.v2-showcase',
-        'name': 'V2 组件展示',
-        'version': '2.0.0',
-        'permissions': <String>['homework:read', 'checkin:read', 'storage:kv'],
-      })!;
-
-      final node = PluginUiNode.fromJson(<String, dynamic>{
-        'type': 'column',
-        'props': <String, dynamic>{'gap': 12},
-        'children': <Map<String, dynamic>>[
-          <String, dynamic>{
-            'type': 'countdown',
-            'props': <String, dynamic>{
-              'title': '距离期末统考',
-              'targetDate': '2027-01-20',
-              'fallbackDays': 30,
-            },
-          },
-          <String, dynamic>{
-            'type': 'ringProgress',
-            'props': <String, dynamic>{'value': 0.75, 'label': '任务完成率', 'hint': '3 / 4'},
-          },
-          <String, dynamic>{
-            'type': 'barChart',
-            'props': <String, dynamic>{
-              'items': <Map<String, dynamic>>[
-                <String, dynamic>{'label': '数学', 'value': 3, 'display': '3 项'},
-                <String, dynamic>{'label': '语文', 'value': 2, 'display': '2 项'},
-              ],
-            },
-          },
-          <String, dynamic>{
-            'type': 'timeline',
-            'props': <String, dynamic>{
-              'items': <Map<String, dynamic>>[
-                <String, dynamic>{'time': '08:00', 'title': '早读', 'status': 'done'},
-                <String, dynamic>{'time': '08:30', 'title': '数学课', 'status': 'active'},
-              ],
-            },
-          },
-          <String, dynamic>{
-            'type': 'table',
-            'props': <String, dynamic>{
-              'columns': <String>['节次', '周一'],
-              'rows': <List<String>>[
-                <String>['第1节', '语文'],
-              ],
-            },
-          },
-          <String, dynamic>{
-            'type': 'checkboxList',
-            'props': <String, dynamic>{
-              'storageKey': 'demo_checks',
-              'items': <Map<String, dynamic>>[
-                <String, dynamic>{'id': 'a', 'label': '擦黑板'},
-              ],
-            },
-          },
-          <String, dynamic>{'type': 'checkinSummary'},
-        ],
-      });
-
-      String? firedAction;
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            pluginRepositoryProvider.overrideWithValue(_MemPluginRepo()),
-          ],
-          child: MaterialApp(
+    testWidgets(
+      'CentralRemotePopupDialog displays urgent broadcast and fires ack',
+      (tester) async {
+        var acked = false;
+        await tester.pumpWidget(
+          MaterialApp(
             theme: AppTheme.build('light'),
             home: Scaffold(
-              body: Consumer(
-                builder: (ctx, ref, _) {
-                  final ctrl = ref.read(pluginControllerProvider.notifier);
-                  return SingleChildScrollView(
-                    child: PluginUiRenderer(
-                      node: node,
-                      plugin: manifest,
-                      controller: ctrl,
-                      db: HomeworkDb.blank(),
-                      activeDate: '2026-12-18',
-                      onAction: (id, _) => firedAction = id,
-                    ),
-                  );
+              body: CentralRemotePopupDialog(
+                orgName: '星海实验中学',
+                command: const CentralCommand(
+                  id: 'cmd_1',
+                  type: 'popup',
+                  payload: <String, dynamic>{
+                    'title': '紧急教务通知',
+                    'message': '请各班班长下课后到教务处领取期末准考证',
+                    'severity': 'urgent',
+                  },
+                ),
+                onAcknowledge: () async {
+                  acked = true;
                 },
               ),
             ),
           ),
-        ),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+        );
+        await tester.pump();
+        expect(find.text('紧急教务通知'), findsOneWidget);
+        expect(find.textContaining('期末准考证'), findsOneWidget);
 
-      expect(find.text('距离期末统考'), findsOneWidget);
-      expect(find.text('75%'), findsOneWidget);
-      expect(find.text('数学'), findsOneWidget);
-      expect(find.text('早读'), findsOneWidget);
-      expect(find.text('擦黑板'), findsOneWidget);
+        await tester.tap(find.text('我知道了'));
+        await tester.pump();
+        expect(acked, isTrue);
+      },
+    );
 
-      await tester.tap(find.text('擦黑板'));
-      await tester.pump();
-      expect(firedAction, 'toggleChecklistItem');
-    });
+    testWidgets(
+      'PluginUiRenderer renders expanded v2 components without errors',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        final manifest = ZuoyetiePluginManifest.fromJson(<String, dynamic>{
+          'schemaVersion': 2,
+          'id': 'community.v2-showcase',
+          'name': 'V2 组件展示',
+          'version': '2.0.0',
+          'permissions': <String>[
+            'homework:read',
+            'checkin:read',
+            'timer:schedule',
+            'storage:kv',
+          ],
+        })!;
+
+        final node = PluginUiNode.fromJson(<String, dynamic>{
+          'type': 'column',
+          'props': <String, dynamic>{'gap': 12},
+          'children': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'type': 'countdown',
+              'props': <String, dynamic>{
+                'title': '距离期末统考',
+                'targetDate': '2027-01-20',
+                'fallbackDays': 30,
+              },
+            },
+            <String, dynamic>{
+              'type': 'ringProgress',
+              'props': <String, dynamic>{
+                'value': 0.75,
+                'label': '任务完成率',
+                'hint': '3 / 4',
+              },
+            },
+            <String, dynamic>{
+              'type': 'barChart',
+              'props': <String, dynamic>{
+                'items': <Map<String, dynamic>>[
+                  <String, dynamic>{
+                    'label': '数学',
+                    'value': 3,
+                    'display': '3 项',
+                  },
+                  <String, dynamic>{
+                    'label': '语文',
+                    'value': 2,
+                    'display': '2 项',
+                  },
+                ],
+              },
+            },
+            <String, dynamic>{
+              'type': 'timeline',
+              'props': <String, dynamic>{
+                'items': <Map<String, dynamic>>[
+                  <String, dynamic>{
+                    'time': '08:00',
+                    'title': '早读',
+                    'status': 'done',
+                  },
+                  <String, dynamic>{
+                    'time': '08:30',
+                    'title': '数学课',
+                    'status': 'active',
+                  },
+                ],
+              },
+            },
+            <String, dynamic>{
+              'type': 'table',
+              'props': <String, dynamic>{
+                'columns': <String>['节次', '周一'],
+                'rows': <List<String>>[
+                  <String>['第1节', '语文'],
+                ],
+              },
+            },
+            <String, dynamic>{
+              'type': 'checkboxList',
+              'props': <String, dynamic>{
+                'storageKey': 'demo_checks',
+                'items': <Map<String, dynamic>>[
+                  <String, dynamic>{'id': 'a', 'label': '擦黑板'},
+                ],
+              },
+            },
+            <String, dynamic>{'type': 'checkinSummary'},
+          ],
+        });
+
+        String? firedAction;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              pluginRepositoryProvider.overrideWithValue(_MemPluginRepo()),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.build('light'),
+              home: Scaffold(
+                body: Consumer(
+                  builder: (ctx, ref, _) {
+                    final ctrl = ref.read(pluginControllerProvider.notifier);
+                    return SingleChildScrollView(
+                      child: PluginUiRenderer(
+                        node: node,
+                        plugin: manifest,
+                        controller: ctrl,
+                        db: HomeworkDb.blank(),
+                        activeDate: '2026-12-18',
+                        onAction: (id, _) => firedAction = id,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(find.text('距离期末统考'), findsOneWidget);
+        expect(find.text('75%'), findsOneWidget);
+        expect(find.text('数学'), findsOneWidget);
+        expect(find.text('早读'), findsOneWidget);
+        expect(find.text('擦黑板'), findsOneWidget);
+
+        await tester.tap(find.text('擦黑板'));
+        await tester.pump();
+        expect(firedAction, 'toggleChecklistItem');
+      },
+    );
   });
 
   group('Zuoyetie 2.0 Security, Storage, Sync & UX Regression Suite', () {
     const date = '2026-12-18';
-    const localItem = HomeworkItem(id: 'hw1', book: '练习册', detail: 'P10', ts: 1);
+    const localItem = HomeworkItem(
+      id: 'hw1',
+      book: '练习册',
+      detail: 'P10',
+      ts: 1,
+    );
 
     test('H1: WebDAV 404/empty remote preserves local items instead of wiping them', () async {
       var putCount = 0;
@@ -523,7 +610,9 @@ void main() {
       final existingBaseline = ServerCloudSyncRepository.payload(
         const HomeworkDb(
           days: <String, Map<String, List<HomeworkItem>>>{
-            date: <String, List<HomeworkItem>>{'math': <HomeworkItem>[localItem]},
+            date: <String, List<HomeworkItem>>{
+              'math': <HomeworkItem>[localItem],
+            },
           },
         ),
       );
@@ -540,13 +629,17 @@ void main() {
       final db = HomeworkDb(
         sync: syncCfg,
         days: const <String, Map<String, List<HomeworkItem>>>{
-          date: <String, List<HomeworkItem>>{'math': <HomeworkItem>[localItem]},
+          date: <String, List<HomeworkItem>>{
+            'math': <HomeworkItem>[localItem],
+          },
         },
       );
       final res = await repo.synchronize(db);
       expect(res.ok, isTrue);
       expect(putCount, 1);
-      expect(res.mergedDb!.itemsFor(date, 'math').map((e) => e.id), <String>['hw1']);
+      expect(res.mergedDb!.itemsFor(date, 'math').map((e) => e.id), <String>[
+        'hw1',
+      ]);
       expect(uploadedBody, contains('练习册'));
 
       // Empty local + 404 remote must NOT write empty file to remote
@@ -557,27 +650,52 @@ void main() {
     });
 
     test('M4: 3-way merge keeps visible conflict copy on concurrent edits and preserves reorder', () {
-      const baseItem = HomeworkItem(id: 'hw1', book: '练习册', detail: 'P10', ts: 1);
-      const localEdited = HomeworkItem(id: 'hw1', book: '练习册', detail: 'P10-12', ts: 2);
-      const remoteEdited = HomeworkItem(id: 'hw1', book: '练习册', detail: 'P10-15', ts: 3);
+      const baseItem = HomeworkItem(
+        id: 'hw1',
+        book: '练习册',
+        detail: 'P10',
+        ts: 1,
+      );
+      const localEdited = HomeworkItem(
+        id: 'hw1',
+        book: '练习册',
+        detail: 'P10-12',
+        ts: 2,
+      );
+      const remoteEdited = HomeworkItem(
+        id: 'hw1',
+        book: '练习册',
+        detail: 'P10-15',
+        ts: 3,
+      );
 
       const previous = HomeworkDb(
         days: <String, Map<String, List<HomeworkItem>>>{
-          date: <String, List<HomeworkItem>>{'math': <HomeworkItem>[baseItem]},
+          date: <String, List<HomeworkItem>>{
+            'math': <HomeworkItem>[baseItem],
+          },
         },
       );
       const local = HomeworkDb(
         days: <String, Map<String, List<HomeworkItem>>>{
-          date: <String, List<HomeworkItem>>{'math': <HomeworkItem>[localEdited]},
+          date: <String, List<HomeworkItem>>{
+            'math': <HomeworkItem>[localEdited],
+          },
         },
       );
       const remote = HomeworkDb(
         days: <String, Map<String, List<HomeworkItem>>>{
-          date: <String, List<HomeworkItem>>{'math': <HomeworkItem>[remoteEdited]},
+          date: <String, List<HomeworkItem>>{
+            'math': <HomeworkItem>[remoteEdited],
+          },
         },
       );
 
-      final (merged, _, conflicts) = ServerCloudSyncRepository.mergeRemoteDaysWithStats(
+      final (
+        merged,
+        _,
+        conflicts,
+      ) = ServerCloudSyncRepository.mergeRemoteDaysWithStats(
         local,
         remote,
         previous: previous,
@@ -592,28 +710,71 @@ void main() {
       const itemB = HomeworkItem(id: 'b', book: 'B', ts: 2);
       const prevOrder = HomeworkDb(
         days: <String, Map<String, List<HomeworkItem>>>{
-          date: <String, List<HomeworkItem>>{'math': <HomeworkItem>[itemA, itemB]},
+          date: <String, List<HomeworkItem>>{
+            'math': <HomeworkItem>[itemA, itemB],
+          },
         },
       );
       const localReordered = HomeworkDb(
         days: <String, Map<String, List<HomeworkItem>>>{
-          date: <String, List<HomeworkItem>>{'math': <HomeworkItem>[itemB, itemA]},
+          date: <String, List<HomeworkItem>>{
+            'math': <HomeworkItem>[itemB, itemA],
+          },
         },
       );
-      final (reordered, _, c2) = ServerCloudSyncRepository.mergeRemoteDaysWithStats(
+      final (
+        reordered,
+        _,
+        c2,
+      ) = ServerCloudSyncRepository.mergeRemoteDaysWithStats(
         localReordered,
         prevOrder,
         previous: prevOrder,
       );
       expect(c2, 0);
-      expect(reordered.itemsFor(date, 'math').map((e) => e.id), <String>['b', 'a']);
+      expect(reordered.itemsFor(date, 'math').map((e) => e.id), <String>[
+        'b',
+        'a',
+      ]);
     });
 
     test('L7, L8 & M12: corrupt JSON falls back to backup, CardStyle validates images & externalizes assets', () async {
-      expect(CardStyle.isValidImageBytes(Uint8List.fromList(<int>[0x48, 0x65, 0x6C, 0x6C, 0x6F, 0, 0, 0, 0, 0, 0, 0])), isFalse);
+      expect(
+        CardStyle.isValidImageBytes(
+          Uint8List.fromList(<int>[
+            0x48,
+            0x65,
+            0x6C,
+            0x6C,
+            0x6F,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+          ]),
+        ),
+        isFalse,
+      );
       final fakePng = Uint8List.fromList(<int>[
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+        0x89,
+        0x50,
+        0x4E,
+        0x47,
+        0x0D,
+        0x0A,
+        0x1A,
+        0x0A,
+        0x00,
+        0x00,
+        0x00,
+        0x0D,
+        0x49,
+        0x48,
+        0x44,
+        0x52,
       ]);
       expect(CardStyle.isValidImageBytes(fakePng), isTrue);
 
@@ -629,17 +790,22 @@ void main() {
       addTearDown(() => tmpDir.delete(recursive: true));
       final repo = LocalHomeworkRepository(overrideDataDir: tmpDir);
 
-      final styled = CardStyle.defaultStyle.change('caption', '测试背景')..image = fakePng;
+      final styled = CardStyle.defaultStyle.change('caption', '测试背景')
+        ..image = fakePng;
       final db = HomeworkDb(
         days: const <String, Map<String, List<HomeworkItem>>>{
-          date: <String, List<HomeworkItem>>{'math': <HomeworkItem>[localItem]},
+          date: <String, List<HomeworkItem>>{
+            'math': <HomeworkItem>[localItem],
+          },
         },
         styles: <String, CardStyle>{'math': styled, 'chinese': styled},
       );
       await repo.save(db);
 
       // M12: Image externalized & deduplicated into a single file under card-assets/
-      final assetsDir = Directory('${tmpDir.path}${Platform.pathSeparator}card-assets');
+      final assetsDir = Directory(
+        '${tmpDir.path}${Platform.pathSeparator}card-assets',
+      );
       expect(assetsDir.existsSync(), isTrue);
       expect(assetsDir.listSync().whereType<File>().length, 1);
 
@@ -649,7 +815,8 @@ void main() {
 
       // L7: Non-Map JSON in data.json falls back cleanly to data.json.bak
       await repo.save(db); // creates data.json.bak
-      await File('${tmpDir.path}${Platform.pathSeparator}data.json').writeAsString('[]');
+      await File('${tmpDir.path}${Platform.pathSeparator}data.json')
+          .writeAsString('[]');
       final recovered = await repo.load();
       expect(recovered.itemsFor(date, 'math').single.id, 'hw1');
     });
@@ -693,7 +860,10 @@ void main() {
         payload: <String, dynamic>{'date': '2026-12-18'},
         createdAt: 1700000000000,
       );
-      final sig = await ed.sign(utf8.encode(cmd.canonicalSignPayload()), keyPair: kp);
+      final sig = await ed.sign(
+        utf8.encode(cmd.canonicalSignPayload()),
+        keyPair: kp,
+      );
       final sigB64 = base64Encode(sig.bytes);
       expect(
         await CentralControlRepository.verifyEd25519Signature(
@@ -713,7 +883,11 @@ void main() {
       );
 
       // PBKDF2-SHA256 PIN verification (cross-platform Node/Dart format)
-      final pbkdf2 = Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: 100000, bits: 256);
+      final pbkdf2 = Pbkdf2(
+        macAlgorithm: Hmac.sha256(),
+        iterations: 100000,
+        bits: 256,
+      );
       final sk = await pbkdf2.deriveKeyFromPassword(
         password: '886644',
         nonce: utf8.encode('test-salt-hex'),
@@ -722,15 +896,25 @@ void main() {
           .map((b) => b.toRadixString(16).padLeft(2, '0'))
           .join();
       final stored = 'pbkdf2\$100000\$test-salt-hex\$$hex';
-      expect(await CentralControlRepository.verifyPbkdf2Pin('886644', stored), isTrue);
-      expect(await CentralControlRepository.verifyPbkdf2Pin('000000', stored), isFalse);
+      expect(
+        await CentralControlRepository.verifyPbkdf2Pin('886644', stored),
+        isTrue,
+      );
+      expect(
+        await CentralControlRepository.verifyPbkdf2Pin('000000', stored),
+        isFalse,
+      );
     });
 
     test('L2 & Section 6: Saturday makeup check-in date & strict plugin permissions', () {
       // Monday 2026-12-14 with Saturday 2026-12-12 makeup class homework
       final monday = DateTime(2026, 12, 14);
       expect(
-        ZuoyetieDateUtils.defaultCheckinDateKey(monday, <String>['2026-12-11', '2026-12-12', '2026-12-14']),
+        ZuoyetieDateUtils.defaultCheckinDateKey(monday, <String>[
+          '2026-12-11',
+          '2026-12-12',
+          '2026-12-14',
+        ]),
         '2026-12-12',
       );
       expect(ZuoyetieDateUtils.defaultCheckinDateKey(monday), '2026-12-11');
@@ -747,7 +931,12 @@ void main() {
       final writePerm = ZuoyetiePluginManifest.fromJson(<String, dynamic>{
         'id': 'community.write-attempt',
         'name': '写权限尝试',
-        'permissions': <String>['*', 'homework:write', 'checkin:write', 'homework:read'],
+        'permissions': <String>[
+          '*',
+          'homework:write',
+          'checkin:write',
+          'homework:read',
+        ],
       })!;
       expect(writePerm.hasPermission('homework:write'), isFalse);
       expect(writePerm.hasPermission('checkin:write'), isFalse);
@@ -755,69 +944,75 @@ void main() {
       expect(writePerm.hasPermission('homework:read'), isTrue);
     });
 
-    testWidgets('U11: root Overlay snackbar renders above AlertDialog cleanly', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.build('light'),
-          home: Scaffold(
-            body: Builder(
-              builder: (ctx) => FilledButton(
-                onPressed: () => showDialog<void>(
-                  context: ctx,
-                  builder: (dCtx) => AlertDialog(
-                    title: const Text('测试弹窗'),
-                    actions: <Widget>[
-                      FilledButton(
-                        onPressed: () => showZuoyetieSnackBar(dCtx, '顶层提示可见'),
-                        child: const Text('发提示'),
-                      ),
-                    ],
+    testWidgets(
+      'U11: root Overlay snackbar renders above AlertDialog cleanly',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.build('light'),
+            home: Scaffold(
+              body: Builder(
+                builder: (ctx) => FilledButton(
+                  onPressed: () => showDialog<void>(
+                    context: ctx,
+                    builder: (dCtx) => AlertDialog(
+                      title: const Text('测试弹窗'),
+                      actions: <Widget>[
+                        FilledButton(
+                          onPressed: () => showZuoyetieSnackBar(dCtx, '顶层提示可见'),
+                          child: const Text('发提示'),
+                        ),
+                      ],
+                    ),
                   ),
+                  child: const Text('开弹窗'),
                 ),
-                child: const Text('开弹窗'),
               ),
             ),
           ),
-        ),
-      );
-      await tester.tap(find.text('开弹窗'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('发提示'));
-      await tester.pump();
+        );
+        await tester.tap(find.text('开弹窗'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('发提示'));
+        await tester.pump();
 
-      expect(find.text('测试弹窗'), findsOneWidget);
-      expect(find.text('顶层提示可见'), findsOneWidget);
-    });
+        expect(find.text('测试弹窗'), findsOneWidget);
+        expect(find.text('顶层提示可见'), findsOneWidget);
+      },
+    );
 
-    testWidgets('Section 9: Desktop 4-stage ZuoyetieSplashOverlay carousel & tap-to-skip', (tester) async {
-      var finished = false;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.build('light'),
-          home: ZuoyetieSplashOverlay(
-            isReady: true,
-            onFinished: () => finished = true,
+    testWidgets(
+      'Section 9: Desktop 4-stage ZuoyetieSplashOverlay carousel & tap-to-skip',
+      (tester) async {
+        var finished = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.build('light'),
+            home: ZuoyetieSplashOverlay(
+              isReady: true,
+              onFinished: () => finished = true,
+            ),
           ),
-        ),
-      );
-      await tester.pump();
-      expect(find.text('HidaTerm'), findsOneWidget);
+        );
+        await tester.pump();
+        expect(find.text('HidaTerm'), findsOneWidget);
 
-      await tester.pump(const Duration(milliseconds: 950));
-      expect(find.text('通知帖'), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('课表帖'), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('公告帖'), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('作业帖'), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 950));
+        expect(find.text('通知帖'), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('课表帖'), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('公告帖'), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('作业帖'), findsOneWidget);
 
-      // Tap to skip once ready (pump start frame, past 280ms exit fade, and flush whenComplete)
-      await tester.tap(find.byKey(const ValueKey('zuoyetie-splash-overlay')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pump();
-      expect(finished, isTrue);
-    });
+        // Tap to skip once ready (pump start frame, past 280ms exit fade, and flush whenComplete)
+        await tester.tap(find.byKey(const ValueKey('zuoyetie-splash-overlay')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pump();
+        expect(finished, isTrue);
+      },
+    );
   });
 }

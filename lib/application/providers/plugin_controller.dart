@@ -98,26 +98,28 @@ class PluginRegistryState {
 
   List<RegisteredDockPage> get dockPages => <RegisteredDockPage>[
     for (final plugin in enabledPlugins)
-      for (final page in plugin.dockPages)
-        RegisteredDockPage(
-          plugin: plugin,
-          page: dynamicPageBodies.containsKey(plugin.fullPageKey(page.id))
-              ? PluginDockPageSpec(
-                  id: page.id,
-                  label: page.label,
-                  icon: page.icon,
-                  title: page.title,
-                  subtitle: page.subtitle,
-                  body: dynamicPageBodies[plugin.fullPageKey(page.id)]!,
-                )
-              : page,
-          pageKey: plugin.fullPageKey(page.id),
-        ),
+      if (plugin.hasPermission('dock:page'))
+        for (final page in plugin.dockPages)
+          RegisteredDockPage(
+            plugin: plugin,
+            page: dynamicPageBodies.containsKey(plugin.fullPageKey(page.id))
+                ? PluginDockPageSpec(
+                    id: page.id,
+                    label: page.label,
+                    icon: page.icon,
+                    title: page.title,
+                    subtitle: page.subtitle,
+                    body: dynamicPageBodies[plugin.fullPageKey(page.id)]!,
+                  )
+                : page,
+            pageKey: plugin.fullPageKey(page.id),
+          ),
   ];
 
   List<RegisteredDockButton> get dockButtons => <RegisteredDockButton>[
     for (final plugin in enabledPlugins)
-      if (settingsFor(plugin)['enableBanner'] != false)
+      if (plugin.hasPermission('dock:button') &&
+          settingsFor(plugin)['enableBanner'] != false)
         for (final btn in plugin.dockButtons)
           RegisteredDockButton(
             plugin: plugin,
@@ -128,12 +130,13 @@ class PluginRegistryState {
 
   List<RegisteredDockCapsule> get dockCapsules => <RegisteredDockCapsule>[
     for (final plugin in enabledPlugins)
-      for (final cap in plugin.dockCapsules)
-        RegisteredDockCapsule(
-          plugin: plugin,
-          capsule: cap,
-          capsuleKey: plugin.fullCapsuleKey(cap.id),
-        ),
+      if (plugin.hasPermission('dock:capsule'))
+        for (final cap in plugin.dockCapsules)
+          RegisteredDockCapsule(
+            plugin: plugin,
+            capsule: cap,
+            capsuleKey: plugin.fullCapsuleKey(cap.id),
+          ),
   ];
 
   RegisteredDockPage? get activePage {
@@ -340,7 +343,7 @@ class PluginController extends Notifier<PluginRegistryState> {
   }
 
   Map<String, dynamic> currentStorageFor(ZuoyetiePluginManifest plugin) =>
-      state.storageFor(plugin);
+      plugin.hasPermission('storage:kv') ? state.storageFor(plugin) : const {};
 
   void openPage(String? pageKey) {
     if (pageKey == null) {
@@ -366,11 +369,23 @@ class PluginController extends Notifier<PluginRegistryState> {
     }
   }
 
+  Future<void> approveNode(ZuoyetiePluginManifest plugin, bool allow) =>
+      _writeSetting(
+        plugin.id,
+        '__hostNodeVersion',
+        allow ? plugin.version : null,
+      );
+
   Future<void> updatePluginSetting(
     String pluginId,
     String key,
     dynamic value,
   ) async {
+    if (key.startsWith('__host')) return;
+    await _writeSetting(pluginId, key, value);
+  }
+
+  Future<void> _writeSetting(String pluginId, String key, dynamic value) async {
     _dirtySettingKeys.putIfAbsent(pluginId, () => <String>{}).add(key);
     final nextSettings = <String, Map<String, dynamic>>{
       for (final e in state.settingsMap.entries)
@@ -414,7 +429,9 @@ class PluginController extends Notifier<PluginRegistryState> {
 
   Future<void> clearPluginStorage(String pluginId) async {
     final existingKeys = state.storageMap[pluginId]?.keys ?? const <String>[];
-    _dirtyStorageKeys.putIfAbsent(pluginId, () => <String>{}).addAll(existingKeys);
+    _dirtyStorageKeys
+        .putIfAbsent(pluginId, () => <String>{})
+        .addAll(existingKeys);
     final nextStorage = <String, Map<String, dynamic>>{
       for (final e in state.storageMap.entries)
         if (e.key != pluginId) e.key: Map<String, dynamic>.from(e.value),
@@ -510,25 +527,32 @@ class PluginController extends Notifier<PluginRegistryState> {
         'checkin.missingCount': '$totalMissing',
         'checkin.seatCount': '${db.checkin.seatConfig.seatCount}',
       },
-      'control.enrolled': '${db.control.isActive}',
-      'control.orgName':
-          db.control.orgName.isNotEmpty ? db.control.orgName : '作业帖',
-      'control.className':
-          db.control.className.isNotEmpty ? db.control.className : '本机教室',
-      'theme.id': db.prefs.theme,
-      'theme.scale': '${(db.prefs.scale * 100).round()}%',
+      if (plugin.hasPermission('theme:read')) ...{
+        'control.enrolled': '${db.control.isActive}',
+        'control.orgName': db.control.orgName.isNotEmpty
+            ? db.control.orgName
+            : '作业帖',
+        'control.className': db.control.className.isNotEmpty
+            ? db.control.className
+            : '本机教室',
+        'theme.id': db.prefs.theme,
+        'theme.scale': '${(db.prefs.scale * 100).round()}%',
+      },
       'plugin.name': plugin.name,
       'plugin.version': plugin.version,
-      for (final e in settings.entries) 'settings.${e.key}': '${e.value ?? ''}',
+      if (plugin.hasPermission('settings:register'))
+        for (final e in settings.entries)
+          'settings.${e.key}': '${e.value ?? ''}',
       if (canReadStorage)
         for (final e in storage.entries) 'storage.${e.key}': '${e.value ?? ''}',
     };
-    return template.replaceAllMapped(RegExp(r'\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}'), (
-      m,
-    ) {
-      final k = m.group(1) ?? '';
-      return values[k] ?? '';
-    });
+    return template.replaceAllMapped(
+      RegExp(r'\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}'),
+      (m) {
+        final k = m.group(1) ?? '';
+        return values[k] ?? '';
+      },
+    );
   }
 
   /// Builds a clean shareable plain-text summary of the active day's homework.
@@ -538,9 +562,7 @@ class PluginController extends Notifier<PluginRegistryState> {
     required String activeDate,
   }) {
     final settings = state.settingsFor(plugin);
-    final prefix = (settings['headerPrefix'] ?? '今日班级作业清单')
-        .toString()
-        .trim();
+    final prefix = (settings['headerPrefix'] ?? '今日班级作业清单').toString().trim();
     final dayMap = db.dayMap(activeDate);
     final buf = StringBuffer()
       ..writeln('$prefix（${ZuoyetieDateUtils.formatDisplay(activeDate)}）');
@@ -576,10 +598,7 @@ class PluginController extends Notifier<PluginRegistryState> {
     required String activeDate,
   }) async {
     if (state.isBlockedByPolicy(plugin)) {
-      return const PluginActionResult(
-        notice: '集控策略已禁止运行本地插件',
-        isError: true,
-      );
+      return const PluginActionResult(notice: '集控策略已禁止运行本地插件', isError: true);
     }
 
     final repo = ref.read(pluginRepositoryProvider);
@@ -614,7 +633,9 @@ class PluginController extends Notifier<PluginRegistryState> {
     final runtimePayload = <String, dynamic>{
       'params': params,
       'activeDate': activeDate,
-      'settings': state.settingsFor(plugin),
+      if (plugin.hasPermission('settings:register'))
+        'settings': state.settingsFor(plugin),
+      if (plugin.hasPermission('subjects:read')) 'subjects': subjectNames,
       if (canUseStorage) 'storage': state.storageFor(plugin),
       'homeworkCount': canReadHw ? db.totalCountForDate(activeDate) : 0,
       'subjectCount': canReadHw ? db.dayMap(activeDate).length : 0,
@@ -622,10 +643,14 @@ class PluginController extends Notifier<PluginRegistryState> {
         'subjectNames': subjectNames,
         'homework': <String, dynamic>{
           for (final e in db.dayMap(activeDate).entries)
-            e.key: e.value.map((it) => <String, dynamic>{
-              ...it.toJson(),
-              'subjectName': subjectNames[e.key] ?? e.key,
-            }).toList(),
+            e.key: e.value
+                .map(
+                  (it) => <String, dynamic>{
+                    ...it.toJson(),
+                    'subjectName': subjectNames[e.key] ?? e.key,
+                  },
+                )
+                .toList(),
         },
         'recentDays': buildRecentDays(),
       },
@@ -646,6 +671,21 @@ class PluginController extends Notifier<PluginRegistryState> {
     };
 
     if (plugin.runtimeScript != null && plugin.runtimeScript!.isNotEmpty) {
+      if (!db.control.isActive &&
+          state.settingsMap[plugin.id]?['__hostNodeVersion'] !=
+              plugin.version) {
+        return const PluginActionResult(
+          notice: '请在插件设置中单独允许此版本的 Node 脚本',
+          isError: true,
+        );
+      }
+      // Native Node scripts have network access outside the declarative host.
+      if (!plugin.hasPermission('network:fetch')) {
+        return const PluginActionResult(
+          notice: '原生脚本无法隔离网络，未授权网络时禁止启动',
+          isError: true,
+        );
+      }
       if (!plugin.hasPermission('runtime:node')) {
         return const PluginActionResult(
           notice: '插件未声明 runtime:node 权限，已拦截脚本执行',
@@ -658,8 +698,14 @@ class PluginController extends Notifier<PluginRegistryState> {
         final managed = db.control.managedPlugins
             .where((d) => d.id == plugin.id)
             .firstOrNull;
-        final nodeAllowed = db.control.effectivePolicy.allowNodePlugins &&
-            (managed == null || managed.allowNode);
+        final nodeAllowed =
+            db.control.effectivePolicy.allowNodePlugins &&
+            managed != null &&
+            managed.allowNode &&
+            managed.version == plugin.version &&
+            db.control.installedManagedPluginShas[plugin.id] ==
+                managed.sha256 &&
+            plugin.permissions.every(managed.permissions.contains);
         if (!nodeAllowed) {
           return const PluginActionResult(
             notice: '集控默认仅允许声明式插件，Node 脚本需管理员在后台显式放行',
@@ -679,6 +725,9 @@ class PluginController extends Notifier<PluginRegistryState> {
 
     switch (actionId) {
       case 'copySummary':
+        if (!plugin.hasPermission('clipboard:write')) {
+          return const PluginActionResult(isError: true, notice: '未授权剪贴板');
+        }
         if (!plugin.hasPermission('homework:read')) {
           return const PluginActionResult(
             notice: '插件缺少 homework:read 权限，已拦截读取作业',
@@ -729,10 +778,13 @@ class PluginController extends Notifier<PluginRegistryState> {
           );
         }
         final key = (params['key'] ?? 'counter').toString().trim();
-        final delta =
-            params['delta'] is num ? (params['delta'] as num).toInt() : 1;
+        final delta = params['delta'] is num
+            ? (params['delta'] as num).toInt()
+            : 1;
         final curRaw = state.storageFor(plugin)[key];
-        final cur = curRaw is num ? curRaw.toInt() : int.tryParse('$curRaw') ?? 0;
+        final cur = curRaw is num
+            ? curRaw.toInt()
+            : int.tryParse('$curRaw') ?? 0;
         await updatePluginStorage(plugin.id, key, cur + delta);
         return PluginActionResult(notice: params['notice']?.toString());
       case 'toggleChecklistItem':
@@ -776,7 +828,11 @@ class PluginController extends Notifier<PluginRegistryState> {
         return const PluginActionResult();
       case 'openPage':
         final key = (params['pageKey'] ?? '').toString().trim();
-        return PluginActionResult(openPageKey: key.isEmpty ? null : key);
+        if (!plugin.hasPermission('dock:page') ||
+            !key.startsWith('${plugin.id}::')) {
+          return const PluginActionResult(isError: true);
+        }
+        return PluginActionResult(openPageKey: key);
       case 'switchToBoard':
         openPage(null);
         return const PluginActionResult();
@@ -790,10 +846,25 @@ class PluginController extends Notifier<PluginRegistryState> {
     PluginActionResult result,
     String activeDate,
   ) async {
+    if ((result.copyText != null && !plugin.hasPermission('clipboard:write')) ||
+        (result.modalBody != null && !plugin.hasPermission('ui:modal')) ||
+        (result.notice != null && !plugin.hasPermission('ui:notify')) ||
+        (result.openPageKey != null &&
+            (!plugin.hasPermission('dock:page') ||
+                !result.openPageKey!.startsWith('${plugin.id}::'))) ||
+        (result.pageBodyOverride != null &&
+            !plugin.hasPermission('dock:page'))) {
+      return const PluginActionResult(isError: true, notice: '已拦截未授权的插件操作');
+    }
     for (final e in result.settingPatches.entries) {
+      if (e.key.startsWith('__host') ||
+          !plugin.hasPermission('settings:register')) {
+        continue;
+      }
       await updatePluginSetting(plugin.id, e.key, e.value);
     }
-    if (result.storagePatches.isNotEmpty && plugin.hasPermission('storage:kv')) {
+    if (result.storagePatches.isNotEmpty &&
+        plugin.hasPermission('storage:kv')) {
       for (final e in result.storagePatches.entries) {
         await updatePluginStorage(plugin.id, e.key, e.value);
       }
@@ -801,7 +872,9 @@ class PluginController extends Notifier<PluginRegistryState> {
     // Section 6: Ignore result.addHomework — homework write is disallowed for plugins.
     if (result.navigateDate != null &&
         ZuoyetieDateUtils.isValidDateKey(result.navigateDate)) {
-      ref.read(homeworkControllerProvider.notifier).setDate(result.navigateDate!);
+      ref
+          .read(homeworkControllerProvider.notifier)
+          .setDate(result.navigateDate!);
     }
     if (result.pageBodyOverride != null) {
       final pageKey = result.overridePageKey ?? state.activePageKey;

@@ -3,6 +3,10 @@
 # the portable bundle and the /usr/bin symlink.
 set -u
 root=$(dirname -- "$(readlink -f -- "$0")")
+user_app="$HOME/.local/share/zuoyetie/app"
+if [[ "$root" != "$user_app" && -x "$user_app/zuoyetie" && -f "$user_app/.version" ]]; then
+  exec "$user_app/zuoyetie" "$@"
+fi
 app="$root/zuoyetie.bin"
 mode=default
 # H15: Broad UOS 20 / 20e / 1060 / 1070 / UnionTech detection (handles all os-release variants)

@@ -1,6 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import '../../data/update_handoff.dart';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -21,6 +26,8 @@ import 'plugin_controller.dart';
 class CentralControlRuntimeState {
   const CentralControlRuntimeState({
     this.sseConnected = false,
+    this.updateStatus = '',
+    this.updateProgress,
     this.syncingState = false,
     this.lastError = '',
     this.pendingPopups = const <CentralCommand>[],
@@ -38,6 +45,8 @@ class CentralControlRuntimeState {
   });
 
   final bool sseConnected;
+  final String updateStatus;
+  final double? updateProgress;
   final bool syncingState;
   final String lastError;
   final List<CentralCommand> pendingPopups;
@@ -58,6 +67,8 @@ class CentralControlRuntimeState {
 
   CentralControlRuntimeState copyWith({
     bool? sseConnected,
+    String? updateStatus,
+    double? updateProgress,
     bool? syncingState,
     String? lastError,
     List<CentralCommand>? pendingPopups,
@@ -76,6 +87,10 @@ class CentralControlRuntimeState {
   }) {
     return CentralControlRuntimeState(
       sseConnected: sseConnected ?? this.sseConnected,
+      updateStatus: updateStatus ?? this.updateStatus,
+      updateProgress: updateStatus == null
+          ? this.updateProgress
+          : updateProgress,
       syncingState: syncingState ?? this.syncingState,
       lastError: lastError ?? this.lastError,
       pendingPopups: pendingPopups ?? this.pendingPopups,
@@ -142,14 +157,14 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       _provisioningRetryTimer = null;
     });
 
-    ref.listen<bool>(
-      homeworkControllerProvider.select((s) => s.loaded),
-      (prev, loaded) {
-        if (loaded) {
-          unawaited(_onLoadedOrConfigChanged());
-        }
-      },
-    );
+    ref.listen<bool>(homeworkControllerProvider.select((s) => s.loaded), (
+      prev,
+      loaded,
+    ) {
+      if (loaded) {
+        unawaited(_onLoadedOrConfigChanged());
+      }
+    });
 
     ref.listen<String>(
       homeworkControllerProvider.select(
@@ -216,6 +231,15 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     final key = '${cfg.normalizedServerUrl}|${cfg.deviceToken}';
     if (_activeSessionKey == key) return;
     _activeSessionKey = key;
+    try {
+      final previous = await _lastInstallStatus();
+      if (ref.mounted && _activeSessionKey == key && previous.isNotEmpty) {
+        reportUpdate(previous);
+      }
+    } on FileSystemException {
+      // A missing status log must not block enrollment or the startup check.
+    }
+    if (!ref.mounted || _activeSessionKey != key) return;
     await refreshState();
     if (!ref.mounted) return;
     _startLoops(cfg, key);
@@ -242,6 +266,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
 
       if (bundle.autoProvision) {
         final res = await _repo.enrollAuto(
+          inviteCode: bundle.inviteCode,
           serverUrl: bundle.serverUrl,
           deviceName: defaultDeviceName(),
           platform: currentPlatform(),
@@ -271,8 +296,8 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       }
     } catch (_) {
       // H2 / L1: Server may not be up yet at morning boot — retry with bounded backoff + jitter!
-      if (!ref.mounted || _provisioningAttempts >= 6) return;
-      _provisioningAttempts++;
+      if (!ref.mounted) return;
+      if (_provisioningAttempts < 6) _provisioningAttempts++;
       final baseSec = (10 * (1 << (_provisioningAttempts - 1))).clamp(10, 90);
       final delaySec = baseSec + _jitterRng.nextInt(8);
       _provisioningRetryTimer?.cancel();
@@ -347,12 +372,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
 
   Future<void> _handleSseEvent(CentralSseEvent ev) async {
     switch (ev.event) {
-      case 'command':
-        final cmd = CentralCommand.fromJson(ev.data);
-        if (cmd.id.isNotEmpty) {
-          await _processCommands(<CentralCommand>[cmd]);
-        }
-        break;
+      case 'command': // Use the signed, device-scoped pending queue.
       case 'policy':
       case 'announcements':
       case 'plugins':
@@ -364,6 +384,26 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         break;
       default:
         break;
+    }
+  }
+
+  bool _bootCheck = !startedByUpdater;
+  bool _downloading = false;
+  String _preparedSha = '';
+  DateTime? _retryAfter;
+  final _sinceLaunch = Stopwatch()..start();
+
+  Future<String> _lastInstallStatus() async {
+    final data = await ref
+        .read(homeworkRepositoryProvider)
+        .getDataDirectoryPath();
+    final report = File(p.join(p.dirname(data), 'update-status'));
+    return await report.exists() ? (await report.readAsString()).trim() : '';
+  }
+
+  void reportUpdate(String text, [double? progress]) {
+    if (ref.mounted) {
+      state = state.copyWith(updateStatus: text, updateProgress: progress);
     }
   }
 
@@ -383,6 +423,10 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           'hostname': defaultDeviceName(),
           'machineId': _machineId,
           'macAddress': _macAddress,
+          'installType': installType,
+          'updateStatus': state.updateStatus.isEmpty
+              ? await _lastInstallStatus()
+              : state.updateStatus,
           'activeDate': hwState.activeDate,
           'theme': hwState.db.prefs.theme,
           'scale': hwState.db.prefs.scale,
@@ -408,11 +452,17 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
                 .map((e) => e.toString())
                 .toList()
           : const <String>[];
-      final hasUnhandledCmd =
-          pendingIds.any((id) => !_handledCommandIds.contains(id));
+      final hasUnhandledCmd = pendingIds.any(
+        (id) => !_handledCommandIds.contains(id),
+      );
       // M1: Compare `!=` instead of `>` because switching classes or rolling back
       // policy history can move `policyVersion` in any direction!
-      if (serverPolVer != cfg.policyVersion || hasUnhandledCmd) {
+      if (serverPolVer != cfg.policyVersion ||
+          hasUnhandledCmd ||
+          _bootCheck ||
+          !state.sseConnected ||
+          (cfg.updateDirective.isForced &&
+              cfg.updateDirective.timing != 'confirm')) {
         await refreshState();
       }
     } on DeviceRevokedException {
@@ -438,6 +488,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       await hwCtrl.updateCentralControlConfig(snap.config);
       await _applyOsAutoStartPolicy(snap.config);
       await _evaluateForcedUpdate(snap.config, onlineReachable: true);
+      _bootCheck = false;
       await _syncManagedPlugins(snap.config);
       await _processCommands(snap.pendingCommands);
       if (ref.mounted) {
@@ -480,7 +531,12 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
   }) async {
     final dir = cfg.updateDirective;
     final rel = dir.release;
-    if (!cfg.isActive || !dir.isForced || rel == null || !onlineReachable) {
+    if (!cfg.isActive ||
+        !dir.isForced ||
+        (rel == null && dir.mode != 'rollback') ||
+        !onlineReachable ||
+        cfg.serverSigningPublicKey.isEmpty) {
+      if (state.updateProgress != null) reportUpdate('已撤回更新');
       if (state.forcedUpdateRequired) {
         state = state.copyWith(
           forcedUpdateRequired: false,
@@ -508,12 +564,15 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       }
     }
 
-    final targetVer =
-        dir.targetVersion.isNotEmpty ? dir.targetVersion : rel.version;
+    final targetVer = dir.targetVersion.isNotEmpty
+        ? dir.targetVersion
+        : rel?.version ?? '';
     if (targetVer.isEmpty) return;
 
     // F1: Honor allowSkip & snooze escape hatches!
-    if (dir.allowSkip && cfg.skippedUpdateVersion == targetVer) {
+    if (dir.timing == 'confirm' &&
+        dir.allowSkip &&
+        cfg.skippedUpdateVersion == targetVer) {
       if (state.forcedUpdateRequired) {
         state = state.copyWith(
           forcedUpdateRequired: false,
@@ -522,7 +581,8 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       }
       return;
     }
-    if (_forcedUpdateSnoozeUntil != null &&
+    if (dir.timing == 'confirm' &&
+        _forcedUpdateSnoozeUntil != null &&
         DateTime.now().isBefore(_forcedUpdateSnoozeUntil!)) {
       return;
     }
@@ -548,19 +608,34 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     // F1: STRICT platform match — NEVER fall back to another OS's installer,
     // and NEVER lock screen if no matching installer exists for this OS!
     final plat = currentPlatform();
-    CentralReleaseAsset? picked;
-    for (final a in rel.assets) {
-      if (a.platform == plat) {
-        // On Linux under user-dir deployment, prefer portable .tar.gz before .deb
-        // so updates run without sudo password!
-        if (plat == 'linux' && a.name.toLowerCase().endsWith('.tar.gz')) {
-          picked = a;
-          break;
-        }
-        picked ??= a;
+    final picked = rel?.assets
+        .where(
+          (a) =>
+              a.platform == plat &&
+              a.sha256.isNotEmpty &&
+              a.name.toLowerCase().endsWith(
+                plat == 'windows' ? '.zip' : '.tar.gz',
+              ),
+        )
+        .firstOrNull;
+    final usePrevious = isRollback && await hasPreviousVersion(targetVer);
+    if (dir.timing != 'confirm' && (picked != null || usePrevious)) {
+      if (state.forcedUpdateRequired) {
+        state = state.copyWith(
+          forcedUpdateRequired: false,
+          clearForcedUpdateAsset: true,
+        );
       }
+      if (!_downloading &&
+          (_retryAfter == null || DateTime.now().isAfter(_retryAfter!))) {
+        unawaited(
+          _silentUpdate(cfg, picked, targetVer, usePrevious, _bootCheck),
+        );
+      }
+      return;
     }
     if (picked == null) {
+      reportUpdate('未提供可用的 $plat 用户版安装包，请管理员缓存对应版本');
       if (state.forcedUpdateRequired) {
         state = state.copyWith(
           forcedUpdateRequired: false,
@@ -588,7 +663,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       forcedUpdateAsset: resolvedAsset,
       forcedUpdateAssetId: picked.id,
       forcedUpdateTargetVersion: targetVer,
-      forcedUpdateNotes: rel.notes,
+      forcedUpdateNotes: rel?.notes ?? '',
       forcedUpdateMessage: dir.message.isNotEmpty
           ? dir.message
           : (isRollback
@@ -598,6 +673,126 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       forcedUpdateAllowSkip: dir.allowSkip,
       forcedUpdateIsRollback: isRollback,
     );
+  }
+
+  Future<void> _silentUpdate(
+    CentralControlConfig cfg,
+    CentralReleaseAsset? asset,
+    String version,
+    bool local,
+    bool boot,
+  ) async {
+    _downloading = true;
+    final dir = cfg.updateDirective;
+    bool current() =>
+        ref.mounted &&
+        ref.read(homeworkControllerProvider).db.control.deviceToken ==
+            cfg.deviceToken &&
+        ref
+                .read(homeworkControllerProvider)
+                .db
+                .control
+                .updateDirective
+                .signature ==
+            dir.signature;
+    try {
+      if (Platform.environment['ZUOYETIE_RECOVERED'] == version ||
+          (startedByUpdater && _sinceLaunch.elapsed.inSeconds < 10)) {
+        return;
+      }
+      final data = await ref
+          .read(homeworkRepositoryProvider)
+          .getDataDirectoryPath();
+      final cache = p.join(data, 'updates');
+      String file = '';
+      if (!local && asset != null) {
+        file = p.join(cache, p.basename(asset.name));
+        final existing = File(file);
+        if (_preparedSha != asset.sha256 &&
+            await existing.exists() &&
+            await existing.length() == asset.size) {
+          final hash = await fileSha256(existing);
+          if (hash.bytes
+                  .map((b) => b.toRadixString(16).padLeft(2, '0'))
+                  .join() ==
+              asset.sha256) {
+            _preparedSha = asset.sha256;
+          }
+        }
+        if (_preparedSha != asset.sha256 || !await existing.exists()) {
+          if (boot) reportUpdate('正在连接集控 · v$version', -1);
+          final result = await ref
+              .read(updateRepositoryProvider)
+              .downloadReleaseAsset(
+                asset: UpdateReleaseAsset(
+                  name: asset.name,
+                  downloadUrl: asset.upstreamUrl,
+                  size: asset.size,
+                  expectedSha256: asset.sha256,
+                  serverDownloadUrl: asset.cached
+                      ? '${cfg.normalizedServerUrl}${asset.serverDownloadUrl}'
+                      : '',
+                ),
+                destinationDir: cache,
+                authBearerToken: cfg.deviceToken,
+                assetId: asset.id,
+                preferServerDownload: dir.preferServerDownload,
+                serverSigningPublicKey: cfg.serverSigningPublicKey,
+                isCancelled: () => !current(),
+                onProgress: (progress) {
+                  if (!current()) return;
+                  final value = progress.fraction;
+                  reportUpdate(
+                    '后台下载 v$version · ${value == null ? "${progress.receivedBytes ~/ 1024} KB" : "${(value * 100).floor()}%"}',
+                    boot ? value ?? -1 : null,
+                  );
+                },
+              );
+          file = result.filePath;
+          _preparedSha = result.sha256Hex;
+        }
+      }
+      if (!current()) return;
+      bool due() =>
+          !boardInUse &&
+          dir.canInstall(
+            cfg.adjustedNow(),
+            atStartup: boot && _sinceLaunch.elapsed.inMinutes < 3,
+          );
+      if (!due()) {
+        reportUpdate(
+          'v$version 已就绪 · ${dir.timing == "startup" ? "下次启动安装" : "等待允许重启时段"}',
+        );
+        return;
+      }
+      // Recheck after download to honor revocations, class changes and time windows.
+      final fresh = await _repo.fetchDeviceState(
+        cfg,
+        machineId: _machineId,
+        macAddress: _macAddress,
+      );
+      if (!current() ||
+          !due() ||
+          fresh.config.updateDirective.signature != dir.signature) {
+        reportUpdate('更新计划已变更，暂缓安装');
+        return;
+      }
+      reportUpdate('校验运行库 · 即将重启至 v$version', -1);
+      await ref.read(homeworkControllerProvider.notifier).flushPendingWrites();
+      await prepareInstaller(
+        file,
+        sha256: asset?.sha256 ?? '',
+        version: version,
+        rollback: local,
+      );
+      await ref.read(desktopShellControllerProvider.notifier).quitForInstall();
+    } catch (e) {
+      _preparedSha = '';
+      _retryAfter = DateTime.now().add(const Duration(minutes: 10));
+      if (current()) reportUpdate('更新失败 v$version · $e');
+    } finally {
+      _downloading = false;
+    }
   }
 
   /// F1: Safe classroom escape hatch — dismisses update prompt for 30 minutes.
@@ -626,17 +821,31 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
 
   /// Resolves the best update asset for manual checks in About -> AppUpdateCard,
   /// defaulting to the Central Control server's cached installer when connected.
-  UpdateCheckResult? buildManagedUpdateCheckResult() {
+  Future<UpdateCheckResult?> buildManagedUpdateCheckResult() async {
     final cfg = ref.read(homeworkControllerProvider).db.control;
     if (!cfg.isActive) return null;
     final dir = cfg.updateDirective;
     final rel = dir.release;
-    if (rel == null) return null;
+    if (rel == null ||
+        state.syncingState ||
+        state.lastError.isNotEmpty ||
+        cfg.serverSigningPublicKey.isEmpty ||
+        !await CentralControlRepository.verifyEd25519Signature(
+          publicKeyBase64: cfg.serverSigningPublicKey,
+          payload: dir.canonicalSignPayload(),
+          signatureBase64: dir.signature,
+        )) {
+      return null;
+    }
 
     final plat = currentPlatform();
     final assets = <UpdateReleaseAsset>[
       for (final a in rel.assets)
-        if (a.platform == plat)
+        if (a.platform == plat &&
+            a.sha256.isNotEmpty &&
+            a.name.toLowerCase().endsWith(
+              plat == 'windows' ? '.zip' : '.tar.gz',
+            ))
           UpdateReleaseAsset(
             name: a.name,
             downloadUrl: a.upstreamUrl,
@@ -649,14 +858,17 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           ),
     ];
 
-    final targetVer =
-        dir.targetVersion.isNotEmpty ? dir.targetVersion : rel.version;
+    final targetVer = dir.targetVersion.isNotEmpty
+        ? dir.targetVersion
+        : rel.version;
     final cmp = SignedUpdateRepository.compareVersions(
       targetVer,
       AppConstants.appVersion,
     );
-    final hasUpdate =
-        (dir.mode == 'pinned' || dir.mode == 'rollback') ? cmp != 0 : cmp > 0;
+    final hasUpdate = (dir.mode == 'pinned' || dir.mode == 'rollback')
+        ? cmp != 0
+        : cmp > 0;
+    if (assets.isEmpty) return null;
     final cachedOnServer = assets.any((a) => a.serverDownloadUrl.isNotEmpty);
     return UpdateCheckResult(
       hasUpdate: hasUpdate,
@@ -687,7 +899,9 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     if (kIsWeb) return;
     final pluginCtrl = ref.read(pluginControllerProvider.notifier);
     final pluginRepo = ref.read(pluginRepositoryProvider);
-    final persistedShas = Map<String, String>.from(cfg.installedManagedPluginShas);
+    final persistedShas = Map<String, String>.from(
+      cfg.installedManagedPluginShas,
+    );
     final activeDirectiveIds = <String>{
       for (final d in cfg.managedPlugins)
         if (d.mode != 'blocked') d.id,
@@ -709,6 +923,9 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     }
 
     for (final directive in cfg.managedPlugins) {
+      if (cfg.serverSigningPublicKey.isEmpty || directive.sha256.isEmpty) {
+        continue;
+      }
       if (directive.mode == 'blocked') {
         await pluginCtrl.setPluginEnabled(directive.id, false);
         await pluginCtrl.removePlugin(directive.id);
@@ -816,6 +1033,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     final nowMs = cfg.adjustedNow().millisecondsSinceEpoch;
 
     for (final cmd in commands) {
+      if (cfg.serverSigningPublicKey.isEmpty) continue;
       if (cmd.id.isEmpty || _handledCommandIds.contains(cmd.id)) continue;
       if (cmd.expiresAt > 0 && cmd.expiresAt < nowMs) {
         _recordHandledCommandId(cmd.id);
@@ -831,7 +1049,9 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         );
         if (!ok) {
           _recordHandledCommandId(cmd.id);
-          unawaited(_safeAck(cfg, cmd.id, ok: false, message: '指令签名校验失败，已拒绝执行'));
+          unawaited(
+            _safeAck(cfg, cmd.id, ok: false, message: '指令签名校验失败，已拒绝执行'),
+          );
           continue;
         }
       }
@@ -910,8 +1130,9 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
 
   Future<void> acknowledgePopup(String commandId) async {
     final cfg = ref.read(homeworkControllerProvider).db.control;
-    final remaining =
-        state.pendingPopups.where((p) => p.id != commandId).toList();
+    final remaining = state.pendingPopups
+        .where((p) => p.id != commandId)
+        .toList();
     state = state.copyWith(pendingPopups: remaining);
     if (cfg.isActive) {
       await _safeAck(cfg, commandId, message: '教室已确认阅读');
@@ -920,10 +1141,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
 
   void dismissAnnouncement(String id) {
     state = state.copyWith(
-      dismissedAnnouncementIds: <String>{
-        ...state.dismissedAnnouncementIds,
-        id,
-      },
+      dismissedAnnouncementIds: <String>{...state.dismissedAnnouncementIds, id},
     );
   }
 
@@ -1129,9 +1347,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         if (cfg.effectivePolicy.lockUnenroll) {
           final pinHash = cfg.effectivePolicy.localExitPinHash;
           if (pinHash.isEmpty) {
-            throw Exception(
-              '集控服务器当前无法连接，且本机未配置离线应急退出 PIN，请联系管理员恢复服务后再解绑',
-            );
+            throw Exception('集控服务器当前无法连接，且本机未配置离线应急退出 PIN，请联系管理员恢复服务后再解绑');
           }
           final matched = await CentralControlRepository.verifyPbkdf2Pin(
             unlockCode,

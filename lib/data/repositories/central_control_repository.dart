@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 
 import '../../domain/entities/central_control_models.dart';
@@ -76,7 +77,10 @@ class CentralControlRepository {
 
   /// H24 / M5: Cross-platform offline verification for PBKDF2-HMAC-SHA256 PINs
   /// formatted as `pbkdf2$<iterations>$<salt>$<hashHex>`.
-  static Future<bool> verifyPbkdf2Pin(String plainPin, String storedHash) async {
+  static Future<bool> verifyPbkdf2Pin(
+    String plainPin,
+    String storedHash,
+  ) async {
     final cleanPin = plainPin.trim();
     final cleanHash = storedHash.trim();
     if (cleanPin.isEmpty || cleanHash.isEmpty) return false;
@@ -126,7 +130,7 @@ class CentralControlRepository {
     if (macAddress.trim().isNotEmpty) 'x-mac-address': macAddress.trim(),
   };
 
-  static CentralDeviceStateSnapshot parseDeviceStatePayload({
+  static Future<CentralDeviceStateSnapshot> parseDeviceStatePayload({
     required String serverUrl,
     required String deviceToken,
     required Map<String, dynamic> raw,
@@ -134,7 +138,32 @@ class CentralControlRepository {
     String pinnedSigningPublicKey = '',
     String skippedUpdateVersion = '',
     Map<String, String> installedManagedPluginShas = const <String, String>{},
-  }) {
+  }) async {
+    final signed = raw['signedState'] as String? ?? '';
+    final key = pinnedSigningPublicKey.isNotEmpty
+        ? pinnedSigningPublicKey
+        : (raw['signingPublicKey'] as String? ?? '');
+    if (!await verifyEd25519Signature(
+      publicKeyBase64: key,
+      payload: 'state:v2:$signed',
+      signatureBase64: raw['stateSignature'] as String? ?? '',
+    )) {
+      throw Exception('集控状态签名无效，已拒绝应用策略和公告');
+    }
+    final verified = jsonDecode(signed) as Map<String, dynamic>;
+    final tokenHash = (await Sha256().hash(utf8.encode(deviceToken))).bytes
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    if (verified['tokenHash'] != tokenHash ||
+        verified['signingPublicKey'] != key ||
+        (fallbackDeviceId.isNotEmpty &&
+            verified['device']?['id'] != fallbackDeviceId)) {
+      throw Exception('集控身份与当前设备不符');
+    }
+    raw = verified;
+    if (pinnedSigningPublicKey.isEmpty) {
+      debugPrint('首次信任集控服务器 ${Uri.parse(serverUrl).origin} · Ed25519 $key');
+    }
     final org = raw['org'] is Map<dynamic, dynamic>
         ? raw['org'] as Map<dynamic, dynamic>
         : const <String, dynamic>{};
@@ -164,8 +193,9 @@ class CentralControlRepository {
       serverUrl: normalizeUrl(serverUrl),
       serverSigningPublicKey: effectivePubKey,
       serverClockOffsetMs: clockOffsetMs,
-      deviceId:
-          (raw['deviceId'] ?? dev['id'] ?? fallbackDeviceId).toString().trim(),
+      deviceId: (raw['deviceId'] ?? dev['id'] ?? fallbackDeviceId)
+          .toString()
+          .trim(),
       deviceToken: (raw['deviceToken'] ?? deviceToken).toString().trim(),
       deviceName: (dev['name'] ?? '').toString().trim(),
       orgName: (org['name'] ?? '').toString().trim(),
@@ -173,8 +203,9 @@ class CentralControlRepository {
       classId: (cls['id'] ?? '').toString().trim(),
       className: (cls['name'] ?? '').toString().trim(),
       classGrade: (cls['grade'] ?? '').toString().trim(),
-      policyVersion:
-          raw['policyVersion'] is num ? (raw['policyVersion'] as num).toInt() : 0,
+      policyVersion: raw['policyVersion'] is num
+          ? (raw['policyVersion'] as num).toInt()
+          : 0,
       lastSyncedAt: nowMs,
       skippedUpdateVersion: skippedUpdateVersion,
       installedManagedPluginShas: installedManagedPluginShas,
@@ -195,6 +226,30 @@ class CentralControlRepository {
       aiStatus: CentralAiStatus.fromJson(raw['ai']),
     );
 
+    final update = cfg.updateDirective;
+    if (!await verifyEd25519Signature(
+          publicKeyBase64: key,
+          payload: update.canonicalSignPayload(),
+          signatureBase64: update.signature,
+        ) ||
+        (update.release?.assets.any(
+              (a) =>
+                  !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(a.sha256) ||
+                  a.size <= 0,
+            ) ??
+            false)) {
+      throw Exception('集控更新签名或摘要无效');
+    }
+    for (final plugin in cfg.managedPlugins) {
+      if (!RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(plugin.sha256) ||
+          !await verifyEd25519Signature(
+            publicKeyBase64: key,
+            payload: plugin.canonicalSignPayload(),
+            signatureBase64: plugin.signature,
+          )) {
+        throw Exception('集控插件签名或摘要无效');
+      }
+    }
     final cmds = rawCmds is List<dynamic>
         ? rawCmds
               .map(CentralCommand.fromJson)
@@ -239,13 +294,16 @@ class CentralControlRepository {
         .timeout(const Duration(seconds: 12));
     final body = _decodeJsonMap(res.bodyBytes);
     if (res.statusCode != 200) {
-      throw Exception((body['error'] ?? '邀请码探测失败（HTTP ${res.statusCode}）').toString());
+      throw Exception(
+        (body['error'] ?? '邀请码探测失败（HTTP ${res.statusCode}）').toString(),
+      );
     }
     return CentralBootstrapInfo.fromJson(base, body);
   }
 
   /// H2: True zero-touch automatic provisioning by MAC / IP / Hostname rules.
   Future<EnrollmentResult> enrollAuto({
+    required String inviteCode,
     required String serverUrl,
     required String deviceName,
     required String platform,
@@ -262,6 +320,7 @@ class CentralControlRepository {
           Uri.parse('$base/api/v1/enroll/auto'),
           headers: const <String, String>{'Content-Type': 'application/json'},
           body: jsonEncode(<String, dynamic>{
+            'inviteCode': inviteCode,
             'deviceName': deviceName,
             'platform': platform,
             'osVersion': osVersion,
@@ -282,7 +341,7 @@ class CentralControlRepository {
     if (tok.isEmpty) {
       throw Exception('服务端未颁发有效设备令牌');
     }
-    final snap = parseDeviceStatePayload(
+    final snap = await parseDeviceStatePayload(
       serverUrl: base,
       deviceToken: tok,
       raw: body,
@@ -333,8 +392,9 @@ class CentralControlRepository {
       pairingId: (body['pairingId'] ?? '').toString(),
       code: (body['code'] ?? '').toString(),
       displayCode: (body['displayCode'] ?? body['code'] ?? '').toString(),
-      expiresAt:
-          body['expiresAt'] is num ? (body['expiresAt'] as num).toInt() : 0,
+      expiresAt: body['expiresAt'] is num
+          ? (body['expiresAt'] as num).toInt()
+          : 0,
       orgName: (body['orgName'] ?? '').toString(),
       signingPublicKey: (body['signingPublicKey'] ?? '').toString().trim(),
     );
@@ -370,7 +430,7 @@ class CentralControlRepository {
           error: '配对凭证已领取或无效，请重新生成配对码',
         );
       }
-      final snap = parseDeviceStatePayload(
+      final snap = await parseDeviceStatePayload(
         serverUrl: base,
         deviceToken: tok,
         raw: body,
@@ -426,7 +486,7 @@ class CentralControlRepository {
     if (tok.isEmpty) {
       throw Exception('服务端未颁发有效设备令牌');
     }
-    final snap = parseDeviceStatePayload(
+    final snap = await parseDeviceStatePayload(
       serverUrl: base,
       deviceToken: tok,
       raw: body,
@@ -484,7 +544,7 @@ class CentralControlRepository {
       if (tok.isEmpty) {
         throw Exception('服务端未颁发有效设备令牌');
       }
-      final snap = parseDeviceStatePayload(
+      final snap = await parseDeviceStatePayload(
         serverUrl: base,
         deviceToken: tok,
         raw: body,
@@ -503,8 +563,9 @@ class CentralControlRepository {
         pairingId: (body['pairingId'] ?? '').toString(),
         code: (body['code'] ?? '').toString(),
         displayCode: (body['displayCode'] ?? body['code'] ?? '').toString(),
-        expiresAt:
-            body['expiresAt'] is num ? (body['expiresAt'] as num).toInt() : 0,
+        expiresAt: body['expiresAt'] is num
+            ? (body['expiresAt'] as num).toInt()
+            : 0,
         orgName: (body['orgName'] ?? '').toString(),
         className: (body['className'] ?? '').toString(),
         signingPublicKey: (body['signingPublicKey'] ?? '').toString().trim(),
@@ -627,8 +688,8 @@ class CentralControlRepository {
   ) async {
     final uri =
         downloadUrl.startsWith('http://') || downloadUrl.startsWith('https://')
-            ? Uri.parse(downloadUrl)
-            : Uri.parse('${config.normalizedServerUrl}$downloadUrl');
+        ? Uri.parse(downloadUrl)
+        : Uri.parse('${config.normalizedServerUrl}$downloadUrl');
     final res = await _client
         .get(uri, headers: _deviceHeaders(config))
         .timeout(const Duration(seconds: 25));
@@ -644,13 +705,15 @@ class CentralControlRepository {
     CentralControlConfig config,
     http.Client streamClient,
   ) async* {
-    final req = http.Request(
-      'GET',
-      Uri.parse('${config.normalizedServerUrl}/api/v1/device/events'),
-    )..headers.addAll(<String, String>{
-        ..._deviceHeaders(config),
-        'Accept': 'text/event-stream',
-      });
+    final req =
+        http.Request(
+            'GET',
+            Uri.parse('${config.normalizedServerUrl}/api/v1/device/events'),
+          )
+          ..headers.addAll(<String, String>{
+            ..._deviceHeaders(config),
+            'Accept': 'text/event-stream',
+          });
     final resp = await streamClient
         .send(req)
         .timeout(const Duration(seconds: 20));

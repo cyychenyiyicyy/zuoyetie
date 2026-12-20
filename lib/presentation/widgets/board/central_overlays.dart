@@ -78,7 +78,9 @@ class _CentralAnnouncementMarqueeBarState
       _ => 1.3,
     };
     _tickTimer = Timer.periodic(const Duration(milliseconds: 24), (_) {
-      if (!mounted || !_appVisible || _paused || !_scrollCtrl.hasClients) return;
+      if (!mounted || !_appVisible || _paused || !_scrollCtrl.hasClients) {
+        return;
+      }
       if (!TickerMode.valuesOf(context).enabled) return;
       final pos = _scrollCtrl.position;
       if (pos.maxScrollExtent <= 0) return;
@@ -193,14 +195,12 @@ class _CentralAnnouncementMarqueeBarState
         t.onSecondaryContainer,
         Icons.celebration_rounded,
       ),
-      _ => (
-        t.primaryContainer,
-        t.onPrimaryContainer,
-        Icons.campaign_rounded,
-      ),
+      _ => (t.primaryContainer, t.onPrimaryContainer, Icons.campaign_rounded),
     };
 
-    final joinedText = widget.announcements.map((a) => a.text).join('     ·     ');
+    final joinedText = widget.announcements
+        .map((a) => a.text)
+        .join('     ·     ');
 
     return Padding(
       key: const ValueKey('central-announcement-marquee'),
@@ -347,13 +347,21 @@ class _CentralRemotePopupDialogState extends State<CentralRemotePopupDialog> {
     final confirmLabel = (payload['confirmLabel'] ?? '我知道了').toString();
 
     final (Color bg, Color fg, IconData icon) = switch (severity) {
-      'urgent' => (t.errorContainer, t.onErrorContainer, Icons.notification_important_rounded),
+      'urgent' => (
+        t.errorContainer,
+        t.onErrorContainer,
+        Icons.notification_important_rounded,
+      ),
       'warning' => (
         t.isDark ? const Color(0xFF5C3200) : const Color(0xFFFFE2BD),
         t.isDark ? const Color(0xFFFFE2BD) : const Color(0xFF381E00),
         Icons.warning_amber_rounded,
       ),
-      'celebration' => (t.secondaryContainer, t.onSecondaryContainer, Icons.celebration_rounded),
+      'celebration' => (
+        t.secondaryContainer,
+        t.onSecondaryContainer,
+        Icons.celebration_rounded,
+      ),
       _ => (t.primaryContainer, t.onPrimaryContainer, Icons.campaign_rounded),
     };
 
@@ -395,7 +403,11 @@ class _CentralRemotePopupDialogState extends State<CentralRemotePopupDialog> {
           ],
         ),
         content: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 420, maxWidth: 560, maxHeight: 380),
+          constraints: const BoxConstraints(
+            minWidth: 420,
+            maxWidth: 560,
+            maxHeight: 380,
+          ),
           child: SingleChildScrollView(
             child: Text(
               message,
@@ -417,7 +429,9 @@ class _CentralRemotePopupDialogState extends State<CentralRemotePopupDialog> {
                     if (context.mounted) Navigator.of(context).pop();
                   },
             child: Text(
-              _secondsLeft > 0 ? '$confirmLabel（${_secondsLeft}s）' : confirmLabel,
+              _secondsLeft > 0
+                  ? '$confirmLabel（${_secondsLeft}s）'
+                  : confirmLabel,
             ),
           ),
         ],
@@ -476,20 +490,22 @@ class _CentralForcedUpdateDialogState
 
     try {
       final dir = await _resolveDir();
-      final res = await ref.read(updateRepositoryProvider).downloadReleaseAsset(
-        asset: asset,
-        destinationDir: dir,
-        useMirror: hwState.db.update.useMirror,
-        customMirror: hwState.db.update.customMirror,
-        authBearerToken: hwState.db.control.deviceToken,
-        preferServerDownload:
-            hwState.db.control.updateDirective.preferServerDownload,
-        serverSigningPublicKey: hwState.db.control.serverSigningPublicKey,
-        assetId: ccState.forcedUpdateAssetId,
-        onProgress: (prog) {
-          if (mounted) setState(() => _progress = prog);
-        },
-      );
+      final res = await ref
+          .read(updateRepositoryProvider)
+          .downloadReleaseAsset(
+            asset: asset,
+            destinationDir: dir,
+            useMirror: hwState.db.update.useMirror,
+            customMirror: hwState.db.update.customMirror,
+            authBearerToken: hwState.db.control.deviceToken,
+            preferServerDownload:
+                hwState.db.control.updateDirective.preferServerDownload,
+            serverSigningPublicKey: hwState.db.control.serverSigningPublicKey,
+            assetId: ccState.forcedUpdateAssetId,
+            onProgress: (prog) {
+              if (mounted) setState(() => _progress = prog);
+            },
+          );
       if (!mounted) return;
       setState(() {
         _downloading = false;
@@ -497,6 +513,9 @@ class _CentralForcedUpdateDialogState
       });
     } catch (e) {
       if (!mounted) return;
+      ref
+          .read(centralControlControllerProvider.notifier)
+          .reportUpdate('确认更新下载失败 · $e');
       setState(() {
         _downloading = false;
         _error = e.toString().replaceFirst('Exception: ', '');
@@ -509,10 +528,27 @@ class _CentralForcedUpdateDialogState
     if (file == null || _installing) return;
     setState(() => _installing = true);
     try {
-      await prepareInstaller(file);
+      await ref.read(centralControlControllerProvider.notifier).refreshState();
+      if (!mounted) return;
+      final cc = ref.read(centralControlControllerProvider);
+      if (!cc.forcedUpdateRequired ||
+          cc.syncingState ||
+          cc.lastError.isNotEmpty ||
+          cc.forcedUpdateAsset?.expectedSha256 != _downloaded!.sha256Hex) {
+        throw Exception('更新已撤回或变更');
+      }
+      await prepareInstaller(
+        file,
+        sha256: _downloaded!.sha256Hex,
+        version: cc.forcedUpdateTargetVersion,
+        rollback: cc.forcedUpdateIsRollback,
+      );
       await ref.read(desktopShellControllerProvider.notifier).quitForInstall();
     } catch (e) {
       if (mounted) {
+        ref
+            .read(centralControlControllerProvider.notifier)
+            .reportUpdate('确认更新安装失败 · $e');
         setState(() {
           _installing = false;
           _error = '启动安装程序失败：$e';
@@ -539,8 +575,11 @@ class _CentralForcedUpdateDialogState
     ref.listen<bool>(
       centralControlControllerProvider.select((s) => s.forcedUpdateRequired),
       (prev, requiredNow) {
-        if (!requiredNow && mounted && Navigator.of(context).canPop()) {
-          Navigator.of(context).pop();
+        if (!requiredNow && mounted) {
+          final route = ModalRoute.of(context);
+          if (route != null && route.isActive) {
+            Navigator.of(context).removeRoute(route);
+          }
         }
       },
     );
@@ -606,7 +645,9 @@ class _CentralForcedUpdateDialogState
                 children: <Widget>[
                   Chip(
                     avatar: Icon(
-                      fromServer ? Icons.bolt_rounded : Icons.cloud_download_rounded,
+                      fromServer
+                          ? Icons.bolt_rounded
+                          : Icons.cloud_download_rounded,
                       size: 16,
                     ),
                     label: Text(
@@ -637,7 +678,10 @@ class _CentralForcedUpdateDialogState
                   child: SingleChildScrollView(
                     child: Text(
                       ccState.forcedUpdateNotes,
-                      style: TextStyle(fontSize: 12.5, color: t.onSurfaceVariant),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: t.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 ),
@@ -670,10 +714,7 @@ class _CentralForcedUpdateDialogState
               ],
               if (_error.isNotEmpty) ...<Widget>[
                 const SizedBox(height: 10),
-                Text(
-                  _error,
-                  style: TextStyle(fontSize: 12.5, color: t.error),
-                ),
+                Text(_error, style: TextStyle(fontSize: 12.5, color: t.error)),
               ],
             ],
           ),
@@ -686,9 +727,6 @@ class _CentralForcedUpdateDialogState
                 ref
                     .read(centralControlControllerProvider.notifier)
                     .snoozeForcedUpdate();
-                if (Navigator.of(context).canPop()) {
-                  Navigator.of(context).pop();
-                }
               },
               child: const Text('稍后提醒（30分钟）'),
             ),
@@ -698,9 +736,6 @@ class _CentralForcedUpdateDialogState
                 await ref
                     .read(centralControlControllerProvider.notifier)
                     .skipForcedUpdateVersion(ccState.forcedUpdateTargetVersion);
-                if (context.mounted && Navigator.of(context).canPop()) {
-                  Navigator.of(context).pop();
-                }
               },
               child: const Text('跳过此版本'),
             ),

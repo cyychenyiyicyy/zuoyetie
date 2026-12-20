@@ -59,9 +59,8 @@ Future<String> readStableMachineId(String dataDir) async {
       ]);
       if (res.exitCode == 0) {
         final out = res.stdout.toString();
-        final m = RegExp(
-          r'MachineGuid\s+REG_SZ\s+([0-9a-fA-F-]+)',
-        ).firstMatch(out);
+        final m = RegExp(r'MachineGuid\s+REG_SZ\s+([0-9a-fA-F-]+)')
+            .firstMatch(out);
         if (m != null) {
           _cachedMachineId = 'win-${m.group(1)!.toLowerCase()}';
           return _cachedMachineId!;
@@ -157,9 +156,8 @@ Future<String> readPrimaryMacAddress() async {
       if (res.exitCode == 0) {
         final out = res.stdout.toString();
         for (final line in out.split(RegExp(r'\r?\n'))) {
-          final m = RegExp(
-            r'([0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){5})',
-          ).firstMatch(line);
+          final m = RegExp(r'([0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){5})')
+              .firstMatch(line);
           if (m != null) {
             final mac = _normalizeMac(m.group(1)!);
             if (mac.isNotEmpty) {
@@ -197,6 +195,7 @@ Future<void> deleteEnrollmentProvisioningFile(String dataDir) async {
   for (final path in <String>[
     p.join(dataDir, 'enrollment.json'),
     p.join(p.dirname(dataDir), 'enrollment.json'),
+    p.join(p.dirname(Platform.resolvedExecutable), 'enrollment.json'),
   ]) {
     try {
       final f = File(path);

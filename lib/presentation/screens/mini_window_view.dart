@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+// ignore: deprecated_member_use
+import 'package:window_manager/legacy.dart' show DragToResizeArea;
 
 import '../../core/constants/app_constants.dart';
 import '../../core/constants/subjects.dart';
@@ -54,157 +56,162 @@ class MiniWindowView extends StatelessWidget {
       }
     }
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF0F1210),
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            // Frameless drag title bar
-            GestureDetector(
-              onPanStart: (_) => onStartDrag(),
-              child: Container(
-                height: 44,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: const BoxDecoration(
-                  color: Color(0xFF171D19),
-                  border: Border(bottom: BorderSide(color: Color(0xFF28312B))),
-                ),
-                child: Row(
-                  children: <Widget>[
-                    Image.asset(
-                      'assets/icons/icon64.png',
-                      width: 21,
-                      height: 21,
+    return DragToResizeArea(
+      resizeEdgeSize: 9,
+      child: Scaffold(
+        backgroundColor: const Color(0xFF0F1210),
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              // Frameless drag title bar
+              GestureDetector(
+                onPanStart: (_) => onStartDrag(),
+                child: Container(
+                  height: 44,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF171D19),
+                    border: Border(
+                      bottom: BorderSide(color: Color(0xFF28312B)),
                     ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          ZuoyetieDateUtils.formatDisplay(activeDate),
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFFE0E4DE),
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Image.asset(
+                        'assets/icons/icon64.png',
+                        width: 21,
+                        height: 21,
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            ZuoyetieDateUtils.formatDisplay(activeDate),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFE0E4DE),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF00522E),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        '${rows.length} 项',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF9CF8C8),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF00522E),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '${rows.length} 项',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF9CF8C8),
+                          ),
                         ),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: isPinned ? '取消置顶' : '置顶窗口',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: onTogglePin,
-                      icon: Icon(
-                        isPinned
-                            ? Icons.push_pin_rounded
-                            : Icons.push_pin_outlined,
-                        size: 18,
-                        color: isPinned
-                            ? const Color(0xFF7EDBAE)
-                            : const Color(0xFF89938A),
+                      IconButton(
+                        tooltip: isPinned ? '取消置顶' : '置顶窗口',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: onTogglePin,
+                        icon: Icon(
+                          isPinned
+                              ? Icons.push_pin_rounded
+                              : Icons.push_pin_outlined,
+                          size: 18,
+                          color: isPinned
+                              ? const Color(0xFF7EDBAE)
+                              : const Color(0xFF89938A),
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: '最小化',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: onMinimize,
-                      icon: const Icon(
-                        Icons.remove_rounded,
-                        size: 18,
-                        color: Color(0xFFBFC9BF),
+                      IconButton(
+                        tooltip: '最小化',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: onMinimize,
+                        icon: const Icon(
+                          Icons.remove_rounded,
+                          size: 18,
+                          color: Color(0xFFBFC9BF),
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: '还原大屏看板',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: onRestoreFull,
-                      icon: const Icon(
-                        Icons.open_in_full_rounded,
-                        size: 18,
-                        color: Color(0xFF7EDBAE),
+                      IconButton(
+                        tooltip: '还原大屏看板',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: onRestoreFull,
+                        icon: const Icon(
+                          Icons.open_in_full_rounded,
+                          size: 18,
+                          color: Color(0xFF7EDBAE),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
 
-            // Auto-fit binary-search body (9px..18px, zero scrollbar)
-            Expanded(
-              child: rows.isEmpty
-                  ? const Center(
-                      child: Text(
-                        '今日暂无作业',
-                        style: TextStyle(
-                          color: Color(0xFF89938A),
-                          fontSize: 14,
+              // Auto-fit binary-search body (9px..18px, zero scrollbar)
+              Expanded(
+                child: rows.isEmpty
+                    ? const Center(
+                        child: Text(
+                          '今日暂无作业',
+                          style: TextStyle(
+                            color: Color(0xFF89938A),
+                            fontSize: 14,
+                          ),
                         ),
-                      ),
-                    )
-                  : LayoutBuilder(
-                      builder: (context, constraints) {
-                        final fitted = _solveMiniFontSize(
-                          rows: rows,
-                          maxWidth: constraints.maxWidth - 20,
-                          maxHeight: constraints.maxHeight - 16,
-                        );
-                        final content = Padding(
-                          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: <Widget>[
-                              for (final r in rows)
-                                _buildMiniRow(r, fitted.fontSize),
-                            ],
-                          ),
-                        );
+                      )
+                    : LayoutBuilder(
+                        builder: (context, constraints) {
+                          final fitted = _solveMiniFontSize(
+                            rows: rows,
+                            maxWidth: constraints.maxWidth - 20,
+                            maxHeight: constraints.maxHeight - 16,
+                          );
+                          final content = Padding(
+                            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: <Widget>[
+                                for (final r in rows)
+                                  _buildMiniRow(r, fitted.fontSize),
+                              ],
+                            ),
+                          );
 
-                        if (!fitted.overflows) {
-                          return ClipRect(child: content);
-                        }
-                        // Bottom fade mask if still overflowing at 9px
-                        return ShaderMask(
-                          shaderCallback: (bounds) => const LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: <Color>[
-                              Colors.white,
-                              Colors.white,
-                              Colors.transparent,
-                            ],
-                            stops: <double>[0.0, 0.88, 1.0],
-                          ).createShader(bounds),
-                          blendMode: BlendMode.dstIn,
-                          child: SingleChildScrollView(
-                            physics: const ClampingScrollPhysics(),
-                            child: content,
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
+                          if (!fitted.overflows) {
+                            return ClipRect(child: content);
+                          }
+                          // Bottom fade mask if still overflowing at 9px
+                          return ShaderMask(
+                            shaderCallback: (bounds) => const LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: <Color>[
+                                Colors.white,
+                                Colors.white,
+                                Colors.transparent,
+                              ],
+                              stops: <double>[0.0, 0.88, 1.0],
+                            ).createShader(bounds),
+                            blendMode: BlendMode.dstIn,
+                            child: SingleChildScrollView(
+                              physics: const ClampingScrollPhysics(),
+                              child: content,
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );

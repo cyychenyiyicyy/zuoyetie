@@ -67,6 +67,12 @@ if (!(Test-Path -LiteralPath $iscc)) {
 }
 & $iscc "/DProductVersion=$Version" "/DBuildName=$BuildName" (Join-Path $PSScriptRoot 'zuoyetie.iss')
 if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = Join-Path $dist "Zuoyetie-$BuildName-windows-x64.zip"
+if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip }
+[IO.Compression.ZipFile]::CreateFromDirectory($release,$zip)
+$sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+"$sha  $(Split-Path -Leaf $zip)" | Set-Content -LiteralPath "$zip.sha256" -Encoding ascii
 $package = Get-Item -LiteralPath (Join-Path $dist "Zuoyetie-$BuildName-Setup-x64.exe")
 $digest = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 "$digest  $($package.Name)" | Set-Content -LiteralPath "$($package.FullName).sha256" -Encoding ascii

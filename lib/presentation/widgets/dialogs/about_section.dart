@@ -19,7 +19,9 @@ class AboutSection extends StatelessWidget {
           contentPadding: EdgeInsets.zero,
           leading: Icon(Icons.school_outlined),
           title: Text('作业帖 · Zuoyetie'),
-          subtitle: Text('v${AppConstants.appVersion}  ·  yiyi (cyychenyiyicyy)'),
+          subtitle: Text(
+            'v${AppConstants.appVersion}  ·  yiyi (cyychenyiyicyy)',
+          ),
         ),
         if (!kIsWeb) const AppUpdateCard(),
         const SizedBox(height: 16),
@@ -71,7 +73,7 @@ class AboutSection extends StatelessWidget {
         ExpansionTile(
           leading: const Icon(Icons.inventory_2_outlined),
           title: const Text('第三方依赖与非代码素材许可声明'),
-          subtitle: const Text('87 项 pub 依赖核查及 assets/books、bg-tex、icons、字体声明'),
+          subtitle: const Text('直接与传递依赖、教材目录、图标及字体来源'),
           children: [
             FutureBuilder<String>(
               future: rootBundle.loadString('THIRD-PARTY-NOTICES.md'),
@@ -85,7 +87,9 @@ class AboutSection extends StatelessWidget {
         ListTile(
           leading: const Icon(Icons.code_rounded),
           title: const Text('开源项目与第三方许可证（完整列表）'),
-          subtitle: const Text('Flutter、Riverpod、cryptography、record、material_ui 等'),
+          subtitle: const Text(
+            'Flutter、Riverpod、cryptography、record、material_ui 等',
+          ),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => showLicensePage(
             context: context,

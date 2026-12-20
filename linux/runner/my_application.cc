@@ -22,6 +22,33 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   }
 }
 
+// GTK monitor work areas include late panel reservations and use logical pixels.
+static gboolean fit_workarea(gpointer data) {
+  GtkWindow* window = GTK_WINDOW(data);
+  GtkWidget* widget = GTK_WIDGET(window);
+  GdkWindow* surface = gtk_widget_get_window(widget);
+  if (!surface || !gtk_widget_get_mapped(widget) ||
+      (gdk_window_get_state(surface) & GDK_WINDOW_STATE_FULLSCREEN)) return G_SOURCE_CONTINUE;
+  GdkMonitor* monitor = gdk_display_get_monitor_at_window(gtk_widget_get_display(widget), surface);
+  if (!monitor) return G_SOURCE_CONTINUE;
+  GdkRectangle area;
+  gdk_monitor_get_workarea(monitor, &area);
+  if (area.width < 320 || area.height < 200) return G_SOURCE_CONTINUE;
+  gint w, h, x, y;
+  gtk_window_get_size(window, &w, &h);
+  gtk_window_get_position(window, &x, &y);
+  const bool maximized = gtk_window_is_maximized(window);
+  if (w > area.width + 2 || h > area.height + 2 ||
+      x + w <= area.x || y + h <= area.y ||
+      x >= area.x + area.width || y >= area.y + area.height) {
+    if (maximized) gtk_window_unmaximize(window);
+    gtk_window_move(window, area.x, area.y);
+    gtk_window_resize(window, MIN(w,area.width), MIN(h,area.height));
+    if (maximized) gtk_window_maximize(window);
+  }
+  return G_SOURCE_CONTINUE;
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -47,6 +74,10 @@ static void my_application_activate(GApplication* application) {
   }
 
   gtk_window_set_default_size(window, 1440, 900);
+  const guint workarea_timer = g_timeout_add_seconds(2, fit_workarea, window);
+  g_signal_connect(window, "destroy", G_CALLBACK(+[](GtkWidget*, gpointer id) {
+    g_source_remove(GPOINTER_TO_UINT(id));
+  }), GUINT_TO_POINTER(workarea_timer));
   gtk_window_set_title(window, "作业帖");
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();

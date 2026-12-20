@@ -102,16 +102,7 @@ class DesignedCard extends StatelessWidget {
                     gaplessPlayback: true,
                     errorBuilder: (_, _, _) => const SizedBox.shrink(),
                   )
-                : Image.asset(
-                    theme!.textureAsset,
-                    fit: BoxFit.cover,
-                    cacheWidth: 640,
-                    opacity: style.texture < 0.999
-                        ? AlwaysStoppedAnimation<double>(style.texture)
-                        : null,
-                    filterQuality: FilterQuality.low,
-                    gaplessPlayback: true,
-                  ),
+                : theme!.texture(style.texture),
           ),
         if (style.stripe && !isChristmas)
           Positioned(
@@ -181,16 +172,16 @@ class DesignedCard extends StatelessWidget {
                   final color = spec.color != null
                       ? Color(spec.color!)
                       : (p == CardPart.title ||
-                              p == CardPart.icon ||
-                              p == CardPart.number)
-                          ? accent
-                          : p == CardPart.due
-                              ? t.dueColor(DetailParser.classifyDue(text))
-                              : (p == CardPart.note ||
-                                      p == CardPart.source ||
-                                      p == CardPart.count)
-                                  ? ink.withValues(alpha: .66)
-                                  : ink;
+                            p == CardPart.icon ||
+                            p == CardPart.number)
+                      ? accent
+                      : p == CardPart.due
+                      ? t.dueColor(DetailParser.classifyDue(text))
+                      : (p == CardPart.note ||
+                            p == CardPart.source ||
+                            p == CardPart.count)
+                      ? ink.withValues(alpha: .66)
+                      : ink;
                   final size = font * spec.size;
                   styles[p] = baseTextStyle.copyWith(
                     fontSize: size,
@@ -239,15 +230,7 @@ class DesignedCard extends StatelessWidget {
                           ),
                         );
                       } else {
-                        child = Image.asset(
-                          theme!.stickerAsset,
-                          fit: BoxFit.contain,
-                          cacheWidth: 256,
-                          filterQuality: FilterQuality.low,
-                          opacity: hasAlpha
-                              ? AlwaysStoppedAnimation<double>(spec.opacity)
-                              : null,
-                        );
+                        child = theme!.sticker(spec.opacity);
                       }
                     } else {
                       needsOpacityLayer = hasAlpha;
@@ -294,9 +277,7 @@ class DesignedCard extends StatelessWidget {
                     } else if (p == CardPart.number) {
                       child = DecoratedBox(
                         decoration: BoxDecoration(
-                          color: color.withValues(
-                            alpha: .09 * spec.opacity,
-                          ),
+                          color: color.withValues(alpha: .09 * spec.opacity),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: label,
@@ -331,10 +312,7 @@ class DesignedCard extends StatelessWidget {
                   if (showHandles && onTransform != null) {
                     const handle = 21.0;
                     final left = (x + w - handle / 2)
-                        .clamp(
-                          0.0,
-                          math.max(0.0, bounds.maxWidth - handle),
-                        )
+                        .clamp(0.0, math.max(0.0, bounds.maxWidth - handle))
                         .toDouble();
                     final handleTop = math.max(0.0, y - handle / 2);
                     controls.add(
@@ -357,10 +335,7 @@ class DesignedCard extends StatelessWidget {
                     controls.add(
                       Positioned(
                         left: left,
-                        top: math.max(
-                          handleTop + handle,
-                          y + h - handle,
-                        ),
+                        top: math.max(handleTop + handle, y + h - handle),
                         child: _ScaleContentHandle(
                           key: const ValueKey('scale-content'),
                           handleSize: handle,
@@ -475,7 +450,9 @@ class DesignedCard extends StatelessWidget {
         ? bodyStack
         : Stack(
             children: [
-              interactiveStickers ? RepaintBoundary(child: bodyStack) : bodyStack,
+              interactiveStickers
+                  ? RepaintBoundary(child: bodyStack)
+                  : bodyStack,
               Positioned.fill(
                 child: StickerCanvas(
                   layers: style.stickers,

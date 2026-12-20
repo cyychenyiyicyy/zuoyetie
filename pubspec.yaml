@@ -34,8 +34,23 @@ flutter:
   uses-material-design: true
   assets:
     - assets/books/
-    - assets/bg-tex/
-    - assets/icons/
+    - assets/icons/brand.svg
+    - assets/icons/icon.png
+    - assets/icons/icon128.png
+    - assets/icons/icon16.png
+    - assets/icons/icon22.png
+    - assets/icons/icon24.png
+    - assets/icons/icon256.png
+    - assets/icons/icon32.png
+    - assets/icons/icon48.png
+    - assets/icons/icon512.png
+    - assets/icons/icon64.png
+    - assets/icons/tray.ico
+    - assets/icons/tray.png
+    - assets/icons/tray22.png
+    - assets/icons/tray24.png
+    - assets/icons/tray32.png
+    - assets/icons/tray64.png
     - assets/update/
     - LICENSE
     - PLUGIN-EXCEPTION.md

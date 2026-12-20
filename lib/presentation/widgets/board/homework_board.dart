@@ -7,7 +7,7 @@ import '../../../core/constants/subjects.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/homework_db.dart';
-import 'christmas_atmosphere.dart';
+import 'christmas_tree.dart';
 import '../christmas/christmas_card_themes.dart';
 import '../christmas/christmas_comic_ui.dart';
 import 'subject_card.dart';
@@ -39,11 +39,76 @@ class HomeworkBoard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isChristmas = db.prefs.theme == 'christmas';
-    final content = _buildStandardBoard(context);
-    return isChristmas
-        ? ChristmasAtmosphereBackdrop(child: content)
-        : content;
+    if (db.prefs.theme != 'christmas') return _buildStandardBoard(context);
+    final order = db.aiOrder[activeDate];
+    return ChristmasTree(
+      db: db,
+      date: activeDate,
+      scale: previewScale,
+      open: onOpenSubject,
+      hot: hotSubjectId,
+      suggestion:
+          order != null &&
+              db.dayMap(activeDate).length <= 5 &&
+              db.totalCountForDate(activeDate) >= 2 &&
+              db.aiHidden?.date != activeDate
+          ? _AiOrderSuggestionCard(
+              order: order,
+              fontPx: 18,
+              compact: false,
+              onDismissToday: () {
+                Navigator.of(context, rootNavigator: true).pop();
+                onHideAiOrder();
+              },
+            )
+          : null,
+      empty: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 36),
+        constraints: const BoxConstraints(maxWidth: 640),
+        decoration: BoxDecoration(
+          color: const Color(0xfffffaea),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          children: [
+            Text('还没有挂上作业', style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 18),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                FilledButton.icon(
+                  onPressed: onOpenRingPicker,
+                  icon: const Icon(Icons.add),
+                  label: const Text('添加作业'),
+                ),
+                OutlinedButton(
+                  onPressed: onCopyYesterday,
+                  child: const Text('沿用昨天'),
+                ),
+                TextButton(
+                  onPressed: onOpenOverview,
+                  child: const Text('本周总览'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              alignment: WrapAlignment.center,
+              children: [
+                for (final s in db.subjects)
+                  TextButton(
+                    onPressed: () => onOpenSubject(s.id),
+                    child: Text(s.name),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildStandardBoard(BuildContext context) {

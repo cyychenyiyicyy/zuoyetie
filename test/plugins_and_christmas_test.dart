@@ -94,23 +94,26 @@ HomeworkDb _sampleChristmasDb() {
 
 void main() {
   group('Christmas atmosphere theme', () {
-    test('UserPrefs supports christmas while keeping legacy winter -> light', () {
-      expect(
-        UserPrefs.fromJson(<String, dynamic>{'theme': 'christmas'}).theme,
-        'christmas',
-      );
-      expect(
-        UserPrefs.fromJson(<String, dynamic>{'theme': 'winter'}).theme,
-        'light',
-      );
-      final tokens = AppTheme.build('christmas').extension<ZuoyetieTokens>();
-      expect(tokens?.themeId, 'christmas');
-      expect(tokens?.isDark, isFalse);
-      expect(tokens?.isChristmas, isTrue);
-    });
+    test(
+      'UserPrefs supports christmas while keeping legacy winter -> light',
+      () {
+        expect(
+          UserPrefs.fromJson(<String, dynamic>{'theme': 'christmas'}).theme,
+          'christmas',
+        );
+        expect(
+          UserPrefs.fromJson(<String, dynamic>{'theme': 'winter'}).theme,
+          'light',
+        );
+        final tokens = AppTheme.build('christmas').extension<ZuoyetieTokens>();
+        expect(tokens?.themeId, 'christmas');
+        expect(tokens?.isDark, isFalse);
+        expect(tokens?.isChristmas, isTrue);
+      },
+    );
 
     testWidgets(
-      'HomeworkBoard keeps standard cards wrapped in Christmas atmosphere backdrop',
+      'Christmas tree retains editable homework and readable details',
       (tester) async {
         tester.view.physicalSize = const Size(1440, 900);
         tester.view.devicePixelRatio = 1.0;
@@ -142,15 +145,72 @@ void main() {
           find.byKey(const ValueKey('christmas-atmosphere-board')),
           findsOneWidget,
         );
-        expect(find.byKey(const ValueKey('board-content-frame')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('board-content-frame')),
+          findsOneWidget,
+        );
         expect(find.text('数学'), findsOneWidget);
-        expect(find.textContaining('P42-43 第1-8题'), findsOneWidget);
+        expect(
+          find.textContaining('P42-43 第1-8题', findRichText: true),
+          findsOneWidget,
+        );
 
         await tester.tap(find.text('数学'));
         await tester.pump();
         expect(tappedSubject, 'math');
       },
     );
+  });
+
+  testWidgets('tree reflows long homework at 180% and exposes the final note', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(780, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const date = '2026-12-25';
+    final base = _sampleChristmasDb();
+    final db = base.copyWith(
+      days: {
+        date: {
+          ...base.dayMap(date),
+          'biology': [
+            HomeworkItem(
+              id: 'b',
+              book: '观察记录',
+              detail: '观察洋葱表皮细胞并整理实验记录。' * 8,
+              note: '最后一条不能被工具栏遮挡',
+              ts: 10,
+            ),
+          ],
+        },
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.build('christmas'),
+        home: Scaffold(
+          body: HomeworkBoard(
+            db: db,
+            activeDate: date,
+            previewScale: 1.8,
+            onOpenSubject: (_) {},
+            onOpenRingPicker: () {},
+            onCopyYesterday: () {},
+            onOpenOverview: () {},
+            onHideAiOrder: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 120));
+    final end = find.text('最后一条不能被工具栏遮挡');
+    await tester.ensureVisible(end);
+    await tester.pump();
+    expect(tester.getBottomLeft(end).dy, lessThan(510));
+    expect(tester.getTopLeft(end).dy, greaterThan(0));
+    expect(tester.takeException(), isNull);
   });
 
   group('TypeScript plugin system & explicit check-in', () {
@@ -160,54 +220,60 @@ void main() {
       }
     });
 
-    test('parses manifest with dockPages, dockButtons, dockCapsules and settings', () {
-      final parsed = ZuoyetiePluginManifest.fromJson(<String, dynamic>{
-        'id': 'community.demo',
-        'name': '演示插件',
-        'version': '1.2.0',
-        'author': 'Tester',
-        'dockPages': <Map<String, dynamic>>[
-          <String, dynamic>{
-            'id': 'main',
-            'label': '演示页',
-            'icon': 'rocket',
-            'title': '演示标题',
-            'body': <String, dynamic>{'type': 'text', 'text': '你好 {{date.key}}'},
-          },
-        ],
-        'dockButtons': <Map<String, dynamic>>[
-          <String, dynamic>{
-            'id': 'btn1',
-            'label': '快捷动作',
-            'icon': 'bolt',
-            'actionId': 'notify',
-          },
-        ],
-        'dockCapsules': <Map<String, dynamic>>[
-          <String, dynamic>{
-            'id': 'weather',
-            'icon': 'sun',
-            'title': '晴 20°C',
-            'subtitle': '厦门',
-          },
-        ],
-        'settings': <Map<String, dynamic>>[
-          <String, dynamic>{
-            'key': 'enabledFlag',
-            'type': 'toggle',
-            'label': '测试开关',
-            'defaultValue': true,
-          },
-        ],
-      });
+    test(
+      'parses manifest with dockPages, dockButtons, dockCapsules and settings',
+      () {
+        final parsed = ZuoyetiePluginManifest.fromJson(<String, dynamic>{
+          'id': 'community.demo',
+          'name': '演示插件',
+          'version': '1.2.0',
+          'author': 'Tester',
+          'dockPages': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'id': 'main',
+              'label': '演示页',
+              'icon': 'rocket',
+              'title': '演示标题',
+              'body': <String, dynamic>{
+                'type': 'text',
+                'text': '你好 {{date.key}}',
+              },
+            },
+          ],
+          'dockButtons': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'id': 'btn1',
+              'label': '快捷动作',
+              'icon': 'bolt',
+              'actionId': 'notify',
+            },
+          ],
+          'dockCapsules': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'id': 'weather',
+              'icon': 'sun',
+              'title': '晴 20°C',
+              'subtitle': '厦门',
+            },
+          ],
+          'settings': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'key': 'enabledFlag',
+              'type': 'toggle',
+              'label': '测试开关',
+              'defaultValue': true,
+            },
+          ],
+        });
 
-      expect(parsed, isNotNull);
-      expect(parsed!.dockPages.single.label, '演示页');
-      expect(parsed.dockButtons.single.label, '快捷动作');
-      expect(parsed.dockCapsules.single.title, '晴 20°C');
-      expect(parsed.settings.single.type, PluginSettingType.toggle);
-      expect(parsed.defaultSettingsMap()['enabledFlag'], isTrue);
-    });
+        expect(parsed, isNotNull);
+        expect(parsed!.dockPages.single.label, '演示页');
+        expect(parsed.dockButtons.single.label, '快捷动作');
+        expect(parsed.dockCapsules.single.title, '晴 20°C');
+        expect(parsed.settings.single.type, PluginSettingType.toggle);
+        expect(parsed.defaultSettingsMap()['enabledFlag'], isTrue);
+      },
+    );
 
     testWidgets(
       'Enabling demo plugins renders dock page, weather capsule, and MD3 settings',
@@ -226,7 +292,10 @@ void main() {
         addTearDown(container.dispose);
 
         // Built-in demo plugins start disabled by default
-        expect(container.read(pluginControllerProvider).enabledPlugins, isEmpty);
+        expect(
+          container.read(pluginControllerProvider).enabledPlugins,
+          isEmpty,
+        );
 
         // Enable countdown & weather demo plugins
         final ctrl = container.read(pluginControllerProvider.notifier);
@@ -298,7 +367,9 @@ void main() {
       const legacy = CheckinData(
         days: <String, DayCheckinRecord>{
           day: DayCheckinRecord(
-            missingByItem: <String, List<int>>{'hw-legacy': <int>[5]},
+            missingByItem: <String, List<int>>{
+              'hw-legacy': <int>[5],
+            },
           ),
         },
       );
@@ -308,41 +379,51 @@ void main() {
       expect(submitted.effectiveMissingSeats(day, 'hw-legacy'), isEmpty);
     });
 
-    test('PluginController concurrent toggle before reload preserves disk state', () async {
-      final repo = _MemPluginRepo();
-      await repo.saveState(
-        const PersistedPluginState(
-          enabledMap: <String, bool>{'official.class-countdown': true},
-          settingsMap: <String, Map<String, dynamic>>{
-            'official.classroom-weather': <String, dynamic>{
-              'city': '北京',
-              'airQuality': '良',
+    test(
+      'PluginController concurrent toggle before reload preserves disk state',
+      () async {
+        final repo = _MemPluginRepo();
+        await repo.saveState(
+          const PersistedPluginState(
+            enabledMap: <String, bool>{'official.class-countdown': true},
+            settingsMap: <String, Map<String, dynamic>>{
+              'official.classroom-weather': <String, dynamic>{
+                'city': '北京',
+                'airQuality': '良',
+              },
             },
-          },
-        ),
-      );
-      final container = ProviderContainer(
-        overrides: [
-          homeworkRepositoryProvider.overrideWithValue(
-            _MemHomeworkRepo(_sampleChristmasDb()),
           ),
-          pluginRepositoryProvider.overrideWithValue(repo),
-        ],
-      );
-      addTearDown(container.dispose);
+        );
+        final container = ProviderContainer(
+          overrides: [
+            homeworkRepositoryProvider.overrideWithValue(
+              _MemHomeworkRepo(_sampleChristmasDb()),
+            ),
+            pluginRepositoryProvider.overrideWithValue(repo),
+          ],
+        );
+        addTearDown(container.dispose);
 
-      // Trigger concurrent toggle & setting edit while initial reload is pending.
-      final ctrl = container.read(pluginControllerProvider.notifier);
-      await ctrl.setPluginEnabled('official.classroom-weather', true);
-      await ctrl.updatePluginSetting('official.classroom-weather', 'city', '上海');
-      await ctrl.reload();
+        // Trigger concurrent toggle & setting edit while initial reload is pending.
+        final ctrl = container.read(pluginControllerProvider.notifier);
+        await ctrl.setPluginEnabled('official.classroom-weather', true);
+        await ctrl.updatePluginSetting(
+          'official.classroom-weather',
+          'city',
+          '上海',
+        );
+        await ctrl.reload();
 
-      final st = container.read(pluginControllerProvider);
-      expect(st.enabledMap['official.class-countdown'], isTrue);
-      expect(st.enabledMap['official.classroom-weather'], isTrue);
-      expect(st.settingsMap['official.classroom-weather']?['city'], '上海');
-      expect(st.settingsMap['official.classroom-weather']?['airQuality'], '良');
-    });
+        final st = container.read(pluginControllerProvider);
+        expect(st.enabledMap['official.class-countdown'], isTrue);
+        expect(st.enabledMap['official.classroom-weather'], isTrue);
+        expect(st.settingsMap['official.classroom-weather']?['city'], '上海');
+        expect(
+          st.settingsMap['official.classroom-weather']?['airQuality'],
+          '良',
+        );
+      },
+    );
 
     testWidgets('PluginUiRenderer handles empty statGrid without throwing', (
       tester,

@@ -36,10 +36,11 @@ for (const bf of bookFiles) {
 check('assets: 9 textbook catalogs', bookFiles.length === 9, `found ${bookFiles.length}`);
 check('assets: 250 textbook lessons', lessonTotal === 250, `found ${lessonTotal}`);
 
-const bgFiles = fs.existsSync(path.join(ROOT, 'assets', 'bg-tex'))
-  ? fs.readdirSync(path.join(ROOT, 'assets', 'bg-tex')).filter((f) => f.endsWith('.webp'))
-  : [];
-check('assets: 40 bubble WebP textures & stickers', bgFiles.length === 40, `found ${bgFiles.length}`);
+const art = fs.readFileSync(path.join(ROOT,'lib/core/constants/bubble_themes.dart'),'utf8');
+const assets = fs.readFileSync(path.join(ROOT,'pubspec.yaml'),'utf8');
+check('assets: 20 drawn themes, legacy WebP and avatar excluded',
+  (art.match(/^  BubbleThemeSpec\(/gm)||[]).length === 20 && art.includes('extends CustomPainter') &&
+  !/bg-tex|author_avatar|^\s*- assets\/(icons\/)?\s*$/m.test(assets));
 
 // 2. Native runner architectural guards
 const linuxMain = fs.readFileSync(path.join(ROOT, 'linux', 'runner', 'my_application.cc'), 'utf8');

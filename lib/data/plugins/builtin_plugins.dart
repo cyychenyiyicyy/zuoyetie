@@ -20,6 +20,8 @@ final List<ZuoyetiePluginManifest> kBuiltinPlugins = <ZuoyetiePluginManifest>[
       'dock:button',
       'settings:register',
       'ui:notify',
+      'ui:modal',
+      'timer:schedule',
     ],
     dockPages: <PluginDockPageSpec>[
       PluginDockPageSpec(
@@ -104,8 +106,7 @@ final List<ZuoyetiePluginManifest> kBuiltinPlugins = <ZuoyetiePluginManifest>[
                         'variant': 'tonal',
                         'actionId': 'notify',
                         'actionParams': <String, dynamic>{
-                          'message':
-                              '距离{{settings.examName}}还有 {{settings.daysLeft}} 天，今日值日：{{settings.dutyGroup}}',
+                          'message': '距离{{settings.examName}}还有 {{settings.daysLeft}} 天，今日值日：{{settings.dutyGroup}}',
                         },
                       },
                     ),
@@ -129,9 +130,7 @@ final List<ZuoyetiePluginManifest> kBuiltinPlugins = <ZuoyetiePluginManifest>[
                 'icon': 'checklist',
                 'badge': '{{homework.totalCount}} 条',
               },
-              children: <PluginUiNode>[
-                PluginUiNode(type: 'homeworkSummary'),
-              ],
+              children: <PluginUiNode>[PluginUiNode(type: 'homeworkSummary')],
             ),
           ],
         ),
@@ -256,6 +255,8 @@ final List<ZuoyetiePluginManifest> kBuiltinPlugins = <ZuoyetiePluginManifest>[
       'dock:capsule',
       'settings:register',
       'ui:notify',
+      'ui:modal',
+      'timer:schedule',
     ],
     dockCapsules: <PluginDockCapsuleSpec>[
       PluginDockCapsuleSpec(
@@ -364,7 +365,13 @@ final List<ZuoyetiePluginManifest> kBuiltinPlugins = <ZuoyetiePluginManifest>[
     icon: 'copy',
     isBuiltin: true,
     defaultEnabled: false,
-    permissions: <String>['homework:read', 'dock:button', 'ui:notify'],
+    permissions: <String>[
+      'homework:read',
+      'dock:button',
+      'ui:notify',
+      'clipboard:write',
+      'settings:register',
+    ],
     dockButtons: <PluginDockButtonSpec>[
       PluginDockButtonSpec(
         id: 'copy-text',

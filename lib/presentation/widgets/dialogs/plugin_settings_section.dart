@@ -277,13 +277,21 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
               builder: (_) {
                 final managed = managedById[plugin.id];
                 final isRequiredManaged =
-                    control.isActive && managed != null && managed.mode == 'required';
+                    control.isActive &&
+                    managed != null &&
+                    managed.mode == 'required';
                 final blockedByPolicy = state.isBlockedByPolicy(plugin);
                 return _Md3PluginCard(
                   plugin: plugin,
                   enabled: state.isEnabled(plugin),
                   expanded: _expandedIds.contains(plugin.id),
                   values: state.settingsFor(plugin),
+                  onApproveNode:
+                      !control.isActive &&
+                          plugin.runtimeScript != null &&
+                          plugin.hasPermission('runtime:node')
+                      ? (v) => unawaited(ctrl.approveNode(plugin, v))
+                      : null,
                   isManagedByCentral: control.isActive && managed != null,
                   toggleLocked: isRequiredManaged || blockedByPolicy,
                   onToggleExpand: () => setState(() {
@@ -298,12 +306,18 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                   },
                   onUpdateSetting: (k, v) =>
                       unawaited(ctrl.updatePluginSetting(plugin.id, k, v)),
-                  onRemove: plugin.isBuiltin || !allowLocalPlugins || isRequiredManaged
+                  onRemove:
+                      plugin.isBuiltin ||
+                          !allowLocalPlugins ||
+                          isRequiredManaged
                       ? null
                       : () async {
                           final ok = await ctrl.removePlugin(plugin.id);
                           if (ok && context.mounted) {
-                            showZuoyetieSnackBar(context, '已卸载插件「${plugin.name}」');
+                            showZuoyetieSnackBar(
+                              context,
+                              '已卸载插件「${plugin.name}」',
+                            );
                           }
                         },
                   onTriggerAction: (actionId) async {
@@ -313,7 +327,9 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                       db: hwState.db,
                       activeDate: hwState.activeDate,
                     );
-                    if (res.notice != null && context.mounted) {
+                    if ((res.isError || plugin.hasPermission('ui:notify')) &&
+                        res.notice != null &&
+                        context.mounted) {
                       showZuoyetieSnackBar(
                         context,
                         res.notice!,
@@ -381,6 +397,7 @@ class _Md3PluginCard extends StatelessWidget {
     required this.onToggle,
     required this.onUpdateSetting,
     required this.onTriggerAction,
+    this.onApproveNode,
     this.isManagedByCentral = false,
     this.toggleLocked = false,
     this.onRemove,
@@ -394,6 +411,7 @@ class _Md3PluginCard extends StatelessWidget {
   final ValueChanged<bool> onToggle;
   final void Function(String key, dynamic value) onUpdateSetting;
   final ValueChanged<String> onTriggerAction;
+  final ValueChanged<bool>? onApproveNode;
   final bool isManagedByCentral;
   final bool toggleLocked;
   final VoidCallback? onRemove;
@@ -401,7 +419,8 @@ class _Md3PluginCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final hasSettings = plugin.settings.isNotEmpty;
+    final hasSettings =
+        plugin.hasPermission('settings:register') && plugin.settings.isNotEmpty;
 
     return Material(
       color: enabled ? cs.surfaceContainerLow : cs.surfaceContainer,
@@ -549,6 +568,13 @@ class _Md3PluginCard extends StatelessWidget {
             ),
           ),
 
+          if (enabled && onApproveNode != null)
+            SwitchListTile(
+              title: Text('允许此插件 v${plugin.version} 运行 Node'),
+              subtitle: const Text('仅对可信代码开启。脚本可使用本机文件和网络。'),
+              value: values['__hostNodeVersion'] == plugin.version,
+              onChanged: onApproveNode,
+            ),
           // Collapsible MD3 Settings Body
           if (enabled && hasSettings && expanded)
             Material(
@@ -564,45 +590,51 @@ class _Md3PluginCard extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
                   child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
-                      Icon(Icons.tune_rounded, size: 15, color: cs.primary),
-                      const SizedBox(width: 6),
-                      Text(
-                        '插件配置项',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: cs.primary,
-                        ),
+                      Row(
+                        children: <Widget>[
+                          Icon(Icons.tune_rounded, size: 15, color: cs.primary),
+                          const SizedBox(width: 6),
+                          Text(
+                            '插件配置项',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: cs.primary,
+                            ),
+                          ),
+                        ],
                       ),
+                      const SizedBox(height: 8),
+                      for (
+                        var i = 0;
+                        i < plugin.settings.length;
+                        i++
+                      ) ...<Widget>[
+                        _Md3SettingItem(
+                          spec: plugin.settings[i],
+                          value:
+                              values[plugin.settings[i].key] ??
+                              plugin.settings[i].defaultValue,
+                          onChanged: (v) =>
+                              onUpdateSetting(plugin.settings[i].key, v),
+                          onAction: plugin.settings[i].actionId != null
+                              ? () => onTriggerAction(
+                                  plugin.settings[i].actionId!,
+                                )
+                              : null,
+                        ),
+                        if (i < plugin.settings.length - 1)
+                          Divider(
+                            height: 12,
+                            color: cs.outlineVariant.withValues(alpha: 0.35),
+                          ),
+                      ],
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  for (var i = 0; i < plugin.settings.length; i++) ...<Widget>[
-                    _Md3SettingItem(
-                      spec: plugin.settings[i],
-                      value:
-                          values[plugin.settings[i].key] ??
-                          plugin.settings[i].defaultValue,
-                      onChanged: (v) =>
-                          onUpdateSetting(plugin.settings[i].key, v),
-                      onAction: plugin.settings[i].actionId != null
-                          ? () => onTriggerAction(plugin.settings[i].actionId!)
-                          : null,
-                    ),
-                    if (i < plugin.settings.length - 1)
-                      Divider(
-                        height: 12,
-                        color: cs.outlineVariant.withValues(alpha: 0.35),
-                      ),
-                  ],
-                ],
                 ),
               ),
-            ),
             ),
         ],
       ),

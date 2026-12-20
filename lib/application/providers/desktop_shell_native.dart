@@ -65,6 +65,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
   Rect? _savedNormalBounds;
   Rect? _savedMiniBounds;
   bool _savedWasMaximized = false;
+  bool _savedFullscreen = false;
   Timer? _miniBoundsDebounce;
   bool _initialized = false;
   bool _shown = false;
@@ -91,8 +92,14 @@ class DesktopShellController extends Notifier<DesktopShellState>
       AppConstants.miniMinHeight,
       screen.height - 40,
     );
-    final left = desired.left.clamp(8.0, (screen.width - w - 8.0).clamp(8.0, screen.width));
-    final top = desired.top.clamp(8.0, (screen.height - h - 8.0).clamp(8.0, screen.height));
+    final left = desired.left.clamp(
+      8.0,
+      (screen.width - w - 8.0).clamp(8.0, screen.width),
+    );
+    final top = desired.top.clamp(
+      8.0,
+      (screen.height - h - 8.0).clamp(8.0, screen.height),
+    );
     return Rect.fromLTWH(left, top, w, h);
   }
 
@@ -101,6 +108,8 @@ class DesktopShellController extends Notifier<DesktopShellState>
   /// the monitor's logical bounds!
   Future<void> _safeMaximizeWithWorkareaGuard() async {
     await windowManager.maximize();
+    // GTK watches the active monitor work area for the window lifetime.
+    if (Platform.isLinux) return;
     for (final delayMs in const <int>[320, 850]) {
       unawaited(
         Future<void>.delayed(Duration(milliseconds: delayMs), () async {
@@ -109,7 +118,8 @@ class DesktopShellController extends Notifier<DesktopShellState>
             final screen = _logicalDisplaySize();
             if (screen == null) return;
             final bounds = await windowManager.getBounds();
-            final oversized = bounds.width > screen.width + 24 ||
+            final oversized =
+                bounds.width > screen.width + 24 ||
                 bounds.height > screen.height + 24 ||
                 bounds.left < -48 ||
                 bounds.top < -48;
@@ -121,7 +131,10 @@ class DesktopShellController extends Notifier<DesktopShellState>
                   0,
                   0,
                   screen.width.clamp(AppConstants.minWindowWidth, screen.width),
-                  screen.height.clamp(AppConstants.minWindowHeight, screen.height),
+                  screen.height.clamp(
+                    AppConstants.minWindowHeight,
+                    screen.height,
+                  ),
                 ),
               );
               await Future<void>.delayed(const Duration(milliseconds: 80));
@@ -145,7 +158,14 @@ class DesktopShellController extends Notifier<DesktopShellState>
       // Wait briefly after show() so cold-boot X11/Wayland compositor finishes monitor setup (U10)
       await Future<void>.delayed(const Duration(milliseconds: 160));
       if (!ref.mounted || state.isMiniMode) return;
-      switch (hw.db.prefs.startupWindow) {
+      final policy = hw.db.control.effectivePolicy;
+      final startup = hw.db.control.isActive && policy.autoStart
+          ? StartupWindow.values.firstWhere(
+              (v) => v.name == policy.autoStartWindow,
+              orElse: () => hw.db.prefs.startupWindow,
+            )
+          : hw.db.prefs.startupWindow;
+      switch (startup) {
         case StartupWindow.normal:
           return;
         case StartupWindow.maximized:
@@ -175,7 +195,8 @@ class DesktopShellController extends Notifier<DesktopShellState>
       Platform.isLinux && Platform.environment['ZUOYETIE_SAFE_MODE'] == '1';
 
   bool get _isDesktop =>
-      !_safeMode && (Platform.isLinux || Platform.isWindows || Platform.isMacOS);
+      !_safeMode &&
+      (Platform.isLinux || Platform.isWindows || Platform.isMacOS);
 
   @override
   DesktopShellState build() {
@@ -222,6 +243,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
 
     await _initTray();
     final autoStart = await _readOsAutoStart();
+    if (startInBackground && _migratedBackgroundEntry) await _showMain();
     state = state.copyWith(autoStartEnabled: autoStart);
   }
 
@@ -274,7 +296,8 @@ class DesktopShellController extends Notifier<DesktopShellState>
     if (_isDesktop) {
       try {
         if (enterMini) {
-          if (state.isFullScreen) {
+          _savedFullscreen = await windowManager.isFullScreen();
+          if (_savedFullscreen) {
             await windowManager.setFullScreen(false);
             await Future<void>.delayed(const Duration(milliseconds: 60));
           }
@@ -295,7 +318,8 @@ class DesktopShellController extends Notifier<DesktopShellState>
             windowButtonVisibility: false,
           );
           final screen = _logicalDisplaySize();
-          final persistedMini = (prefs.miniX != null &&
+          final persistedMini =
+              (prefs.miniX != null &&
                   prefs.miniY != null &&
                   prefs.miniWidth != null &&
                   prefs.miniHeight != null)
@@ -363,6 +387,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
             await Future<void>.delayed(const Duration(milliseconds: 60));
             await _safeMaximizeWithWorkareaGuard();
           }
+          if (_savedFullscreen) await windowManager.setFullScreen(true);
         }
       } catch (_) {
         // Allow pure UI fallback in test or restricted desktop environments
@@ -371,7 +396,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
 
     state = state.copyWith(
       isMiniMode: enterMini,
-      isFullScreen: enterMini ? false : state.isFullScreen,
+      isFullScreen: enterMini ? false : _savedFullscreen,
       isMaximized: enterMini ? false : _savedWasMaximized,
     );
     await _refreshTrayMenu();
@@ -551,14 +576,24 @@ class DesktopShellController extends Notifier<DesktopShellState>
     }
   }
 
+  bool _migratedBackgroundEntry = false;
   Future<bool> _readOsAutoStart() async {
     try {
       if (Platform.isLinux) {
         final xdg =
             Platform.environment['XDG_CONFIG_HOME'] ??
             p.join(Platform.environment['HOME'] ?? '', '.config');
-        return await File(p.join(xdg, 'autostart', 'zuoyetie.desktop'))
-            .exists();
+        final entry = File(p.join(xdg, 'autostart', 'zuoyetie.desktop'));
+        if (!await entry.exists()) return false;
+        final contents = await entry.readAsString();
+        if (contents.contains('--background')) {
+          _migratedBackgroundEntry = true;
+          await entry.writeAsString(
+            contents.replaceAll('--background', ''),
+            flush: true,
+          );
+        }
+        return true;
       }
       if (Platform.isWindows) {
         final r = await Process.run('reg', <String>[
@@ -567,6 +602,10 @@ class DesktopShellController extends Notifier<DesktopShellState>
           '/v',
           'Zuoyetie',
         ]);
+        if (r.exitCode == 0 && r.stdout.toString().contains('--background')) {
+          _migratedBackgroundEntry = true;
+          await setOsAutoStart(true);
+        }
         return r.exitCode == 0;
       }
     } catch (_) {}

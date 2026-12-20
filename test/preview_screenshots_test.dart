@@ -367,8 +367,27 @@ void main() {
       );
       await _captureToFile(tester, k2, '02-board-dark.png');
 
-      // 2b. Main Board - Light Comic Christmas Theme (浅色漫画风冬日圣诞 + 定制漫画按钮)
-      final christmasDb = _samplePopulatedDb('christmas');
+      // 2b. Christmas homework tree
+      final baseChristmas = _samplePopulatedDb('christmas');
+      final current = ZuoyetieDateUtils.todayKey();
+      final christmasDb = baseChristmas.copyWith(
+        days: {
+          ...baseChristmas.days,
+          current: {
+            ...baseChristmas.dayMap(current),
+            'chemistry': const [
+              HomeworkItem(
+                id: 'ch1',
+                book: '实验报告',
+                detail: '铁的性质',
+                due: '周一交',
+                note: '整理实验现象和方程式',
+                ts: 9,
+              ),
+            ],
+          },
+        },
+      );
       final kChristmas = await mountApp(
         sceneId: '33-board-christmas',
         size: const Size(1440, 900),
@@ -376,6 +395,21 @@ void main() {
         home: const MainBoardScreen(),
       );
       await _captureToFile(tester, kChristmas, '33-board-christmas.png');
+      if (Platform.environment['TREE_ONLY'] == '1') {
+        final single = await mountApp(
+          sceneId: 'one-subject',
+          size: const Size(1440, 900),
+          db: christmasDb.copyWith(
+            days: {
+              current: {'chinese': christmasDb.dayMap(current)['chinese']!},
+            },
+            aiOrder: {},
+          ),
+          home: const MainBoardScreen(),
+        );
+        await _captureToFile(tester, single, 'christmas-single.png');
+        return;
+      }
 
       // 2b-2. Christmas Dual-Ring Bauble Menu
       await tester.tap(find.text('添加作业'));
@@ -393,16 +427,26 @@ void main() {
         db: christmasEmptyDb,
         home: const MainBoardScreen(),
       );
-      await _captureToFile(tester, kChristmasEmpty, '33b-board-christmas-empty.png');
+      await _captureToFile(
+        tester,
+        kChristmasEmpty,
+        '33b-board-christmas-empty.png',
+      );
 
       // 2b-4. Christmas Settings Dialog
       final kChristmasSettings = await mountApp(
         sceneId: '33d-christmas-settings',
         size: const Size(1440, 900),
         db: christmasDb,
-        home: const Scaffold(body: Center(child: SettingsDialog(initialTab: 0))),
+        home: const Scaffold(
+          body: Center(child: SettingsDialog(initialTab: 0)),
+        ),
       );
-      await _captureToFile(tester, kChristmasSettings, '33d-christmas-settings.png');
+      await _captureToFile(
+        tester,
+        kChristmasSettings,
+        '33d-christmas-settings.png',
+      );
 
       // 2c. Plugin Dock Page & Weather Capsule (手动启用演示插件后切换底栏胶囊)
       final kPluginPage = await mountApp(
@@ -431,7 +475,9 @@ void main() {
         sceneId: '35-settings-plugins',
         size: const Size(1440, 900),
         db: lightDb,
-        home: const Scaffold(body: Center(child: SettingsDialog(initialTab: 9))),
+        home: const Scaffold(
+          body: Center(child: SettingsDialog(initialTab: 9)),
+        ),
       );
       await _captureToFile(tester, kPluginSettings, '35-settings-plugins.png');
 
@@ -811,7 +857,7 @@ void main() {
       final repo = _InMemoryHomeworkRepo(HomeworkDb.blank());
       final font = enabled ? await tester.runAsync(_loadRealFonts) : null;
       final key = GlobalKey();
-      final fixture = File('assets/bg-tex/sticker-mint.webp').readAsBytesSync();
+      final fixture = File('assets/icons/icon256.png').readAsBytesSync();
       await tester.pumpWidget(
         ProviderScope(
           overrides: [homeworkRepositoryProvider.overrideWithValue(repo)],
@@ -828,11 +874,10 @@ void main() {
                       builder: (_) => CardStudio(
                         subject: repo._db.subject('math')!,
                         chooseStickers: () async => [
-                          XFile.fromData(fixture, name: 'mint.webp'),
+                          XFile.fromData(fixture, name: 'mint.png'),
                           XFile.fromData(
-                            File('assets/bg-tex/sticker-night.webp')
-                                .readAsBytesSync(),
-                            name: 'night.webp',
+                            File('assets/icons/icon256.png').readAsBytesSync(),
+                            name: 'night.png',
                           ),
                         ],
                       ),

@@ -4,6 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import 'data/update_handoff.dart';
+
+import 'package:flutter/services.dart' show HardwareKeyboard;
+
 import 'application/providers/homework_controller.dart';
 import 'application/providers/device_usage.dart';
 import 'data/repositories/local_homework_repository.dart';
@@ -30,7 +34,19 @@ Future<void> main(List<String> args) async {
       .read(desktopShellControllerProvider.notifier)
       .initialize(startInBackground: startInBackground);
 
+  HardwareKeyboard.instance.addHandler((_) {
+    recordBoardInput();
+    return false;
+  });
   runApp(
-    UncontrolledProviderScope(container: container, child: const ZuoyetieApp()),
+    Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => recordBoardInput(),
+      onPointerSignal: (_) => recordBoardInput(),
+      child: UncontrolledProviderScope(
+        container: container,
+        child: const ZuoyetieApp(),
+      ),
+    ),
   );
 }

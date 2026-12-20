@@ -83,8 +83,8 @@ class CentralPolicy {
     final rawSeat = raw['seatCount'];
     final int? seatVal =
         rawSeat is num && rawSeat.toInt() >= 1 && rawSeat.toInt() <= 200
-            ? rawSeat.toInt()
-            : null;
+        ? rawSeat.toInt()
+        : null;
     final rawExcl = raw['excludedSeats'];
     final List<int>? exclVal = rawExcl is List
         ? rawExcl
@@ -94,7 +94,9 @@ class CentralPolicy {
               .toList()
         : null;
     final rawInterval = raw['syncIntervalSec'];
-    final interval = rawInterval is num ? rawInterval.toInt().clamp(5, 300) : 30;
+    final interval = rawInterval is num
+        ? rawInterval.toInt().clamp(5, 300)
+        : 30;
     final rawCustomStyle = raw['cardStyleCustom'];
     final Map<String, dynamic>? customStyle = rawCustomStyle is Map
         ? Map<String, dynamic>.from(rawCustomStyle)
@@ -133,7 +135,9 @@ class CentralPolicy {
       startupWindow: (raw['startupWindow'] ?? '').toString().trim(),
       lockStartupWindow: raw['lockStartupWindow'] == true,
       autoStart: raw['autoStart'] == true,
-      autoStartWindow: (raw['autoStartWindow'] ?? 'fullscreen').toString().trim(),
+      autoStartWindow: (raw['autoStartWindow'] ?? 'fullscreen')
+          .toString()
+          .trim(),
       customTitleBadge: (raw['customTitleBadge'] ?? '').toString().trim(),
       allowCardStudio: raw['allowCardStudio'] != false,
       cardStylePreset: (raw['cardStylePreset'] ?? '').toString().trim(),
@@ -218,6 +222,8 @@ class CentralAnnouncement {
   final bool closable;
   final bool pinned;
 
+  String get dismissalKey => jsonEncode(toJson());
+
   factory CentralAnnouncement.fromJson(dynamic raw) {
     final m = raw is Map ? raw : const <String, dynamic>{};
     return CentralAnnouncement(
@@ -271,6 +277,7 @@ class CentralCommand {
     'type': type,
     'payload': payload,
     'createdAt': createdAt,
+    'expiresAt': expiresAt,
   });
 
   factory CentralCommand.fromJson(dynamic raw) {
@@ -281,7 +288,9 @@ class CentralCommand {
       scope: (m['scope'] ?? 'global').toString(),
       targetId: (m['targetId'] ?? '').toString(),
       type: (m['type'] ?? '').toString(),
-      payload: p is Map ? Map<String, dynamic>.from(p) : const <String, dynamic>{},
+      payload: p is Map
+          ? Map<String, dynamic>.from(p)
+          : const <String, dynamic>{},
       createdAt: m['createdAt'] is num ? (m['createdAt'] as num).toInt() : 0,
       expiresAt: m['expiresAt'] is num ? (m['expiresAt'] as num).toInt() : 0,
       signature: (m['signature'] ?? '').toString().trim(),
@@ -298,6 +307,7 @@ class ManagedPluginDirective {
     required this.mode,
     required this.downloadUrl,
     this.signature = '',
+    this.permissions = const <String>[],
     this.hasNodeRuntime = false,
     this.allowNode = false,
     this.presetSettings = const <String, dynamic>{},
@@ -311,12 +321,14 @@ class ManagedPluginDirective {
   final String mode; // 'required' | 'optional' | 'blocked'
   final String downloadUrl;
   final String signature;
+  final List<String> permissions;
   final bool hasNodeRuntime;
   final bool allowNode;
   final Map<String, dynamic> presetSettings;
   final bool lockSettings;
 
-  String canonicalSignPayload() => 'plugin:$id:$version:$sha256';
+  String canonicalSignPayload() =>
+      'plugin:v2:${jsonEncode(toJson()..remove("signature"))}';
 
   factory ManagedPluginDirective.fromJson(dynamic raw) {
     final m = raw is Map ? raw : const <String, dynamic>{};
@@ -327,6 +339,7 @@ class ManagedPluginDirective {
       version: (m['version'] ?? '1.0.0').toString().trim(),
       sha256: (m['sha256'] ?? '').toString().trim(),
       signature: (m['signature'] ?? '').toString().trim(),
+      permissions: (m['permissions'] as List?)?.cast<String>() ?? const [],
       hasNodeRuntime: m['hasNodeRuntime'] == true,
       allowNode: m['allowNode'] == true,
       mode: (m['mode'] ?? 'required').toString().trim(),
@@ -344,12 +357,13 @@ class ManagedPluginDirective {
     'version': version,
     'sha256': sha256,
     if (signature.isNotEmpty) 'signature': signature,
+    'permissions': permissions,
     'hasNodeRuntime': hasNodeRuntime,
     'allowNode': allowNode,
     'mode': mode,
-    'downloadUrl': downloadUrl,
     'presetSettings': presetSettings,
     'lockSettings': lockSettings,
+    'downloadUrl': downloadUrl,
   };
 }
 
@@ -453,6 +467,9 @@ class CentralReleaseInfo {
 class CentralUpdateDirective {
   const CentralUpdateDirective({
     this.mode = 'off',
+    this.timing = 'startup',
+    this.windowStart = '18:00',
+    this.windowEnd = '07:00',
     this.targetVersion = '',
     this.targetTag = '',
     this.preferServerDownload = true,
@@ -464,6 +481,7 @@ class CentralUpdateDirective {
     this.release,
   });
 
+  final String timing, windowStart, windowEnd;
   final String mode; // 'off' | 'latest' | 'pinned' | 'rollback'
   final String targetVersion;
   final String targetTag;
@@ -480,27 +498,33 @@ class CentralUpdateDirective {
 
   /// Canonical JSON payload signed by server `updates.mjs` (F3).
   String canonicalSignPayload() {
-    final relAssets = release?.assets ?? const <CentralReleaseAsset>[];
-    return jsonEncode(<String, dynamic>{
-      'mode': mode,
-      'targetVersion': targetVersion,
-      'targetTag': targetTag,
-      'assets': <Map<String, dynamic>>[
-        for (final a in relAssets)
-          <String, dynamic>{
-            'id': a.id,
-            'name': a.name,
-            'sha256': a.sha256,
-            'size': a.size,
-          },
-      ],
-    });
+    final payload = toJson()
+      ..remove('signature')
+      ..remove('signingPublicKey');
+    payload['release'] = release?.toJson();
+    return 'update:v2:${jsonEncode(payload)}';
+  }
+
+  bool canInstall(DateTime now, {required bool atStartup}) {
+    if (timing == 'startup') return atStartup;
+    if (timing == 'immediate' && atStartup) return true;
+    if (timing != 'immediate' && timing != 'window') return false;
+    final time =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final after = time.compareTo(windowStart) >= 0;
+    final before = time.compareTo(windowEnd) < 0;
+    return windowStart.compareTo(windowEnd) > 0
+        ? after || before
+        : after && before;
   }
 
   factory CentralUpdateDirective.fromJson(dynamic raw) {
     if (raw is! Map) return const CentralUpdateDirective();
     return CentralUpdateDirective(
       mode: (raw['mode'] ?? 'off').toString(),
+      timing: (raw['timing'] ?? 'startup').toString(),
+      windowStart: (raw['windowStart'] ?? '18:00').toString(),
+      windowEnd: (raw['windowEnd'] ?? '07:00').toString(),
       targetVersion: (raw['targetVersion'] ?? '').toString(),
       targetTag: (raw['targetTag'] ?? '').toString(),
       preferServerDownload: raw['preferServerDownload'] != false,
@@ -517,6 +541,9 @@ class CentralUpdateDirective {
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'mode': mode,
+    'timing': timing,
+    'windowStart': windowStart,
+    'windowEnd': windowEnd,
     'targetVersion': targetVersion,
     'targetTag': targetTag,
     'preferServerDownload': preferServerDownload,
@@ -614,8 +641,10 @@ class CentralControlConfig {
   final String classGrade;
   final int policyVersion;
   final int lastSyncedAt;
-  final String skippedUpdateVersion; // F1: user-chosen skipped version when allowSkip=true
-  final Map<String, String> installedManagedPluginShas; // M3: persisted pluginId -> sha256
+  final String
+  skippedUpdateVersion; // F1: user-chosen skipped version when allowSkip=true
+  final Map<String, String>
+  installedManagedPluginShas; // M3: persisted pluginId -> sha256
   final CentralPolicy effectivePolicy;
   final List<CentralAnnouncement> announcements;
   final List<ManagedPluginDirective> managedPlugins;
@@ -711,11 +740,13 @@ class CentralControlConfig {
     return CentralControlConfig(
       enrolled: raw['enrolled'] == true,
       explicitlyUnenrolled: raw['explicitlyUnenrolled'] == true,
-      serverUrl: (raw['serverUrl'] ?? '')
+      serverUrl: (raw['serverUrl'] ?? '').toString().trim().replaceAll(
+        RegExp(r'/+$'),
+        '',
+      ),
+      serverSigningPublicKey: (raw['serverSigningPublicKey'] ?? '')
           .toString()
-          .trim()
-          .replaceAll(RegExp(r'/+$'), ''),
-      serverSigningPublicKey: (raw['serverSigningPublicKey'] ?? '').toString().trim(),
+          .trim(),
       serverClockOffsetMs: raw['serverClockOffsetMs'] is num
           ? (raw['serverClockOffsetMs'] as num).toInt()
           : 0,
@@ -727,11 +758,15 @@ class CentralControlConfig {
       classId: (raw['classId'] ?? '').toString().trim(),
       className: (raw['className'] ?? '').toString().trim(),
       classGrade: (raw['classGrade'] ?? '').toString().trim(),
-      policyVersion:
-          raw['policyVersion'] is num ? (raw['policyVersion'] as num).toInt() : 0,
-      lastSyncedAt:
-          raw['lastSyncedAt'] is num ? (raw['lastSyncedAt'] as num).toInt() : 0,
-      skippedUpdateVersion: (raw['skippedUpdateVersion'] ?? '').toString().trim(),
+      policyVersion: raw['policyVersion'] is num
+          ? (raw['policyVersion'] as num).toInt()
+          : 0,
+      lastSyncedAt: raw['lastSyncedAt'] is num
+          ? (raw['lastSyncedAt'] as num).toInt()
+          : 0,
+      skippedUpdateVersion: (raw['skippedUpdateVersion'] ?? '')
+          .toString()
+          .trim(),
       installedManagedPluginShas: shas,
       effectivePolicy: CentralPolicy.fromJson(raw['effectivePolicy']),
       announcements: rawAnns is List
@@ -805,8 +840,9 @@ class CentralClassSummary {
       name: (m['name'] ?? '').toString(),
       grade: (m['grade'] ?? '').toString(),
       publicRead: m['publicRead'] == true,
-      deviceCount:
-          m['deviceCount'] is num ? (m['deviceCount'] as num).toInt() : 0,
+      deviceCount: m['deviceCount'] is num
+          ? (m['deviceCount'] as num).toInt()
+          : 0,
     );
   }
 }
@@ -923,17 +959,20 @@ class ParsedJoinBundle {
               .toString()
               .trim()
               .replaceAll(RegExp(r'/+$'), '');
-          final inv =
-              (decoded['i'] ?? decoded['inviteCode'] ?? '').toString().trim();
+          final inv = (decoded['i'] ?? decoded['inviteCode'] ?? '')
+              .toString()
+              .trim();
           final auto = decoded['autoProvision'] == true || decoded['a'] == true;
           if (url.isNotEmpty && (inv.isNotEmpty || auto)) {
             return ParsedJoinBundle(
               serverUrl: url,
               inviteCode: inv,
-              classId:
-                  (decoded['c'] ?? decoded['classId'] ?? '').toString().trim(),
-              orgName:
-                  (decoded['o'] ?? decoded['orgName'] ?? '').toString().trim(),
+              classId: (decoded['c'] ?? decoded['classId'] ?? '')
+                  .toString()
+                  .trim(),
+              orgName: (decoded['o'] ?? decoded['orgName'] ?? '')
+                  .toString()
+                  .trim(),
               signingPublicKey:
                   (decoded['pk'] ?? decoded['signingPublicKey'] ?? '')
                       .toString()
@@ -951,25 +990,29 @@ class ParsedJoinBundle {
     if (s.startsWith('zuoyetie://')) {
       final uri = Uri.tryParse(s);
       if (uri != null) {
-        final url = (uri.queryParameters['server'] ??
-                uri.queryParameters['serverUrl'] ??
-                '')
-            .trim()
-            .replaceAll(RegExp(r'/+$'), '');
-        final inv = (uri.queryParameters['invite'] ??
-                uri.queryParameters['inviteCode'] ??
-                '')
-            .trim();
-        final auto = uri.queryParameters['autoProvision'] == '1' ||
+        final url =
+            (uri.queryParameters['server'] ??
+                    uri.queryParameters['serverUrl'] ??
+                    '')
+                .trim()
+                .replaceAll(RegExp(r'/+$'), '');
+        final inv =
+            (uri.queryParameters['invite'] ??
+                    uri.queryParameters['inviteCode'] ??
+                    '')
+                .trim();
+        final auto =
+            uri.queryParameters['autoProvision'] == '1' ||
             uri.queryParameters['autoProvision'] == 'true';
         if (url.isNotEmpty && (inv.isNotEmpty || auto)) {
           return ParsedJoinBundle(
             serverUrl: url,
             inviteCode: inv,
-            classId: (uri.queryParameters['class'] ??
-                    uri.queryParameters['classId'] ??
-                    '')
-                .trim(),
+            classId:
+                (uri.queryParameters['class'] ??
+                        uri.queryParameters['classId'] ??
+                        '')
+                    .trim(),
             orgName: (uri.queryParameters['org'] ?? '').trim(),
             signingPublicKey: (uri.queryParameters['pk'] ?? '').trim(),
             autoProvision: auto,
@@ -983,10 +1026,10 @@ class ParsedJoinBundle {
       try {
         final decoded = jsonDecode(s);
         if (decoded is Map) {
-          final url = (decoded['serverUrl'] ?? '')
-              .toString()
-              .trim()
-              .replaceAll(RegExp(r'/+$'), '');
+          final url = (decoded['serverUrl'] ?? '').toString().trim().replaceAll(
+            RegExp(r'/+$'),
+            '',
+          );
           final inv = (decoded['inviteCode'] ?? '').toString().trim();
           final auto = decoded['autoProvision'] == true;
           if (url.isNotEmpty && (inv.isNotEmpty || auto)) {
@@ -995,9 +1038,10 @@ class ParsedJoinBundle {
               inviteCode: inv,
               classId: (decoded['classId'] ?? '').toString().trim(),
               orgName: (decoded['orgName'] ?? '').toString().trim(),
-              signingPublicKey: (decoded['signingPublicKey'] ?? decoded['pk'] ?? '')
-                  .toString()
-                  .trim(),
+              signingPublicKey:
+                  (decoded['signingPublicKey'] ?? decoded['pk'] ?? '')
+                      .toString()
+                      .trim(),
               autoProvision: auto,
             );
           }

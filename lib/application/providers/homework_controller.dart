@@ -157,7 +157,8 @@ class HomeworkController extends Notifier<HomeworkState> {
       Uri.base.resolve('.').toString().replaceFirst(RegExp(r'/$'), '');
   bool get readOnly =>
       (kIsWeb && !state.db.sync.enabled) ||
-      (state.db.control.isActive && state.db.control.effectivePolicy.readOnlyMode);
+      (state.db.control.isActive &&
+          state.db.control.effectivePolicy.readOnlyMode);
 
   Future<void> setStartupWindow(
     StartupWindow mode, {
@@ -927,9 +928,7 @@ class HomeworkController extends Notifier<HomeworkState> {
       days: clearLocalHomeworkFirst
           ? const <String, Map<String, List<HomeworkItem>>>{}
           : state.db.days,
-      checkin: clearLocalHomeworkFirst
-          ? const CheckinData()
-          : state.db.checkin,
+      checkin: clearLocalHomeworkFirst ? const CheckinData() : state.db.checkin,
       sync: resetSyncBaseline
           ? state.db.sync.copyWith(baseline: const <String, dynamic>{})
           : state.db.sync,
@@ -975,18 +974,41 @@ class HomeworkController extends Notifier<HomeworkState> {
       checkin = checkin.copyWith(
         seatConfig: checkin.seatConfig.copyWith(
           seatCount: policy.seatCount ?? checkin.seatConfig.seatCount,
-          excludedSeats: policy.excludedSeats ?? checkin.seatConfig.excludedSeats,
+          excludedSeats:
+              policy.excludedSeats ?? checkin.seatConfig.excludedSeats,
         ),
       );
     }
 
     // M5: Apply managed subjects pushed from Central Control
     var profiles = db.profiles;
-    if (policy.managedSubjects != null && policy.managedSubjects!.isNotEmpty) {
+    final before = state.db.control.effectivePolicy;
+    final archived = {...db.archived};
+    if (policy.managedSubjects != null || before.managedSubjects != null) {
       final merged = Map<String, SubjectProfile>.from(profiles);
-      for (final raw in policy.managedSubjects!) {
+      final previousIds =
+          before.managedSubjects
+              ?.map((e) => e['id'])
+              .whereType<String>()
+              .toSet() ??
+          <String>{};
+      final desired = policy.managedSubjects ?? const <Map<String, dynamic>>[];
+      for (final id in previousIds.difference(
+        desired.map((e) => e['id']).whereType<String>().toSet(),
+      )) {
+        if (db.days.values.any((day) => day.containsKey(id))) {
+          archived.add(id); // Preserve the name and all historical work.
+        } else {
+          merged.remove(id);
+          archived.remove(id);
+        }
+      }
+      for (final raw in desired) {
         final parsed = SubjectProfile.parse(raw);
-        if (parsed != null) merged[parsed.id] = parsed;
+        if (parsed != null) {
+          merged[parsed.id] = parsed;
+          archived.remove(parsed.id);
+        }
       }
       profiles = merged;
     }
@@ -1009,7 +1031,12 @@ class HomeworkController extends Notifier<HomeworkState> {
     var backup = db.localCardStylesBackup;
     var clearBackup = false;
     final presetId = policy.cardStylePreset.trim();
-    if (presetId.isNotEmpty) {
+    final presetChanged =
+        !state.db.control.isActive ||
+        before.cardStylePreset != policy.cardStylePreset ||
+        jsonEncode(before.cardStyleCustom) !=
+            jsonEncode(policy.cardStyleCustom);
+    if (presetId.isNotEmpty && presetChanged) {
       final CardStyle? targetStyle =
           presetId == 'custom' && policy.cardStyleCustom != null
           ? CardStyle.fromJson(policy.cardStyleCustom)
@@ -1024,7 +1051,7 @@ class HomeworkController extends Notifier<HomeworkState> {
           for (final sid in allSubjectIds) sid: targetStyle,
         };
       }
-    } else if (backup != null) {
+    } else if (presetId.isEmpty && backup != null) {
       styles = Map<String, CardStyle>.from(backup);
       clearBackup = true;
     }
@@ -1033,6 +1060,7 @@ class HomeworkController extends Notifier<HomeworkState> {
       prefs: prefs,
       checkin: checkin,
       profiles: profiles,
+      archived: archived,
       words: words,
       styles: styles,
       localCardStylesBackup: clearBackup ? null : backup,
@@ -1238,21 +1266,21 @@ class HomeworkController extends Notifier<HomeworkState> {
     if (cleanOwner.isEmpty || cleanRepo.isEmpty || cleanPath.isEmpty) {
       throw ArgumentError('请完整填写 Gitee 用户名、仓库名和文件路径');
     }
-    final encodedPath = cleanPath
-        .split('/')
-        .map(Uri.encodeComponent)
-        .join('/');
-    final uri = Uri.parse(
-      'https://gitee.com/api/v5/repos/${Uri.encodeComponent(cleanOwner)}/${Uri.encodeComponent(cleanRepo)}/contents/$encodedPath',
-    ).replace(
-      queryParameters: <String, String>{
-        'ref': cleanBranch,
-        if (token.trim().isNotEmpty) 'access_token': token.trim(),
-      },
-    );
+    final encodedPath = cleanPath.split('/').map(Uri.encodeComponent).join('/');
+    final uri =
+        Uri.parse(
+          'https://gitee.com/api/v5/repos/${Uri.encodeComponent(cleanOwner)}/${Uri.encodeComponent(cleanRepo)}/contents/$encodedPath',
+        ).replace(
+          queryParameters: <String, String>{
+            'ref': cleanBranch,
+            if (token.trim().isNotEmpty) 'access_token': token.trim(),
+          },
+        );
     final httpClient = client ?? http.Client();
     try {
-      final res = await httpClient.get(uri).timeout(const Duration(seconds: 15));
+      final res = await httpClient
+          .get(uri)
+          .timeout(const Duration(seconds: 15));
       if (res.statusCode != 200) {
         throw Exception('拉取 Gitee 备份失败（HTTP ${res.statusCode}），请核对仓库信息与令牌');
       }

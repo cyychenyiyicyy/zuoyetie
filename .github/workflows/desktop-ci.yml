@@ -6,6 +6,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish_preview:
+        description: 'Update the rolling preview release after validation'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -86,7 +91,7 @@ jobs:
           name: UI
           path: screenshots/
       - name: Publish preview screenshots
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_preview && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -203,14 +208,17 @@ jobs:
           #!/usr/bin/env bash
           set -euo pipefail
           DIR="$(cd "$(dirname "$0")" && pwd)"
-          DEST="$HOME/.local/share/zuoyetie"
+          DEST="$HOME/.local/share/zuoyetie/app"
+          if [[ -e "$DEST" ]]; then echo 'Already installed. Use in-app updates.' >&2; exit 1; fi
           mkdir -p "$DEST" "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/256x256/apps"
           cp -r "$DIR"/* "$DEST/"
+          cp "$DIR/.version" "$DEST/.version"
           ln -sf "$DEST/zuoyetie" "$HOME/.local/bin/zuoyetie"
           cp "$DEST/zuoyetie.png" "$HOME/.local/share/icons/hicolor/256x256/apps/zuoyetie.png"
           sed "s|/opt/zuoyetie/zuoyetie|$DEST/zuoyetie|g" "$DEST/zuoyetie.desktop" > "$HOME/.local/share/applications/zuoyetie.desktop"
           echo "Installed Zuoyetie to $DEST"
           EOF
+          printf '%s' "$VER" > "$TAR_ROOT/.version"
           chmod +x "$TAR_ROOT/install.sh"
           tar -C build/tar-stage -czf "build/distribution/Zuoyetie-${OUT_VER}-linux-x64.tar.gz" "zuoyetie-${OUT_VER}-linux-x64"
 
@@ -261,7 +269,7 @@ jobs:
 
   publish-linux:
     needs: verify-deb
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_preview && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v6
@@ -284,6 +292,9 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
+        with:
+          submodules: true
+          persist-credentials: false
       - name: Set up Flutter ${{ env.FLUTTER_VERSION }}
         shell: pwsh
         run: |
@@ -310,7 +321,7 @@ jobs:
           name: Windows
           path: build/distribution/
       - name: Upload Windows x64 installer to GitHub Release
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/card-studio'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_preview && github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -331,6 +342,10 @@ jobs:
       - uses: actions/download-artifact@v6
         with:
           path: artifacts
+      - name: Sign portable packages with the pinned release identity
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: node tool/sign-release.cjs artifacts/Linux/*.tar.gz artifacts/Windows/*-windows-x64.zip
       - name: Verify and publish the tested installers together
         env:
           GH_TOKEN: ${{ github.token }}
@@ -339,6 +354,7 @@ jobs:
           tag="$GITHUB_REF_NAME"
           ver="${tag#v}"
           grep -Fq "version: $ver+" pubspec.yaml
+          grep -Fq "appVersion = '$ver'" lib/core/constants/app_constants.dart
           (cd artifacts/Linux && sha256sum -c *.sha256)
           (cd artifacts/Windows && tr -d '\r' < "Zuoyetie-$ver-Setup-x64.exe.sha256" | sha256sum -c -)
           ui="Zuoyetie-$ver-ui-screenshots.zip"
@@ -346,5 +362,6 @@ jobs:
           gh release create "$tag" --verify-tag --latest --notes-file RELEASE_NOTES.md \
             --title "作业帖 Zuoyetie $tag" "$ui" \
             artifacts/Linux/"zuoyetie_${ver}_amd64.deb"{,.sha256} \
-            artifacts/Linux/"Zuoyetie-$ver-linux-x64.tar.gz"{,.sha256} \
-            artifacts/Windows/"Zuoyetie-$ver-Setup-x64.exe"{,.sha256}
+            artifacts/Linux/"Zuoyetie-$ver-linux-x64.tar.gz"{,.sha256,.sig} \
+            artifacts/Windows/"Zuoyetie-$ver-Setup-x64.exe"{,.sha256} \
+            artifacts/Windows/"Zuoyetie-$ver-windows-x64.zip"{,.sha256,.sig}

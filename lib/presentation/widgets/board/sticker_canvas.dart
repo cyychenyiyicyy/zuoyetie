@@ -21,17 +21,8 @@ class StickerImage extends StatelessWidget {
     final alpha = opacity < 0.999
         ? AlwaysStoppedAnimation<double>(opacity)
         : null;
-    final asset = kBubbleThemeMap[layer.asset]?.stickerAsset;
-    if (asset != null) {
-      return Image.asset(
-        asset,
-        fit: BoxFit.contain,
-        opacity: alpha,
-        cacheWidth: cacheSize,
-        filterQuality: FilterQuality.low,
-        gaplessPlayback: true,
-      );
-    }
+    final theme = kBubbleThemeMap[layer.asset];
+    if (theme != null) return theme.sticker(opacity);
     if (layer.bytes == null) return const SizedBox.shrink();
     return Image.memory(
       layer.bytes!,
@@ -328,7 +319,8 @@ class _ResizeStickerHandleState extends State<_ResizeStickerHandle> {
           final base = _baseLayer!;
           final total = e.globalPosition - _startGlobal!;
           final next = base.move(
-            scale: base.scale + (total.dx + total.dy) / math.max(1, widget.w) / 2,
+            scale:
+                base.scale + (total.dx + total.dy) / math.max(1, widget.w) / 2,
           );
           final extent = math.min(widget.w * next.scale, widget.h);
           final availX = widget.w - extent;

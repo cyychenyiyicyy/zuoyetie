@@ -84,3 +84,38 @@ cat /tmp/windows
 exit 1
 CHECK
 done
+
+# Run the shipped updater from /opt as a normal user with this build's actual tarball.
+# A disposable parent stands in for the already-tested old GUI's exit handshake.
+runuser -u viewer -- env LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11 \
+  xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- bash -eu -s <<'UPGRADE'
+pkg=(/packages/*.tar.gz)
+[[ ${#pkg[@]} == 1 ]]
+export ZUOYETIE_PACKAGE="${pkg[0]}" ZUOYETIE_APP_DIR=/opt/zuoyetie
+export ZUOYETIE_TARGET="$(dpkg-query -W -f='${Version}' zuoyetie)"
+export ZUOYETIE_CURRENT="$ZUOYETIE_TARGET"
+export ZUOYETIE_SHA256="$(cut -d' ' -f1 < "$ZUOYETIE_PACKAGE.sha256")"
+export XDG_CONFIG_HOME="$HOME/.config"
+mkdir -p "$HOME/Desktop" "$XDG_CONFIG_HOME/autostart"
+cp /usr/share/applications/zuoyetie.desktop "$XDG_CONFIG_HOME/autostart/zuoyetie.desktop"
+sleep 180 &
+export ZUOYETIE_PARENT=$!
+helper=/opt/zuoyetie/data/flutter_assets/assets/update/wait.sh
+coproc UPDATE { sh "$helper"; }
+updater=$UPDATE_PID
+read -r -t 120 ready <&"${UPDATE[0]}"
+echo "$ready"
+[[ $ready == READY ]]
+kill "$ZUOYETIE_PARENT"
+wait "$ZUOYETIE_PARENT" || true
+wait "$updater"
+app="$HOME/.local/share/zuoyetie/app"
+test -x "$app.prev/zuoyetie.bin"
+test -x "$app/zuoyetie.bin"
+test "$(readlink -f "$HOME/.local/bin/zuoyetie")" = "$app/zuoyetie"
+grep -F "$app/zuoyetie" "$XDG_CONFIG_HOME/autostart/zuoyetie.desktop"
+grep -F "$app/zuoyetie" "$HOME/Desktop/作业帖.desktop"
+grep -F "更新成功" "$XDG_CONFIG_HOME/zuoyetie/update-status"
+xwininfo -root -tree | grep -Ei '作业帖|zuoyetie'
+echo 'PASS unprivileged deb migration, packaged GUI version and health marker'
+UPGRADE
