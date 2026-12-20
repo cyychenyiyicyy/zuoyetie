@@ -180,7 +180,8 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
                     .where(
                       (a) =>
                           a.name == asset.name &&
-                          a.sha256 == asset.expectedSha256,
+                          a.sha256.toLowerCase() ==
+                              asset.expectedSha256.toLowerCase(),
                     )
                     .firstOrNull
                     ?.id ??
@@ -250,7 +251,9 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
         if (fresh == null ||
             fresh.latestVersion != _result!.latestVersion ||
             !fresh.platformAssets.any(
-              (a) => a.expectedSha256 == _downloaded!.sha256Hex,
+              (a) =>
+                  a.expectedSha256.toLowerCase() ==
+                  _downloaded!.sha256Hex.toLowerCase(),
             )) {
           throw Exception('集控更新已撤回或变更');
         }

@@ -302,24 +302,42 @@ class SignedUpdateRepository implements UpdateRepository {
     }
 
     if (serverSigningPublicKey.isEmpty && !downloadedFromCentral) {
-      try {
-        final signature = await _client
-            .get(Uri.parse('${asset.downloadUrl}.sig'))
-            .timeout(const Duration(seconds: 15));
-        if (signature.statusCode != 200 ||
-            !await _ed25519.verify(
-              utf8.encode('release:v2:$safeName:$actualHex'),
-              signature: Signature(
-                base64Decode(signature.body.trim()),
-                publicKey: SimplePublicKey(
-                  base64Decode(releasePublicKey),
-                  type: KeyPairType.ed25519,
+      final sigRawUrl = '${asset.downloadUrl}.sig';
+      final sigUrls = <String>[
+        sigRawUrl,
+        if (useMirror)
+          for (final c in buildCandidateUrls(
+            sigRawUrl,
+            useMirror: true,
+            customMirror: customMirror,
+          ))
+            if (c.url != sigRawUrl) c.url,
+      ];
+      var verified = false;
+      for (final sigUrl in sigUrls) {
+        try {
+          final signature = await _client
+              .get(Uri.parse(sigUrl))
+              .timeout(const Duration(seconds: 15));
+          if (signature.statusCode == 200 &&
+              await _ed25519.verify(
+                utf8.encode('release:v2:$safeName:$actualHex'),
+                signature: Signature(
+                  base64Decode(signature.body.trim()),
+                  publicKey: SimplePublicKey(
+                    base64Decode(releasePublicKey),
+                    type: KeyPairType.ed25519,
+                  ),
                 ),
-              ),
-            )) {
-          throw const FormatException();
+              )) {
+            verified = true;
+            break;
+          }
+        } catch (_) {
+          // Try next mirror candidate; Ed25519 signature still enforces pinned releasePublicKey.
         }
-      } catch (_) {
+      }
+      if (!verified) {
         await partFile.delete();
         throw Exception('公开版更新缺少有效的 Ed25519 签名，已保留当前版本');
       }

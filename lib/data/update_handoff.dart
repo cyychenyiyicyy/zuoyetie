@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -62,49 +61,144 @@ Future<void> prepareInstaller(
     final script = (await rootBundle.loadString(
       win ? 'assets/update/wait.ps1' : 'assets/update/wait.sh',
     )).replaceAll('\r\n', '\n').replaceFirst('\uFEFF', '');
+    final env = <String, String>{
+      'ZUOYETIE_TARGET': version,
+      'ZUOYETIE_CURRENT': AppConstants.appVersion,
+      'ZUOYETIE_SHA256': sha256,
+      'ZUOYETIE_ROLLBACK': rollback ? '1' : '0',
+      'ZUOYETIE_PARENT': '$pid',
+      'ZUOYETIE_PACKAGE': File(package).absolute.path,
+      'ZUOYETIE_APP_DIR': File(Platform.resolvedExecutable)
+          .absolute
+          .parent
+          .path,
+    };
+
+    if (win) {
+      await _prepareWindowsInstaller(script, env);
+      return;
+    }
+
     final helper = await Process.start(
-      win
-          ? '${Platform.environment['SystemRoot']}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
-          : '/bin/sh',
-      win
-          ? [
-              '-NoProfile',
-              '-NonInteractive',
-              '-WindowStyle',
-              'Hidden',
-              '-EncodedCommand',
-              base64Encode(
-                Uint16List.fromList(script.codeUnits).buffer.asUint8List(),
-              ),
-            ]
-          : ['-c', script],
+      '/bin/sh',
+      ['-c', script],
       mode: ProcessStartMode.detachedWithStdio,
       workingDirectory: Directory.systemTemp.path,
-      environment: {
-        'ZUOYETIE_TARGET': version,
-        'ZUOYETIE_CURRENT': AppConstants.appVersion,
-        'ZUOYETIE_SHA256': sha256,
-        'ZUOYETIE_ROLLBACK': rollback ? '1' : '0',
-        'ZUOYETIE_PARENT': '$pid',
-        'ZUOYETIE_PACKAGE': File(package).absolute.path,
-        'ZUOYETIE_APP_DIR': File(Platform.resolvedExecutable)
-            .absolute
-            .parent
-            .path,
-      },
+      environment: env,
     );
     await helper.stdin.close();
-    unawaited(helper.stderr.drain<void>());
-    final ready = await helper.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .first
-        .timeout(const Duration(minutes: 3));
+    final errBuf = StringBuffer();
+    final errSub = helper.stderr
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .listen((chunk) {
+          if (errBuf.length < 4096) errBuf.write(chunk);
+        });
+    String? ready;
+    try {
+      await for (final line
+          in helper.stdout
+              .transform(const Utf8Decoder(allowMalformed: true))
+              .transform(const LineSplitter())
+              .timeout(const Duration(minutes: 3))) {
+        ready = line;
+        break;
+      }
+    } finally {
+      unawaited(errSub.cancel());
+    }
+    if (ready == null) {
+      final err = errBuf.toString().trim();
+      throw Exception(err.isEmpty ? '更新助手未返回状态，请检查权限或重试' : err);
+    }
     if (ready.trim() != 'READY') {
       throw Exception(ready.replaceFirst('ERROR ', ''));
     }
   } catch (_) {
     _handingOff = false;
+    rethrow;
+  }
+}
+
+/// On Windows, Dart's `ProcessStartMode.detached*` sets `DETACHED_PROCESS`,
+/// which causes Windows PowerShell 5.1 (`powershell.exe`) to exit silently
+/// with empty stdout. Launch the detached worker via PowerShell `Start-Process`
+/// and synchronize via an atomic UTF-8 handshake file instead.
+Future<void> _prepareWindowsInstaller(
+  String script,
+  Map<String, String> env,
+) async {
+  final ps =
+      '${Platform.environment['SystemRoot'] ?? r'C:\Windows'}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+  final tempDir = await Directory.systemTemp.createTemp('zyt-upd-');
+  final scriptFile = File(p.join(tempDir.path, 'wait.ps1'));
+  final readyFile = File(p.join(tempDir.path, 'ready.txt'));
+  try {
+    // Write UTF-8 with BOM so Windows PowerShell 5.1 reads non-ASCII cleanly.
+    await scriptFile.writeAsBytes(
+      <int>[0xEF, 0xBB, 0xBF, ...utf8.encode(script)],
+      flush: true,
+    );
+    final launch = await Process.run(
+      ps,
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-WindowStyle',
+        'Hidden',
+        '-Command',
+        r"$q=[char]34; $p=Start-Process -FilePath $env:ZUOYETIE_PS -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile','-NonInteractive','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File',($q+$env:ZUOYETIE_SCRIPT+$q)); [Console]::WriteLine($p.Id)",
+      ],
+      workingDirectory: Directory.systemTemp.path,
+      environment: <String, String>{
+        ...env,
+        'ZUOYETIE_PS': ps,
+        'ZUOYETIE_SCRIPT': scriptFile.path,
+        'ZUOYETIE_READY_FILE': readyFile.path,
+        'ZUOYETIE_SELF_DIR': tempDir.path,
+      },
+      stdoutEncoding: const Utf8Codec(allowMalformed: true),
+      stderrEncoding: const Utf8Codec(allowMalformed: true),
+    ).timeout(const Duration(seconds: 30));
+
+    if (launch.exitCode != 0) {
+      final err = '${launch.stderr}'.trim();
+      throw Exception(err.isEmpty ? '无法启动 Windows 更新助手' : err);
+    }
+
+    final workerPid = int.tryParse('${launch.stdout}'.trim());
+    final deadline = DateTime.now().add(const Duration(minutes: 3));
+    var checks = 0;
+    while (DateTime.now().isBefore(deadline)) {
+      if (await readyFile.exists()) {
+        final line = (await readyFile.readAsString()).trim();
+        if (line.isNotEmpty) {
+          if (line != 'READY') {
+            throw Exception(line.replaceFirst('ERROR ', ''));
+          }
+          return;
+        }
+      }
+      checks++;
+      // Every ~1s check whether the worker process died without writing ready.
+      if (workerPid != null && checks % 20 == 0) {
+        final alive = await Process.run(
+          'tasklist',
+          ['/FI', 'PID eq $workerPid', '/NH'],
+          workingDirectory: Directory.systemTemp.path,
+          stdoutEncoding: const Utf8Codec(allowMalformed: true),
+        ).timeout(const Duration(seconds: 10));
+        if (!'${alive.stdout}'.contains('$workerPid') &&
+            !await readyFile.exists()) {
+          throw Exception('更新助手提前退出，请检查安装包或杀毒软件拦截');
+        }
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    throw TimeoutException('等待更新助手准备超时');
+  } catch (_) {
+    try {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    } catch (_) {}
     rethrow;
   }
 }

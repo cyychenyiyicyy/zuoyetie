@@ -48,6 +48,7 @@ if [ "$old" != "$app" ] && { [ ! -d "$app" ] || ! valid "$app"; }; then
   else
     cp -a "$old/." "$stage.old/" || fail '无法备份旧版'
   fi
+  chmod -R u+w "$stage.old" || fail '无法调整旧版备份权限'
   valid "$stage.old" || fail '原版本备份不完整'
   [ ! -d "$app" ] || rm -rf "$app" || fail '无法清理残缺旧目录'
   mv "$stage.old" "$app"

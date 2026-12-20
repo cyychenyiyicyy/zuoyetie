@@ -534,9 +534,11 @@ class _CentralForcedUpdateDialogState
       if (!cc.forcedUpdateRequired ||
           cc.syncingState ||
           cc.lastError.isNotEmpty ||
-          cc.forcedUpdateAsset?.expectedSha256 != _downloaded!.sha256Hex) {
+          (cc.forcedUpdateAsset?.expectedSha256.toLowerCase() ?? '') !=
+              _downloaded!.sha256Hex.toLowerCase()) {
         throw Exception('更新已撤回或变更');
       }
+      await ref.read(homeworkControllerProvider.notifier).flushPendingWrites();
       await prepareInstaller(
         file,
         sha256: _downloaded!.sha256Hex,

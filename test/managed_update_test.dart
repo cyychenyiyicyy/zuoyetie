@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:zuoyetie/data/plugins/plugin_storage_native.dart';
 import 'package:zuoyetie/data/repositories/central_control_repository.dart';
+import 'package:zuoyetie/data/update_handoff.dart';
 import 'package:zuoyetie/domain/entities/central_control_models.dart';
 
 void main() {
@@ -322,5 +323,50 @@ store.db.close();
       expect(disabled.autoStart, isFalse);
       expect(disabled.toJson()['autoStart'], isFalse);
     },
+  );
+
+  test(
+    'prepareInstaller reports real helper error instead of Bad state: No element',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      if (!Platform.isWindows && !Platform.isLinux) return;
+      final dir = await Directory.systemTemp.createTemp('zyt-handoff-err-');
+      addTearDown(() async {
+        if (await dir.exists()) await dir.delete(recursive: true);
+      });
+      final missing = p.join(
+        dir.path,
+        Platform.isWindows ? 'missing.zip' : 'missing.tar.gz',
+      );
+      Object? firstErr;
+      try {
+        await prepareInstaller(
+          missing,
+          sha256: '0' * 64,
+          version: '2.0.1',
+        );
+      } catch (e) {
+        firstErr = e;
+      }
+      expect(firstErr, isNotNull);
+      expect(firstErr.toString(), isNot(contains('Bad state: No element')));
+      expect(firstErr.toString(), isNot(contains('FormatException')));
+
+      // Verify _handingOff lock resets cleanly after failure so retry works.
+      Object? secondErr;
+      try {
+        await prepareInstaller(
+          missing,
+          sha256: '0' * 64,
+          version: '2.0.1',
+        );
+      } catch (e) {
+        secondErr = e;
+      }
+      expect(secondErr, isNotNull);
+      expect(secondErr.toString(), isNot(contains('已有更新正在进行')));
+      expect(secondErr.toString(), isNot(contains('Bad state: No element')));
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
   );
 }
