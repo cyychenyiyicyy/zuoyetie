@@ -14,9 +14,7 @@ class AppTheme {
   static ThemeData forPack(ThemePack pack) {
     final cached = _cache[pack];
     if (cached != null) return cached;
-    final t = pack.builtIn
-        ? ZuoyetieTokens.byId(pack.id)
-        : ZuoyetieTokens.fromPack(pack);
+    final t = ZuoyetieTokens.fromPack(pack);
     final scheme = ColorScheme(
       brightness: t.isDark ? Brightness.dark : Brightness.light,
       primary: t.primary,
@@ -61,10 +59,6 @@ class AppTheme {
               displayColor: t.onSurface,
             );
 
-    final isFestive = t.isChristmas;
-    const warmBorder = Color(0xFFE2CEB4);
-    const warmGold = Color(0xFFD9B266);
-
     final theme = ThemeData(
       fontFamily: pack.font ?? (kIsWeb ? 'Noto Sans CJK SC' : null),
       useMaterial3: true,
@@ -75,7 +69,7 @@ class AppTheme {
       scaffoldBackgroundColor: t.surface,
       textTheme: baseText,
       dividerTheme: DividerThemeData(
-        color: t.outlineVariant.withValues(alpha: isFestive ? .65 : .5),
+        color: t.outlineVariant.withValues(alpha: .5),
         thickness: 1,
       ),
       tooltipTheme: TooltipThemeData(
@@ -83,18 +77,13 @@ class AppTheme {
         decoration: BoxDecoration(
           color: t.inverseSurface,
           borderRadius: BorderRadius.circular(10),
-          border: isFestive
-              ? Border.all(color: warmGold.withValues(alpha: 0.7), width: 1.0)
-              : null,
         ),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: t.surfaceContainerLow,
         selectedColor: t.primaryContainer,
         side: BorderSide(
-          color: isFestive
-              ? warmBorder
-              : t.outlineVariant.withValues(alpha: .65),
+          color: t.outlineVariant.withValues(alpha: .65),
           width: 1.1,
         ),
         shape: RoundedRectangleBorder(
@@ -105,48 +94,22 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          side: isFestive
-              ? BorderSide(color: warmGold.withValues(alpha: 0.55), width: 1.1)
-              : null,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(
-              pack.number('chrome', 'buttonRadius', isFestive ? 16 : 14),
+              pack.number('chrome', 'buttonRadius', 14),
             ),
           ),
         ),
       ),
-      outlinedButtonTheme: isFestive
-          ? OutlinedButtonThemeData(
-              style: OutlinedButton.styleFrom(
-                backgroundColor: t.surfaceContainerLow,
-                foregroundColor: t.onSurface,
-                side: const BorderSide(color: warmBorder, width: 1.3),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-            )
-          : null,
-      textButtonTheme: isFestive
-          ? TextButtonThemeData(
-              style: TextButton.styleFrom(
-                foregroundColor: t.primary,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            )
-          : null,
+
       cardTheme: CardThemeData(
         color: t.surfaceContainerLow,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(isFestive ? 22 : 20),
+          borderRadius: BorderRadius.circular(20),
           side: BorderSide(
-            color: isFestive
-                ? warmBorder
-                : t.outlineVariant.withValues(alpha: 0.7),
-            width: isFestive ? 1.25 : 1.0,
+            color: t.outlineVariant.withValues(alpha: 0.7),
+            width: 1.0,
           ),
         ),
       ),
@@ -154,18 +117,14 @@ class AppTheme {
         backgroundColor: t.surfaceContainerHigh,
         surfaceTintColor: Colors.transparent,
         elevation: 3,
-        shadowColor: isFestive
-            ? const Color(0xFF7B4A28).withValues(alpha: 0.16)
-            : Colors.black.withValues(alpha: t.isDark ? 0.34 : 0.10),
+        shadowColor: Colors.black.withValues(alpha: t.isDark ? 0.34 : 0.10),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(
             pack.number('chrome', 'dialogRadius', 28),
           ),
           side: BorderSide(
-            color: isFestive
-                ? warmBorder
-                : t.outlineVariant.withValues(alpha: t.isDark ? 0.65 : 0.8),
-            width: isFestive ? 1.5 : 1.0,
+            color: t.outlineVariant.withValues(alpha: t.isDark ? 0.65 : 0.8),
+            width: 1.0,
           ),
         ),
       ),
@@ -175,29 +134,23 @@ class AppTheme {
         contentTextStyle: TextStyle(color: t.inverseOnSurface, fontSize: 14),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: isFestive
-              ? BorderSide(color: warmGold.withValues(alpha: 0.6), width: 1.2)
-              : BorderSide.none,
+          side: BorderSide.none,
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: isFestive ? t.surfaceContainerLow : t.surfaceContainer,
+        fillColor: t.surfaceContainer,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(
             pack.number('chrome', 'inputRadius', 14),
           ),
-          borderSide: BorderSide(
-            color: isFestive ? warmBorder : t.outlineVariant,
-          ),
+          borderSide: BorderSide(color: t.outlineVariant),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(
             pack.number('chrome', 'inputRadius', 14),
           ),
-          borderSide: BorderSide(
-            color: isFestive ? warmBorder : t.outlineVariant,
-          ),
+          borderSide: BorderSide(color: t.outlineVariant),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(

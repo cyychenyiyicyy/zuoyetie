@@ -7,10 +7,9 @@ import '../../../core/constants/subjects.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/homework_db.dart';
-import 'christmas_tree.dart';
+import 'canvas_board.dart';
 import 'theme_backdrop.dart';
-import '../christmas/christmas_card_themes.dart';
-import '../christmas/christmas_comic_ui.dart';
+
 import 'subject_card.dart';
 
 /// Main full-bleed 3-column LPT balanced board + Empty State Hero + AI Order card.
@@ -41,15 +40,20 @@ class HomeworkBoard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ThemeBackdrop(
-      child: ZuoyetieTokens.of(context).pack.tree
-          ? _tree(context)
+      bindings: {
+        'date': ZuoyetieDateUtils.formatDisplay(activeDate),
+        'subjects': db.dayMap(activeDate).length.toString(),
+        'total': db.totalCountForDate(activeDate).toString(),
+      },
+      child: ZuoyetieTokens.of(context).pack.canvas?.placesCards == true
+          ? _canvas(context)
           : _buildStandardBoard(context),
     );
   }
 
-  Widget _tree(BuildContext context) {
+  Widget _canvas(BuildContext context) {
     final order = db.aiOrder[activeDate];
-    return ChristmasTree(
+    return CanvasBoard(
       db: db,
       date: activeDate,
       scale: previewScale,
@@ -80,7 +84,7 @@ class HomeworkBoard extends StatelessWidget {
         padding: const EdgeInsets.all(24),
         child: Column(
           children: [
-            Text('还没有挂上作业', style: Theme.of(context).textTheme.headlineSmall),
+            Text('还没有布置作业', style: Theme.of(context).textTheme.headlineSmall),
             const SizedBox(height: 18),
             Wrap(
               alignment: WrapAlignment.center,
@@ -274,42 +278,22 @@ class _AiOrderSuggestionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
-    final isChristmas = t.isChristmas;
+
     return RepaintBoundary(
       child: Container(
         padding: EdgeInsets.all(fontPx * 0.85),
         decoration: BoxDecoration(
-          gradient: isChristmas
-              ? const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: <Color>[Color(0xFFFFFBF4), Color(0xFFFDF0DC)],
-                )
-              : null,
-          color: isChristmas
-              ? null
-              : Color.alphaBlend(
-                  t.primary.withValues(alpha: .065),
-                  t.isDark ? const Color(0xff1d2927) : Colors.white,
-                ),
+          gradient: null,
+          color: Color.alphaBlend(
+            t.primary.withValues(alpha: .065),
+            t.isDark ? const Color(0xff1d2927) : Colors.white,
+          ),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isChristmas
-                ? const Color(0xFFE6CBA5)
-                : t.primary.withValues(alpha: 0.13),
-            width: isChristmas ? 1.45 : 1.0,
+            color: t.primary.withValues(alpha: 0.13),
+            width: 1.0,
           ),
-          boxShadow: isChristmas
-              ? <BoxShadow>[
-                  BoxShadow(
-                    color: ChristmasComicPalette.warmShadow.withValues(
-                      alpha: 0.10,
-                    ),
-                    offset: const Offset(0, 6),
-                    blurRadius: 16,
-                  ),
-                ]
-              : null,
+          boxShadow: null,
         ),
         child: SingleChildScrollView(
           child: Column(
@@ -357,16 +341,9 @@ class _AiOrderSuggestionCard extends StatelessWidget {
                         vertical: fontPx * 0.24,
                       ),
                       decoration: BoxDecoration(
-                        color: isChristmas
-                            ? ChristmasComicPalette.snowCream
-                            : (t.isDark ? t.surfaceContainer : Colors.white),
+                        color: (t.isDark ? t.surfaceContainer : Colors.white),
                         borderRadius: BorderRadius.circular(12),
-                        border: isChristmas
-                            ? Border.all(
-                                color: const Color(0xFFE6CFAF),
-                                width: 1.15,
-                              )
-                            : null,
+                        border: null,
                       ),
                       child: Text(
                         compact || order.order[i].why.isEmpty
@@ -440,28 +417,7 @@ class _EmptyBoardHero extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              if (t.isChristmas)
-                const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    ChristmasMascotBadge(
-                      mascot: ChristmasCardMascot.gingerbread,
-                      size: 62,
-                    ),
-                    SizedBox(width: 10),
-                    ChristmasMascotBadge(
-                      mascot: ChristmasCardMascot.pineTree,
-                      size: 74,
-                    ),
-                    SizedBox(width: 10),
-                    ChristmasMascotBadge(
-                      mascot: ChristmasCardMascot.snowman,
-                      size: 62,
-                    ),
-                  ],
-                )
-              else
-                Image.asset('assets/icons/icon256.png', width: 76, height: 76),
+              Image.asset('assets/icons/icon256.png', width: 76, height: 76),
               const SizedBox(height: 18),
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -510,147 +466,43 @@ class _EmptyBoardHero extends StatelessWidget {
                 alignment: WrapAlignment.center,
                 children: <Widget>[
                   if (!kIsWeb || db.sync.enabled)
-                    t.isChristmas
-                        ? ComicChristmasSurface(
-                            backgroundColor: ChristmasComicPalette.crimson,
-                            gradientColors: const <Color>[
-                              Color(0xFFD9443F),
-                              Color(0xFFB52622),
-                            ],
-                            borderColor: ChristmasComicPalette.goldBorder,
-                            borderRadius: 999,
-                            borderWidth: 1.5,
-                            shadowOffset: const Offset(0, 5),
-                            shadowColor: ChristmasComicPalette.crimsonDark,
-                            showSnowCap: true,
-                            showCandyRibbon: true,
-                            showHolly: true,
-                            onTap: onOpenRingPicker,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 26,
-                              vertical: 14,
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                Icon(
-                                  Icons.add_rounded,
-                                  color: Colors.white,
-                                  size: 20,
-                                ),
-                                SizedBox(width: 8),
-                                Text(
-                                  '开始添加作业',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        : FilledButton.icon(
-                            onPressed: onOpenRingPicker,
-                            icon: const Icon(Icons.add_rounded),
-                            label: const Text('开始添加作业'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: t.primary,
-                              foregroundColor: t.onPrimary,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 24,
-                                vertical: 15,
-                              ),
-                            ),
-                          ),
+                    FilledButton.icon(
+                      onPressed: onOpenRingPicker,
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('开始添加作业'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: t.primary,
+                        foregroundColor: t.onPrimary,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 15,
+                        ),
+                      ),
+                    ),
                   if (yesterdayCount > 0 && (!kIsWeb || db.sync.enabled))
-                    t.isChristmas
-                        ? ComicChristmasSurface(
-                            backgroundColor: ChristmasComicPalette.hollySoft,
-                            borderColor: ChristmasComicPalette.keyMintBorder,
-                            borderRadius: 999,
-                            borderWidth: 1.3,
-                            shadowOffset: const Offset(0, 4),
-                            onTap: onCopyYesterday,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 22,
-                              vertical: 14,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                const Icon(
-                                  Icons.content_copy_rounded,
-                                  color: ChristmasComicPalette.keyMintFg,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  '沿用昨天作业（$yesterdayCount 项）',
-                                  style: const TextStyle(
-                                    color: ChristmasComicPalette.ink,
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        : FilledButton.tonalIcon(
-                            onPressed: onCopyYesterday,
-                            icon: const Icon(Icons.content_copy_rounded),
-                            label: Text('沿用昨天作业（$yesterdayCount 项）'),
-                            style: FilledButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 22,
-                                vertical: 15,
-                              ),
-                            ),
-                          )
+                    FilledButton.tonalIcon(
+                      onPressed: onCopyYesterday,
+                      icon: const Icon(Icons.content_copy_rounded),
+                      label: Text('沿用昨天作业（$yesterdayCount 项）'),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 22,
+                          vertical: 15,
+                        ),
+                      ),
+                    )
                   else
-                    t.isChristmas
-                        ? ComicChristmasSurface(
-                            backgroundColor: ChristmasComicPalette.goldSoft,
-                            borderColor: ChristmasComicPalette.keyGoldBorder,
-                            borderRadius: 999,
-                            borderWidth: 1.3,
-                            shadowOffset: const Offset(0, 4),
-                            onTap: onOpenOverview,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 22,
-                              vertical: 14,
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                Icon(
-                                  Icons.bar_chart_rounded,
-                                  color: ChristmasComicPalette.goldDeep,
-                                  size: 18,
-                                ),
-                                SizedBox(width: 8),
-                                Text(
-                                  '查看本周总览',
-                                  style: TextStyle(
-                                    color: ChristmasComicPalette.ink,
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        : OutlinedButton.icon(
-                            onPressed: onOpenOverview,
-                            icon: const Icon(Icons.bar_chart_rounded),
-                            label: const Text('查看本周总览'),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 22,
-                                vertical: 15,
-                              ),
-                            ),
-                          ),
+                    OutlinedButton.icon(
+                      onPressed: onOpenOverview,
+                      icon: const Icon(Icons.bar_chart_rounded),
+                      label: const Text('查看本周总览'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 22,
+                          vertical: 15,
+                        ),
+                      ),
+                    ),
                 ],
               ),
               const SizedBox(height: 30),
@@ -693,54 +545,7 @@ class _QuickSubjectTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
     final accent = t.accent(subject);
-    if (t.isChristmas) {
-      final spec = christmasThemeForSubject(subject.id);
-      return ComicChristmasSurface(
-        width: 170,
-        backgroundColor: spec.bgTop,
-        gradientColors: <Color>[spec.bgTop, spec.bgBottom],
-        borderColor: spec.borderColor,
-        borderRadius: 18,
-        borderWidth: 1.35,
-        shadowOffset: const Offset(0, 4),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-        onTap: onTap,
-        child: Row(
-          children: <Widget>[
-            Container(
-              width: 38,
-              height: 38,
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: spec.badgeBg,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: ChristmasMascotBadge(mascot: spec.mascot, size: 32),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    subject.name,
-                    style: TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w800,
-                      color: spec.accentColor,
-                    ),
-                  ),
-                  Text(
-                    '$bookCount 本作业本',
-                    style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+
     return Material(
       color: t.surfaceContainerLow.withValues(alpha: 0.92),
       borderRadius: BorderRadius.circular(18),

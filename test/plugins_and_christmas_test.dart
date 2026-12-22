@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:zuoyetie/core/theme/theme_pack.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -93,6 +95,8 @@ HomeworkDb _sampleChristmasDb() {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => ThemePack.loadBundled(rootBundle));
   group('Christmas atmosphere theme', () {
     test(
       'UserPrefs supports christmas while keeping legacy winter -> light',
@@ -108,7 +112,7 @@ void main() {
         final tokens = AppTheme.build('christmas').extension<ZuoyetieTokens>();
         expect(tokens?.themeId, 'christmas');
         expect(tokens?.isDark, isFalse);
-        expect(tokens?.isChristmas, isTrue);
+        expect(tokens?.pack.canvas?.placesCards, isTrue);
       },
     );
 
@@ -141,10 +145,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(
-          find.byKey(const ValueKey('christmas-atmosphere-board')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('canvas-board')), findsOneWidget);
         expect(
           find.byKey(const ValueKey('board-content-frame')),
           findsOneWidget,

@@ -15,7 +15,7 @@
 <!-- inventory -->
 ## pub.dev 依赖明细
 
-以下 94 个包版本来自两端 pubspec.lock。许可类型由 tool/license-inventory.cjs 根据对应版本 LICENSE 的文字识别。复合条款及版权声明以链接原文为准，应用内的开源许可页提供 Flutter 汇总的声明。
+以下 95 个包版本来自两端 pubspec.lock。许可类型由 tool/license-inventory.cjs 根据对应版本 LICENSE 的文字识别。复合条款及版权声明以链接原文为准，应用内的开源许可页提供 Flutter 汇总的声明。
 
 | 包名 | 版本 | 使用范围 | 许可原文 |
 | --- | --- | --- | --- |
@@ -76,6 +76,7 @@
 | nativeapi | 0.6.3 | 桌面传递 | [MIT](https://pub.dev/packages/nativeapi/versions/0.6.3/license) |
 | objective_c | 9.6.4 | 桌面传递、安卓传递 | [BSD-3-Clause](https://pub.dev/packages/objective_c/versions/9.6.4/license) |
 | package_config | 3.0.0 | 桌面传递、安卓传递 | [BSD-3-Clause](https://pub.dev/packages/package_config/versions/3.0.0/license) |
+| path_parsing | 1.1.0 | 桌面直接 | [MIT](https://pub.dev/packages/path_parsing/versions/1.1.0/license) |
 | path_provider_android | 2.3.1 | 桌面传递、安卓传递 | [BSD-3-Clause](https://pub.dev/packages/path_provider_android/versions/2.3.1/license) |
 | path_provider_foundation | 2.6.0 | 桌面传递、安卓传递 | [BSD-3-Clause](https://pub.dev/packages/path_provider_foundation/versions/2.6.0/license) |
 | path_provider_linux | 2.2.2 | 桌面传递、安卓传递 | [BSD-3-Clause](https://pub.dev/packages/path_provider_linux/versions/2.2.2/license) |

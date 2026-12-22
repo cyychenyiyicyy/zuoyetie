@@ -7,10 +7,9 @@ import '../../../application/providers/homework_controller.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_pack.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
-import '../../../domain/entities/homework_db.dart';
-import '../../../domain/entities/homework_item.dart';
 import '../../common/zuoyetie_snackbar.dart';
-import '../board/homework_board.dart';
+import 'theme_preview.dart';
+import 'theme_studio.dart';
 
 class ThemeGallery extends ConsumerStatefulWidget {
   const ThemeGallery({super.key, required this.locked, required this.active});
@@ -52,6 +51,21 @@ class _ThemeGalleryState extends ConsumerState<ThemeGallery> {
     }
     final pack = await ThemePack.decode(await file.readAsBytes());
     if (!mounted) return;
+    await _confirm(pack);
+  }
+
+  Future<void> _design(ThemePack active) async {
+    final draft = await ThemePack.decode(active.encode(editableCopy: true));
+    if (!mounted) return;
+    final result = await showDialog<ThemePack>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ThemeStudio(draft: draft, onExport: _export),
+    );
+    if (mounted && result != null) await _confirm(result);
+  }
+
+  Future<void> _confirm(ThemePack pack) async {
     final existing = ref
         .read(themeLibraryProvider)
         .where((p) => p.id == pack.id)
@@ -176,6 +190,13 @@ class _ThemeGalleryState extends ConsumerState<ThemeGallery> {
                       icon: const Icon(Icons.delete_outline),
                     ),
                   TextButton.icon(
+                    onPressed: disabled
+                        ? null
+                        : () => _run(() => _design(active)),
+                    icon: const Icon(Icons.draw_outlined, size: 18),
+                    label: const Text('设计主题'),
+                  ),
+                  TextButton.icon(
                     onPressed: busy ? null : () => _run(() => _export(active)),
                     icon: const Icon(Icons.file_upload_outlined, size: 18),
                     label: Text(active.builtIn ? '导出模板' : '导出当前主题'),
@@ -270,8 +291,8 @@ class _Swatch extends StatelessWidget {
                 Row(
                   children: [
                     Icon(
-                      pack.tree
-                          ? Icons.park_rounded
+                      pack.canvas != null
+                          ? Icons.auto_awesome_outlined
                           : t.isDark
                           ? Icons.dark_mode_rounded
                           : Icons.light_mode_rounded,
@@ -318,83 +339,12 @@ class _Swatch extends StatelessWidget {
                       ? "内置"
                       : pack.author.isEmpty
                       ? "本地"
-                      : pack.author} · ${pack.tree ? "圣诞树" : "分栏看板"}',
+                      : pack.author} · ${pack.canvas?.placesCards == true ? "自由画布" : "分栏看板"}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
                 ),
               ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Render the actual board at classroom dimensions, with fictional work.
-class ThemeBoardPreview extends StatelessWidget {
-  const ThemeBoardPreview({super.key, required this.pack});
-  final ThemePack pack;
-  static const date = '2026-12-25';
-  static const db = HomeworkDb(
-    days: {
-      date: {
-        'chinese': [
-          HomeworkItem(
-            id: '1',
-            book: '语文书',
-            detail: '背诵古诗两首',
-            due: '明天',
-            ts: 1,
-          ),
-        ],
-        'math': [
-          HomeworkItem(id: '2', book: '练习册', detail: '第 42 页 1–5 题', ts: 2),
-        ],
-        'english': [
-          HomeworkItem(
-            id: '3',
-            book: '课本',
-            detail: '朗读 Unit 4',
-            note: '注意重音',
-            ts: 3,
-          ),
-        ],
-      },
-    },
-  );
-  @override
-  Widget build(BuildContext context) {
-    final theme = AppTheme.forPack(pack);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: AspectRatio(
-        aspectRatio: 16 / 9,
-        child: FittedBox(
-          child: SizedBox(
-            width: 1280,
-            height: 720,
-            child: TickerMode(
-              enabled: false,
-              child: Theme(
-                data: theme,
-                child: Material(
-                  color: theme.scaffoldBackgroundColor,
-                  child: IgnorePointer(
-                    child: HomeworkBoard(
-                      db: db,
-                      activeDate: date,
-                      previewScale: 1.25,
-                      onOpenSubject: (_) {},
-                      onOpenRingPicker: () {},
-                      onCopyYesterday: () {},
-                      onOpenOverview: () {},
-                      onHideAiOrder: () {},
-                    ),
-                  ),
-                ),
-              ),
             ),
           ),
         ),

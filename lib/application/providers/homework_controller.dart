@@ -1011,9 +1011,7 @@ class HomeworkController extends Notifier<HomeworkState> {
         !state.db.control.isActive ||
         state.db.control.deviceToken != db.control.deviceToken;
     if ((initial || policy.lockTheme || policy.theme != before.theme) &&
-        (policy.theme == 'light' ||
-            policy.theme == 'dark' ||
-            policy.theme == 'christmas')) {
+        ThemePack.builtInIds.contains(policy.theme)) {
       prefs = prefs.copyWith(theme: policy.theme);
     }
     if (policy.scale != null &&

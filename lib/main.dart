@@ -7,7 +7,9 @@ import 'app.dart';
 import 'data/repositories/theme_pack_store.dart';
 import 'data/update_handoff.dart';
 
-import 'package:flutter/services.dart' show HardwareKeyboard;
+import 'package:flutter/services.dart' show HardwareKeyboard, rootBundle;
+
+import 'core/theme/theme_pack.dart';
 
 import 'application/providers/homework_controller.dart';
 import 'application/providers/device_usage.dart';
@@ -22,6 +24,7 @@ Future<void> main(List<String> args) async {
     ..maximumSizeBytes = 128 << 20;
   final startInBackground = args.contains('--background');
 
+  await ThemePack.loadBundled(rootBundle);
   final repo = LocalHomeworkRepository();
   final dataDirectory = await repo.getDataDirectoryPath();
   final device = await DeviceUsage.open(dataDirectory);

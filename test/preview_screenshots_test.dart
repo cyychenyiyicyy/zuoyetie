@@ -1,3 +1,5 @@
+import 'package:zuoyetie/core/theme/theme_pack.dart';
+
 import 'dart:io';
 
 import 'package:zuoyetie/domain/entities/ai_lab_models.dart';
@@ -294,6 +296,8 @@ Future<void> _captureToFile(
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => ThemePack.loadBundled(rootBundle));
   final enabled = Platform.environment['GENERATE_SCREENSHOTS'] == '1';
 
   testWidgets(

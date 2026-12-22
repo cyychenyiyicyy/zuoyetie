@@ -11,7 +11,6 @@ import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/ai_lab_models.dart';
 import '../../../domain/entities/plugin_models.dart';
-import '../christmas/christmas_comic_ui.dart';
 
 /// Fixed-px 68px Seewo-style 3-segment bottom dock aligned with original yitie.
 class BottomDock extends StatelessWidget {
@@ -164,9 +163,7 @@ class BottomDock extends StatelessWidget {
                               _DockIconOnlyBtn(
                                 icon: Icons.chevron_left_rounded,
                                 tooltip: '前一天 (←)',
-                                comicBg: ChristmasComicPalette.hollySoft,
-                                comicFg: ChristmasComicPalette.hollyGreen,
-                                comicBorder: ChristmasComicPalette.keyMintBorder,
+
                                 onTap: onPrevDay,
                               ),
                               InkWell(
@@ -184,9 +181,7 @@ class BottomDock extends StatelessWidget {
                                         dateHeadline,
                                         style: TextStyle(
                                           fontSize: 14,
-                                          fontWeight: t.isChristmas
-                                              ? FontWeight.w900
-                                              : FontWeight.w700,
+                                          fontWeight: FontWeight.w700,
                                           color: dateHighlighted
                                               ? t.primary
                                               : t.onSurface,
@@ -198,9 +193,7 @@ class BottomDock extends StatelessWidget {
                                         ),
                                         style: TextStyle(
                                           fontSize: 11,
-                                          fontWeight: t.isChristmas
-                                              ? FontWeight.w700
-                                              : FontWeight.w400,
+                                          fontWeight: FontWeight.w400,
                                           color: t.onSurfaceVariant,
                                           fontFeatures: const <FontFeature>[
                                             FontFeature.tabularFigures(),
@@ -214,17 +207,13 @@ class BottomDock extends StatelessWidget {
                               _DockIconOnlyBtn(
                                 icon: Icons.chevron_right_rounded,
                                 tooltip: '后一天 (→)',
-                                comicBg: ChristmasComicPalette.hollySoft,
-                                comicFg: ChristmasComicPalette.hollyGreen,
-                                comicBorder: ChristmasComicPalette.keyMintBorder,
+
                                 onTap: onNextDay,
                               ),
                               _DockIconOnlyBtn(
                                 icon: Icons.calendar_month_rounded,
                                 tooltip: '日历',
-                                comicBg: ChristmasComicPalette.keyGoldBg,
-                                comicFg: ChristmasComicPalette.keyGoldFg,
-                                comicBorder: ChristmasComicPalette.keyGoldBorder,
+
                                 onTap: onOpenCalendar,
                               ),
                             ],
@@ -252,9 +241,7 @@ class BottomDock extends StatelessWidget {
                                     icon: Icons.dashboard_rounded,
                                     label: '看板',
                                     active: !isCheckin && !isPluginPage,
-                                    comicActiveBg:
-                                        ChristmasComicPalette.hollyGreen,
-                                    comicActiveFg: Colors.white,
+
                                     onTap: () {
                                       onSelectPluginPage?.call(null);
                                       onChangeMode(BoardMode.board);
@@ -266,9 +253,7 @@ class BottomDock extends StatelessWidget {
                                     icon: Icons.fact_check_rounded,
                                     label: '登记',
                                     active: isCheckin,
-                                    comicActiveBg:
-                                        ChristmasComicPalette.crimson,
-                                    comicActiveFg: Colors.white,
+
                                     onTap: () {
                                       onSelectPluginPage?.call(null);
                                       onChangeMode(BoardMode.checkin);
@@ -284,9 +269,7 @@ class BottomDock extends StatelessWidget {
                                       label: pEntry.page.label,
                                       active:
                                           activePluginPageKey == pEntry.pageKey,
-                                      comicActiveBg:
-                                          ChristmasComicPalette.starGold,
-                                      comicActiveFg: ChristmasComicPalette.ink,
+
                                       onTap: () => onSelectPluginPage?.call(
                                         pEntry.pageKey,
                                       ),
@@ -301,87 +284,87 @@ class BottomDock extends StatelessWidget {
 
                         // Dynamic Island Meta capsule (auto-collapses on <1120px to keep tools roomy)
                         if (showMetaPill) ...<Widget>[
-                        _DockPill(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              InkWell(
-                                onTap: onOpenSyncSettings,
-                                borderRadius: BorderRadius.circular(12),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 10,
-                                  ),
-                                  child: dockNotice.isNotEmpty
-                                      ? Text(
-                                          dockNotice,
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                            color: t.primary,
-                                          ),
-                                        )
-                                      : Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: <Widget>[
-                                            Image.asset(
-                                              'assets/icons/icon64.png',
-                                              width: 25,
-                                              height: 25,
+                          _DockPill(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                InkWell(
+                                  onTap: onOpenSyncSettings,
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 10,
+                                    ),
+                                    child: dockNotice.isNotEmpty
+                                        ? Text(
+                                            dockNotice,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: t.primary,
                                             ),
-                                            if (!compactMetaPill) ...<Widget>[
-                                              const SizedBox(width: 7),
-                                              Text(
-                                                verText,
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: t.onSurfaceVariant,
-                                                ),
+                                          )
+                                        : Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: <Widget>[
+                                              Image.asset(
+                                                'assets/icons/icon64.png',
+                                                width: 25,
+                                                height: 25,
                                               ),
+                                              if (!compactMetaPill) ...<Widget>[
+                                                const SizedBox(width: 7),
+                                                Text(
+                                                  verText,
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: t.onSurfaceVariant,
+                                                  ),
+                                                ),
+                                                Container(
+                                                  width: 1,
+                                                  height: 14,
+                                                  margin:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 8,
+                                                      ),
+                                                  color: t.outlineVariant,
+                                                ),
+                                              ] else
+                                                const SizedBox(width: 7),
                                               Container(
-                                                width: 1,
-                                                height: 14,
-                                                margin:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 8,
-                                                    ),
-                                                color: t.outlineVariant,
-                                              ),
-                                            ] else
-                                              const SizedBox(width: 7),
-                                            Container(
-                                              width: 8,
-                                              height: 8,
-                                              decoration: BoxDecoration(
-                                                shape: BoxShape.circle,
-                                                color: _syncDotColor(
-                                                  t,
-                                                  syncStatus,
+                                                width: 8,
+                                                height: 8,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: _syncDotColor(
+                                                    t,
+                                                    syncStatus,
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                            if (!compactMetaPill) ...<Widget>[
-                                              const SizedBox(width: 6),
-                                              Text(
-                                                syncStatusText,
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: t.onSurface,
+                                              if (!compactMetaPill) ...<Widget>[
+                                                const SizedBox(width: 6),
+                                                Text(
+                                                  syncStatusText,
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: t.onSurface,
+                                                  ),
                                                 ),
-                                              ),
+                                              ],
                                             ],
-                                          ],
-                                        ),
+                                          ),
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
+                          const SizedBox(width: 10),
                         ],
 
                         // Plugin Live Info Capsules (e.g. weather, countdown)
@@ -407,20 +390,14 @@ class BottomDock extends StatelessWidget {
                                     _DockToolButton(
                                       icon: Icons.content_copy_rounded,
                                       label: '沿用昨天',
-                                      comicBg: ChristmasComicPalette.keySkyBg,
-                                      comicFg: ChristmasComicPalette.keySkyFg,
-                                      comicBorder:
-                                          ChristmasComicPalette.keySkyBorder,
+
                                       onTap: onCopyYesterday,
                                     ),
                                   if (!isCheckin && !readOnly)
                                     _DockToolButton(
                                       icon: Icons.delete_sweep_rounded,
                                       label: '清空',
-                                      comicBg: ChristmasComicPalette.keyCoralBg,
-                                      comicFg: ChristmasComicPalette.keyCoralFg,
-                                      comicBorder:
-                                          ChristmasComicPalette.keyCoralBorder,
+
                                       onTap: onClearDay,
                                     ),
                                   if (!isCheckin && !readOnly)
@@ -431,33 +408,26 @@ class BottomDock extends StatelessWidget {
                                       label:
                                           '${(zoomPreviewScale * 100).round()}%',
                                       active: zoomPopoverOpen,
-                                      comicBg: ChristmasComicPalette.keyGoldBg,
-                                      comicFg: ChristmasComicPalette.keyGoldFg,
-                                      comicBorder:
-                                          ChristmasComicPalette.keyGoldBorder,
-                                      comicActiveBg:
-                                          ChristmasComicPalette.starGold,
-                                      comicActiveFg: ChristmasComicPalette.ink,
+
                                       onTap: onToggleZoomPopover,
                                     ),
                                   _DockToolButton(
                                     icon: switch (themeId) {
                                       'dark' => Icons.dark_mode_rounded,
-                                      'christmas' => Icons.park_rounded,
+
                                       'light' => Icons.light_mode_rounded,
                                       _ => Icons.palette_outlined,
                                     },
                                     label: switch (themeId) {
                                       'dark' => '黑板',
-                                      'christmas' => '圣诞',
+
                                       'light' => '白板',
-                                      _ => t.pack.name.characters.take(3).toString(),
+                                      _ =>
+                                        t.pack.name.characters
+                                            .take(3)
+                                            .toString(),
                                     },
-                                    comicBg: ChristmasComicPalette.keyMintBg,
-                                    comicFg: ChristmasComicPalette.keyMintFg,
-                                    comicBorder:
-                                        ChristmasComicPalette.keyMintBorder,
-                                    comicGoldStar: true,
+
                                     onTap: onCycleTheme,
                                   ),
                                   if (isCheckin &&
@@ -466,32 +436,21 @@ class BottomDock extends StatelessWidget {
                                     _DockToolButton(
                                       icon: Icons.groups_rounded,
                                       label: '座位设置',
-                                      comicBg: ChristmasComicPalette.keyMintBg,
-                                      comicFg: ChristmasComicPalette.keyMintFg,
-                                      comicBorder:
-                                          ChristmasComicPalette.keyMintBorder,
+
                                       onTap: onOpenSeatSettings!,
                                     ),
                                   if (isCheckin && onCopyCheckinSummary != null)
                                     _DockToolButton(
                                       icon: Icons.copy_rounded,
                                       label: '复制汇总',
-                                      comicBg: ChristmasComicPalette.keySkyBg,
-                                      comicFg: ChristmasComicPalette.keySkyFg,
-                                      comicBorder:
-                                          ChristmasComicPalette.keySkyBorder,
+
                                       onTap: onCopyCheckinSummary!,
                                     ),
                                   if (!readOnly)
                                     _DockToolButton(
                                       icon: Icons.settings_rounded,
                                       label: '设置',
-                                      comicBg:
-                                          ChristmasComicPalette.keyLavenderBg,
-                                      comicFg:
-                                          ChristmasComicPalette.keyLavenderFg,
-                                      comicBorder: ChristmasComicPalette
-                                          .keyLavenderBorder,
+
                                       onTap: onOpenSettings,
                                     ),
                                   if (showWindowTools)
@@ -500,22 +459,14 @@ class BottomDock extends StatelessWidget {
                                           ? Icons.fullscreen_exit_rounded
                                           : Icons.fullscreen_rounded,
                                       label: isFullScreen ? '退出全屏' : '全屏',
-                                      comicBg: ChristmasComicPalette.keyAquaBg,
-                                      comicFg: ChristmasComicPalette.keyAquaFg,
-                                      comicBorder:
-                                          ChristmasComicPalette.keyAquaBorder,
+
                                       onTap: onToggleFullScreen,
                                     ),
                                   if (!isCheckin)
                                     _DockToolButton(
                                       icon: Icons.bar_chart_rounded,
                                       label: '本周总览',
-                                      comicBg:
-                                          ChristmasComicPalette.keyApricotBg,
-                                      comicFg:
-                                          ChristmasComicPalette.keyApricotFg,
-                                      comicBorder: ChristmasComicPalette
-                                          .keyApricotBorder,
+
                                       onTap: onOpenOverview,
                                     ),
                                   if (!isCheckin && !kIsWeb && showWindowTools)
@@ -523,12 +474,7 @@ class BottomDock extends StatelessWidget {
                                       icon:
                                           Icons.picture_in_picture_alt_rounded,
                                       label: '小窗',
-                                      comicBg:
-                                          ChristmasComicPalette.keyPeriwinkleBg,
-                                      comicFg:
-                                          ChristmasComicPalette.keyPeriwinkleFg,
-                                      comicBorder: ChristmasComicPalette
-                                          .keyPeriwinkleBorder,
+
                                       onTap: onToggleMiniMode,
                                     ),
                                   if (!isCheckin && !readOnly)
@@ -540,13 +486,7 @@ class BottomDock extends StatelessWidget {
                                           : Icons.graphic_eq_rounded,
                                       label: 'AI 识别',
                                       active: aiLabActive,
-                                      comicBg: ChristmasComicPalette.keyRoseBg,
-                                      comicFg: ChristmasComicPalette.keyRoseFg,
-                                      comicBorder:
-                                          ChristmasComicPalette.keyRoseBorder,
-                                      comicActiveBg:
-                                          ChristmasComicPalette.crimson,
-                                      comicActiveFg: Colors.white,
+
                                       onTap: onOpenAiLab,
                                     ),
                                   if (pluginButtons.isNotEmpty) ...<Widget>[
@@ -557,12 +497,7 @@ class BottomDock extends StatelessWidget {
                                           bEntry.button.icon,
                                         ),
                                         label: bEntry.button.label,
-                                        comicBg:
-                                            ChristmasComicPalette.keyMintBg,
-                                        comicFg:
-                                            ChristmasComicPalette.keyMintFg,
-                                        comicBorder:
-                                            ChristmasComicPalette.keyMintBorder,
+
                                         onTap: () =>
                                             onTapPluginButton?.call(bEntry),
                                       ),
@@ -586,123 +521,40 @@ class BottomDock extends StatelessWidget {
                 width: 152,
                 height: AppConstants.dockHeight,
                 child: readOnly
-                    ? (t.isChristmas
-                          ? ComicChristmasSurface(
-                              backgroundColor: ChristmasComicPalette.crimson,
-                              gradientColors: const <Color>[
-                                Color(0xFFD9443F),
-                                Color(0xFFB52622),
-                              ],
-                              borderColor: ChristmasComicPalette.goldBorder,
-                              borderRadius: 999,
-                              borderWidth: 1.5,
-                              shadowOffset: const Offset(0, 5),
-                              shadowColor: ChristmasComicPalette.crimsonDark,
-                              showSnowCap: true,
-                              showCandyRibbon: true,
-                              onTap: onOpenSyncSettings,
-                              child: const Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: <Widget>[
-                                  Icon(
-                                    Icons.lock_open_rounded,
-                                    color: Colors.white,
-                                    size: 20,
-                                  ),
-                                  SizedBox(width: 6),
-                                  Text(
-                                    '授权编辑',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 15.5,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )
-                          : FilledButton.icon(
-                              onPressed: onOpenSyncSettings,
-                              icon: const Icon(Icons.lock_open_rounded),
-                              label: const Text('授权编辑'),
-                            ))
+                    ? (FilledButton.icon(
+                        onPressed: onOpenSyncSettings,
+                        icon: const Icon(Icons.lock_open_rounded),
+                        label: const Text('授权编辑'),
+                      ))
                     : isCheckin
-                    ? (t.isChristmas
-                          ? ComicChristmasSurface(
-                              key: const ValueKey('dock-checkin-action'),
-                              backgroundColor: checkinEditing
-                                  ? ChristmasComicPalette.hollyGreen
-                                  : ChristmasComicPalette.crimson,
-                              gradientColors: checkinEditing
-                                  ? const <Color>[
-                                      Color(0xFF337C55),
-                                      Color(0xFF215A3B),
-                                    ]
-                                  : const <Color>[
-                                      Color(0xFFD9443F),
-                                      Color(0xFFB52622),
-                                    ],
-                              borderColor: ChristmasComicPalette.goldBorder,
-                              borderRadius: 999,
-                              borderWidth: 1.5,
-                              shadowOffset: const Offset(0, 5),
-                              shadowColor: checkinEditing
-                                  ? ChristmasComicPalette.hollyGreen
-                                  : ChristmasComicPalette.crimsonDark,
-                              showSnowCap: true,
-                              showCandyRibbon: true,
-                              showHolly: !checkinEditing,
-                              onTap: onToggleCheckinEdit,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: <Widget>[
-                                  Icon(
-                                    checkinEditing
-                                        ? Icons.check_rounded
-                                        : Icons.edit_note_rounded,
-                                    size: 22,
-                                    color: Colors.white,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    checkinEditing ? '完成登记' : '开始登记',
-                                    style: const TextStyle(
-                                      fontSize: 15.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )
-                          : FilledButton.icon(
-                              key: const ValueKey('dock-checkin-action'),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: checkinEditing
-                                    ? t.primaryContainer
-                                    : t.primary,
-                                foregroundColor: checkinEditing
-                                    ? t.onPrimaryContainer
-                                    : t.onPrimary,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                              ),
-                              onPressed: onToggleCheckinEdit,
-                              icon: Icon(
-                                checkinEditing
-                                    ? Icons.check_rounded
-                                    : Icons.edit_note_rounded,
-                                size: 22,
-                              ),
-                              label: Text(
-                                checkinEditing ? '完成登记' : '开始登记',
-                                style: const TextStyle(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ))
+                    ? (FilledButton.icon(
+                        key: const ValueKey('dock-checkin-action'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: checkinEditing
+                              ? t.primaryContainer
+                              : t.primary,
+                          foregroundColor: checkinEditing
+                              ? t.onPrimaryContainer
+                              : t.onPrimary,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                        onPressed: onToggleCheckinEdit,
+                        icon: Icon(
+                          checkinEditing
+                              ? Icons.check_rounded
+                              : Icons.edit_note_rounded,
+                          size: 22,
+                        ),
+                        label: Text(
+                          checkinEditing ? '完成登记' : '开始登记',
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ))
                     : VoiceAddButton(
                         ringOpen: ringOpen,
                         onTap: onToggleRing,
@@ -747,36 +599,19 @@ class ZoomSliderPopover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
-    final isChristmas = t.isChristmas;
+
     return Material(
-      color: isChristmas
-          ? ChristmasComicPalette.snowCream
-          : t.surfaceContainerHigh,
-      elevation: isChristmas ? 0 : 12,
+      color: t.surfaceContainerHigh,
+      elevation: 12,
       borderRadius: BorderRadius.circular(20),
       child: Container(
         width: 280,
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         decoration: BoxDecoration(
-          color: isChristmas ? ChristmasComicPalette.snowCream : null,
+          color: null,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isChristmas
-                ? ChristmasComicPalette.warmBorder
-                : t.outlineVariant,
-            width: isChristmas ? 1.4 : 1.0,
-          ),
-          boxShadow: isChristmas
-              ? <BoxShadow>[
-                  BoxShadow(
-                    color: ChristmasComicPalette.warmShadow.withValues(
-                      alpha: 0.16,
-                    ),
-                    offset: const Offset(0, 8),
-                    blurRadius: 20,
-                  ),
-                ]
-              : null,
+          border: Border.all(color: t.outlineVariant, width: 1.0),
+          boxShadow: null,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -844,41 +679,22 @@ class _DockPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
-    final isChristmas = t.isChristmas;
+
     return Container(
       height: AppConstants.dockHeight,
       decoration: BoxDecoration(
-        color:
-            t.pack.color('chrome', 'dock') ??
-            (isChristmas
-                ? ChristmasComicPalette.snowCream.withValues(alpha: 0.96)
-                : t.surfaceContainer),
+        color: t.pack.color('chrome', 'dock') ?? (t.surfaceContainer),
         borderRadius: BorderRadius.circular(
           t.pack.number('chrome', 'dockRadius', 999),
         ),
-        border: Border.all(
-          color: isChristmas
-              ? ChristmasComicPalette.warmBorder
-              : t.outlineVariant,
-          width: isChristmas ? 1.4 : 1.0,
-        ),
-        boxShadow: isChristmas
-            ? <BoxShadow>[
-                BoxShadow(
-                  color: ChristmasComicPalette.warmShadow.withValues(
-                    alpha: 0.12,
-                  ),
-                  blurRadius: 16,
-                  offset: const Offset(0, 5),
-                ),
-              ]
-            : <BoxShadow>[
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: t.isDark ? 0.32 : 0.10),
-                  blurRadius: 12,
-                  offset: const Offset(0, 2),
-                ),
-              ],
+        border: Border.all(color: t.outlineVariant, width: 1.0),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: Colors.black.withValues(alpha: t.isDark ? 0.32 : 0.10),
+            blurRadius: 12,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Material(
         color: Colors.transparent,
@@ -897,40 +713,16 @@ class _DockIconOnlyBtn extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onTap,
-    this.comicBg = ChristmasComicPalette.hollySoft,
-    this.comicFg = ChristmasComicPalette.hollyGreen,
-    this.comicBorder = ChristmasComicPalette.keyMintBorder,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
-  final Color comicBg;
-  final Color comicFg;
-  final Color comicBorder;
 
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
-    if (t.isChristmas) {
-      return Tooltip(
-        message: tooltip,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2.5),
-          child: ComicChristmasSurface(
-            width: 36,
-            height: 40,
-            borderRadius: 13,
-            borderWidth: 1.15,
-            borderColor: comicBorder,
-            shadowOffset: const Offset(0, 2),
-            backgroundColor: comicBg,
-            onTap: onTap,
-            child: Center(child: Icon(icon, size: 20, color: comicFg)),
-          ),
-        ),
-      );
-    }
+
     return Tooltip(
       message: tooltip,
       child: InkWell(
@@ -952,64 +744,17 @@ class _DockToolButton extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.active = false,
-    this.comicBg = ChristmasComicPalette.keySkyBg,
-    this.comicFg = ChristmasComicPalette.keySkyFg,
-    this.comicBorder = ChristmasComicPalette.keySkyBorder,
-    this.comicActiveBg = ChristmasComicPalette.starGold,
-    this.comicActiveFg = ChristmasComicPalette.ink,
-    this.comicGoldStar = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool active;
-  final Color comicBg;
-  final Color comicFg;
-  final Color comicBorder;
-  final Color comicActiveBg;
-  final Color comicActiveFg;
-  final bool comicGoldStar;
 
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
-    if (t.isChristmas) {
-      final bg = active ? comicActiveBg : comicBg;
-      final fg = active ? comicActiveFg : comicFg;
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2.5),
-        child: ComicChristmasSurface(
-          height: 52,
-          constraints: const BoxConstraints(minWidth: 52),
-          borderRadius: 14,
-          borderWidth: 1.15,
-          borderColor: active ? ChristmasComicPalette.goldBorder : comicBorder,
-          shadowOffset: const Offset(0, 2),
-          backgroundColor: bg,
-          showGloss: true,
-          showGoldStar: comicGoldStar,
-          onTap: onTap,
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              Icon(icon, size: 18.5, color: fg),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1.15,
-                  fontWeight: FontWeight.w700,
-                  color: active ? comicActiveFg : ChristmasComicPalette.ink,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
       child: InkWell(
@@ -1061,9 +806,7 @@ class _DockSeparator extends StatelessWidget {
       height: 26,
       margin: const EdgeInsets.symmetric(horizontal: 5),
       decoration: BoxDecoration(
-        color: t.isChristmas
-            ? ChristmasComicPalette.warmBorder
-            : t.outlineVariant.withValues(alpha: 0.7),
+        color: t.outlineVariant.withValues(alpha: 0.7),
         borderRadius: BorderRadius.circular(99),
       ),
     );
@@ -1077,68 +820,17 @@ class _ModeChipButton extends StatelessWidget {
     required this.label,
     required this.active,
     required this.onTap,
-    this.comicActiveBg = ChristmasComicPalette.hollyGreen,
-    this.comicActiveFg = Colors.white,
   });
 
   final IconData icon;
   final String label;
   final bool active;
   final VoidCallback onTap;
-  final Color comicActiveBg;
-  final Color comicActiveFg;
 
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
-    if (t.isChristmas) {
-      return ComicChristmasSurface(
-        height: 46,
-        borderRadius: 999,
-        borderWidth: 1.25,
-        borderColor: active
-            ? ChristmasComicPalette.goldBorder.withValues(alpha: 0.85)
-            : ChristmasComicPalette.warmBorder.withValues(alpha: 0.65),
-        shadowOffset: active ? const Offset(0, 3) : const Offset(0, 1),
-        shadowColor: active
-            ? comicActiveBg
-            : ChristmasComicPalette.warmShadow,
-        backgroundColor: active
-            ? comicActiveBg
-            : ChristmasComicPalette.snowCream,
-        gradientColors: active
-            ? <Color>[
-                Color.alphaBlend(
-                  Colors.white.withValues(alpha: 0.14),
-                  comicActiveBg,
-                ),
-                comicActiveBg,
-              ]
-            : null,
-        showGloss: active,
-        onTap: onTap,
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(
-              icon,
-              size: 17,
-              color: active ? comicActiveFg : ChristmasComicPalette.inkSoft,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w800,
-                color: active ? comicActiveFg : ChristmasComicPalette.ink,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+
     return Material(
       color: active ? t.primary : Colors.transparent,
       borderRadius: BorderRadius.circular(999),
@@ -1223,12 +915,7 @@ class _PluginInfoCapsulePill extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: badgeBg,
                       shape: BoxShape.circle,
-                      border: t.isChristmas
-                          ? Border.all(
-                              color: ChristmasComicPalette.warmBorder,
-                              width: 1.2,
-                            )
-                          : null,
+                      border: null,
                     ),
                     child: Icon(
                       resolvePluginIcon(spec.icon),

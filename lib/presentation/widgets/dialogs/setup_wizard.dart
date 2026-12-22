@@ -362,7 +362,7 @@ class _SetupWizardState extends ConsumerState<SetupWizard> {
                   child: Builder(
                     builder: (_) {
                       final selected = !draft.archived.contains(s.id);
-                      final color = s.accentForTheme(t.themeId);
+                      final color = t.accent(s);
                       return Semantics(
                         selected: selected,
                         button: true,
@@ -520,7 +520,7 @@ class _SetupWizardState extends ConsumerState<SetupWizard> {
                 value: s.id,
                 child: Row(
                   children: [
-                    Icon(s.icon, color: s.accentForTheme(t.themeId)),
+                    Icon(s.icon, color: t.accent(s)),
                     const SizedBox(width: 12),
                     Text(s.name),
                   ],

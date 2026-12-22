@@ -1,0 +1,182 @@
+{
+  "schema": 1,
+  "id": "orbital",
+  "name": "深空轨道",
+  "author": "作业帖",
+  "description": "在行星轨道周围放置作业，卫星绕轨道运行。",
+  "base": "dark",
+  "colors": {
+    "primary": "#89E3FF",
+    "onPrimary": "#092741",
+    "surface": "#0B112D",
+    "surfaceContainer": "#182142",
+    "surfaceContainerLow": "#182142",
+    "surfaceContainerHigh": "#222A50",
+    "surfaceContainerHighest": "#303861",
+    "onSurface": "#F2F5FF",
+    "onSurfaceVariant": "#C1CBEC",
+    "primaryContainer": "#253D78",
+    "onPrimaryContainer": "#CDF6FF"
+  },
+  "card": {
+    "radius": 23,
+    "fill": "#182442",
+    "ink": "#E4F2FF",
+    "accent": "#85EAFF",
+    "padding": 0.85,
+    "border": 2,
+    "gap": 0.68,
+    "shadow": 9
+  },
+  "parts": {
+    "title": {
+      "bold": true
+    },
+    "due": {
+      "color": "#F9CE8B"
+    },
+    "note": {
+      "color": "#B7CFED"
+    }
+  },
+  "subjects": {
+    "math": {
+      "accent": "#F7AC89"
+    },
+    "chinese": {
+      "accent": "#CEB5FF"
+    }
+  },
+  "chrome": {
+    "dock": "#20294A",
+    "dockRadius": 16,
+    "buttonRadius": 14
+  },
+  "canvas": {
+    "width": 1600,
+    "height": 900,
+    "gap": 16,
+    "slots": [
+      {
+        "x": 125,
+        "y": 220,
+        "width": 426
+      },
+      {
+        "x": 1065,
+        "y": 310,
+        "width": 418
+      },
+      {
+        "x": 575,
+        "y": 611,
+        "width": 450
+      },
+      {
+        "x": 112,
+        "y": 485,
+        "width": 408
+      },
+      {
+        "x": 1076,
+        "y": 557,
+        "width": 395
+      },
+      {
+        "x": 605,
+        "y": 108,
+        "width": 381
+      }
+    ],
+    "back": [
+      {"type":"rect","x":0,"y":0,"width":1600,"height":900,"fill":["#090D2B","#162B54","#122042"],"angle":46},
+      {"type":"ellipse","x":209,"y":-184,"width":1196,"height":1196,"fill":["#732B7793","#00152845"],"radial":true},
+      {
+        "type": "group",
+        "x": 26,
+        "y": 32,
+        "children": [
+          {"type":"ellipse","x":-1.8,"y":-1.8,"width":3.6,"height":3.6,"fill":"#ADC3E8","repeat":32,"stepX":53,"stepY":1.2}
+        ],
+        "repeat": 14,
+        "stepY": 68,
+        "stepX": -8,
+        "opacity": 0.48
+      },
+      {
+        "type": "group",
+        "x": 64,
+        "y": 148,
+        "children": [
+          {"type":"path","d":"M0 -13 Q1 -1 10 0 Q1 1 0 13 Q-1 1 -10 0 Q-1 -1 0 -13Z","fill":"#D7F8FF","repeat":11,"stepX":138,"stepY":-8,"scaleX":0.6,"scaleY":0.6}
+        ],
+        "repeat": 3,
+        "stepX": 53,
+        "stepY": 255
+      },
+      {
+        "type": "text",
+        "x": 80,
+        "y": 62,
+        "text": "ORBIT    /    {date}",
+        "size": 30,
+        "fill": "#A5E5FF",
+        "weight": 700
+      },
+      {
+        "type": "text",
+        "x": 81,
+        "y": 111,
+        "text": "{subjects} 科 · {total} 项待完成",
+        "size": 21,
+        "fill": "#BCBDEA"
+      },
+      {
+        "type": "group",
+        "x": 804,
+        "y": 386,
+        "children": [
+          {"type":"ellipse","x":-540,"y":-262,"width":1080,"height":524,"stroke":"#7092B9EB","strokeWidth":2},
+          {"type":"ellipse","x":-620,"y":-324,"width":1240,"height":648,"stroke":"#406297BD","strokeWidth":2}
+        ],
+        "rotate": -12
+      },
+      {
+        "type": "group",
+        "x": 804,
+        "y": 386,
+        "children": [
+          {"type":"ellipse","x":-224,"y":-63,"width":448,"height":126,"stroke":"#CEAEFF","strokeWidth":15},
+          {"type":"ellipse","x":-138,"y":-138,"width":276,"height":276,"fill":["#FFC784","#DE82BC","#5A56B7","#232861"],"angle":56},
+          {"type":"path","d":"M-134 -32 Q-17 35 133 -38 Q136 -19 136 -2 Q8 71 -137 -3Z","fill":"#55FFDFAC"},
+          {"type":"path","d":"M-224 0 C-225 92 225 92 224 0","stroke":"#FFE0A1","strokeWidth":17},
+          {"type":"path","d":"M-243 0 C-246 115 245 115 243 0","stroke":"#E38EB4","strokeWidth":3}
+        ],
+        "rotate": -23
+      },
+      {
+        "type": "group",
+        "x": 804,
+        "y": 386,
+        "children": [
+          {"type":"ellipse","x":250,"y":-10,"width":20,"height":20,"fill":"#8EF8F3"},
+          {"type":"ellipse","x":228,"y":-32,"width":64,"height":64,"fill":["#86A0F8FF","#001DA4FF"],"radial":true}
+        ],
+        "duration": 36,
+        "turn": 360
+      }
+    ],
+    "overlay": [
+      {"type":"path","d":"M336 3 H370 Q395 3 395 32 V47","stroke":"#57D7F5","strokeWidth":3},
+      {
+        "type": "text",
+        "x": 343,
+        "y": 18,
+        "text": "0{index}",
+        "size": 22,
+        "fill": "#B0C8F6",
+        "width": 48
+      }
+    ]
+  }
+}

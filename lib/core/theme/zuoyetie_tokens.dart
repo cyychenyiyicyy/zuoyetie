@@ -46,7 +46,6 @@ class ZuoyetieTokens extends ThemeExtension<ZuoyetieTokens> {
   final bool isDark;
   final ThemePack? manifest;
   ThemePack get pack => manifest ?? ThemePack.builtIns[isDark ? 1 : 0];
-  bool get isChristmas => pack.festive;
   final Color surface;
   final Color surfaceContainerLow;
   final Color surfaceContainer;
@@ -204,7 +203,6 @@ class ZuoyetieTokens extends ThemeExtension<ZuoyetieTokens> {
     dueCustom: Color.fromRGBO(10, 53, 65, 1),
   );
 
-  static final christmas = fromPack(ThemePack.builtIns[2]);
   static ZuoyetieTokens fromPack(ThemePack pack) {
     final base = pack.base == 'dark' ? dark : light;
     return ZuoyetieTokens(
@@ -271,11 +269,13 @@ class ZuoyetieTokens extends ThemeExtension<ZuoyetieTokens> {
   }
 
   static ZuoyetieTokens byId(String id) {
-    return switch (id) {
-      'dark' => dark,
-      'christmas' => christmas,
-      _ => light,
-    };
+    final pack = ThemePack.builtIns.firstWhere(
+      (p) => p.id == id,
+      orElse: () => ThemePack.builtIns.first,
+    );
+    if (pack.id == 'light') return light;
+    if (pack.id == 'dark') return dark;
+    return fromPack(pack);
   }
 
   @override

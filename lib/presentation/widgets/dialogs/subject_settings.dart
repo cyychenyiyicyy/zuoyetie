@@ -203,12 +203,11 @@ class _SubjectSettingsState extends ConsumerState<SubjectSettings> {
                   }),
                 )
               : CircleAvatar(
-                  backgroundColor: s
-                      .accentForTheme(t.themeId)
+                  backgroundColor: t.accent(s)
                       .withValues(alpha: .12),
                   child: Icon(
                     s.icon,
-                    color: t.subjectIconForeground(s.accentForTheme(t.themeId)),
+                    color: t.subjectIconForeground(t.accent(s)),
                   ),
                 ),
           title: Text(
@@ -230,7 +229,7 @@ class _SubjectSettingsState extends ConsumerState<SubjectSettings> {
               ? (_multiSelect
                     ? Icon(
                         s.icon,
-                        color: s.accentForTheme(t.themeId),
+                        color: t.accent(s),
                         size: 20,
                       )
                     : OutlinedButton(
@@ -346,7 +345,7 @@ class SubjectFormState extends ConsumerState<SubjectForm> {
                     onPressed: () => setState(() => icon = i),
                     style: IconButton.styleFrom(
                       backgroundColor: i == icon
-                          ? kSubjects[color].accentForTheme(t.themeId)
+                          ? kSubjects[color].accentForTheme(t.pack.base)
                           : t.surfaceContainer,
                       foregroundColor: i == icon ? t.surface : t.onSurface,
                     ),
@@ -366,7 +365,7 @@ class SubjectFormState extends ConsumerState<SubjectForm> {
                     onTap: () => setState(() => color = i),
                     child: CircleAvatar(
                       radius: 17,
-                      backgroundColor: kSubjects[i].accentForTheme(t.themeId),
+                      backgroundColor: kSubjects[i].accentForTheme(t.pack.base),
                       child: i == color
                           ? Icon(
                               Icons.check_rounded,

@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart' show rootBundle;
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -8,15 +10,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:zuoyetie/application/providers/homework_controller.dart';
 import 'package:zuoyetie/core/theme/app_theme.dart';
 import 'package:zuoyetie/core/theme/theme_pack.dart';
-import 'package:zuoyetie/core/theme/zuoyetie_tokens.dart';
 import 'package:zuoyetie/data/repositories/local_homework_repository.dart';
 import 'package:zuoyetie/data/repositories/theme_pack_store.dart';
 import 'package:zuoyetie/domain/entities/card_style.dart';
 import 'package:zuoyetie/domain/entities/central_control_models.dart';
 import 'package:zuoyetie/domain/entities/homework_db.dart';
-import 'package:zuoyetie/presentation/widgets/board/christmas_tree.dart';
+import 'package:zuoyetie/presentation/widgets/board/canvas_board.dart';
 import 'package:zuoyetie/presentation/widgets/board/designed_card.dart';
 import 'package:zuoyetie/presentation/widgets/dialogs/theme_gallery.dart';
+import 'package:zuoyetie/presentation/widgets/dialogs/theme_preview.dart';
+import 'package:zuoyetie/presentation/widgets/dialogs/theme_studio.dart';
 
 Future<ThemePack> parse([Map<String, Object> values = const {}]) =>
     ThemePack.decode(
@@ -52,6 +55,16 @@ Future<ProviderContainer> _start(_Repo repo, ThemePackStore store) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => ThemePack.loadBundled(rootBundle));
+
+  test('documented sample can be imported and edited', () async {
+    final guide = await File('docs/theme-packs.md').readAsString();
+    final sample = guide.split('```json').last.split('```').first;
+    final pack = await ThemePack.decode(utf8.encode(sample));
+    expect(pack.canvas!.slots.length, 3);
+    expect(pack.canvas!.back.last.animated, isTrue);
+    expect(ThemePack.builtIns.map((p) => p.id), contains('christmas'));
+  });
 
   test('portable PNG survives an export and re-import', () async {
     final bytes = await File('assets/icons/icon32.png').readAsBytes();
@@ -219,24 +232,22 @@ void main() {
           ),
         );
         expect(
-          find.byType(ChristmasTree),
-          builtIn.tree ? findsOneWidget : findsNothing,
+          find.byType(CanvasBoard),
+          builtIn.canvas?.placesCards == true ? findsOneWidget : findsNothing,
         );
         expect(tester.takeException(), isNull);
       }
-      final tree = await parse({
-        'board': {'layout': 'tree'},
-      });
-      expect(
-        AppTheme.forPack(tree).extension<ZuoyetieTokens>()!.isChristmas,
-        isFalse,
+      final custom = await tester.runAsync(
+        () async =>
+            ThemePack.decode(await File('docs/orbital.zytheme').readAsBytes()),
       );
       await tester.pumpWidget(
         MaterialApp(
-          home: Center(child: ThemeBoardPreview(pack: tree)),
+          home: Center(child: ThemeBoardPreview(pack: custom!)),
         ),
       );
-      expect(find.byType(ChristmasTree), findsOneWidget);
+      expect(find.byType(CanvasBoard), findsOneWidget);
+      expect(find.text('数学'), findsOneWidget);
       expect(tester.takeException(), isNull);
       final pack = await tester.runAsync(
         () async => ThemePack.decode(
@@ -280,4 +291,104 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  test(
+    'freeform art has no holiday vocabulary, rejects unsafe geometry',
+    () async {
+      final bundled = ThemePack.builtIns.singleWhere(
+        (p) => p.id == 'christmas',
+      );
+      final source = jsonDecode(
+        utf8.decode(bundled.encode(editableCopy: true)),
+      ) as Map<String, dynamic>;
+      expect(source, isNot(contains('tree')));
+      final canvas = source['canvas'] as Map<String, dynamic>;
+      expect(canvas['back'], isNotEmpty);
+      final cardOnly = await parse({
+        'canvas': {'slots': canvas['slots']},
+      });
+      expect(cardOnly.canvas!.back, isEmpty);
+      expect(cardOnly.canvas!.placesCards, isTrue);
+      final illustrationOnly = await parse({
+        'canvas': {'back': canvas['back']},
+      });
+      expect(illustrationOnly.canvas!.placesCards, isFalse);
+      expect(illustrationOnly.canvas!.back.any((l) => l.animated), isTrue);
+      for (final bad in [
+        {
+          'back': [
+            {'type': 'tree'},
+          ],
+        },
+        {
+          'front': [
+            {'type': 'path', 'd': 'M0 0 Q 1 2'},
+          ],
+        },
+        {
+          'paper': [
+            {
+              'type': 'group',
+              'repeat': 100,
+              'children': [
+                {'type': 'rect', 'repeat': 32},
+              ],
+            },
+          ],
+        },
+        {
+          'slots': [
+            {'x': 1500, 'width': 500},
+          ],
+        },
+        {
+          'overlay': [
+            {'type': 'text', 'text': 'ok', 'duration': .1},
+          ],
+        },
+      ]) {
+        await expectLater(parse({'canvas': bad}), throwsFormatException);
+      }
+    },
+  );
+
+  testWidgets('studio turns drawn strokes and moved cards into portable data', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1150, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final draft = await parse();
+    await tester.pumpWidget(MaterialApp(home: ThemeStudio(draft: draft)));
+    final brush = find.byKey(const ValueKey('theme-brush'));
+    final stroke = await tester.startGesture(tester.getCenter(brush));
+    await stroke.moveBy(const Offset(32, 2));
+    await stroke.moveBy(const Offset(50, 20));
+    await stroke.moveBy(const Offset(22, 41));
+    await stroke.up();
+    await tester.pumpAndSettle();
+    ThemePack current() =>
+        tester.widget<ThemeBoardPreview>(find.byType(ThemeBoardPreview)).pack;
+    expect(
+      current().canvas!.back.single.shape!.getBounds().width,
+      greaterThan(0),
+    );
+    await tester.tap(find.text('卡位'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('添加卡位'));
+    await tester.pumpAndSettle();
+    final original = current().canvas!.slots.first;
+    await tester.drag(
+      find.byKey(const ValueKey('slot-0')),
+      const Offset(140, 80),
+    );
+    await tester.pumpAndSettle();
+    final restored = await ThemePack.decode(current().encode());
+    expect(restored.canvas!.slots.first.left, greaterThan(original.left));
+    expect(restored.canvas!.back.single.shape, isNotNull);
+    await tester.tap(find.byTooltip('撤销'));
+    await tester.pumpAndSettle();
+    expect(current().canvas!.slots.single, original);
+    expect(tester.takeException(), isNull);
+  });
 }

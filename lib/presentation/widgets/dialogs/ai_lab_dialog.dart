@@ -380,7 +380,7 @@ class _AiLabDialogState extends ConsumerState<AiLabDialog> {
                             size: 18,
                             color: hwDb
                                 .subject(row.subjectId)
-                                ?.accentForTheme(t.themeId),
+                                ?.accentForTheme(t.pack.base),
                           ),
                           title: Text('${row.book} ${row.detail} ${row.due}'),
                           subtitle: Text(
