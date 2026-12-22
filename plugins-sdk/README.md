@@ -7,6 +7,10 @@
 
 ---
 
+## 独立设置页与常驻服务
+
+[开发指南](services.md) 介绍 `settingsPages`、`backgroundServices`、`serviceCommand` 和进程协议。[自习时钟](examples/study-clock/manifest.json) 演示如何在设置侧栏注册页面、在后台计时、同步底栏和接收按钮命令。普通动作的超时为 4 秒，服务每条事件的确认时限为 5 秒。
+
 ## 核心特性（与 v2.0 宿主能力严格对齐）
 
 1. **15 项现行最小权限（+2 项预留权限，宿主 + 声明式 UI 双重真实拦截）**：

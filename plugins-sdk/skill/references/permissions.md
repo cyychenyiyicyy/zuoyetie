@@ -17,13 +17,13 @@
 | `dock:capsule` | Register compact live status pill(s) on bottom dock | Manifest / UI |
 | `banner:top` | Reserved slot for top bar info strip | Reserved |
 | `board:widget` | Reserved slot for board area widget | Reserved |
-| `settings:register` | Render auto-generated MD3 settings form in 设置 -> 插件扩展 | Manifest / UI |
+| `settings:register` | Register settings forms and settingsPages destinations | Manifest / UI |
 | `ui:notify` | Display floating root-overlay snackbar notifications (`notify`) | Yes |
 | `ui:modal` | Open custom MD3 dialogs via `openModal` or `modalBody` | UI |
 | `clipboard:write` | Copy text to system clipboard via `copyText` | UI |
 | `storage:kv` | Read & write persistent per-plugin key-value store (`checkboxList`, `setStorage`, `incrementStorage`, `toggleChecklistItem`, `resetStorage`, `storagePatches`, template `storage.*`) | Yes (UI + Action + Runtime) |
 | `network:fetch` | Make outbound HTTP requests inside `runtime.mjs` | Declared |
-| `timer:schedule` | Periodic background refresh | Declared |
+| `timer:schedule` | Schedule backgroundServices with runtime:node, network:fetch and host approval | Yes |
 | `theme:read` | Access current theme, scale, and Central Control org/class info in runtime `context` | Yes |
 | `runtime:node` | Execute local Node.js ESM `runtimeScript` (under Central Control, additionally requires policy `allowNodePlugins: true` AND admin per-plugin approval) | Yes |
 

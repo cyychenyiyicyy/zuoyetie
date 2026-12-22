@@ -55,6 +55,30 @@
         ]
       }
     },
+    "settingsPages": {
+      "type": "array", "maxItems": 12,
+      "items": {
+        "type": "object", "required": ["id", "label", "body"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+          "label": {"type": "string", "minLength": 1},
+          "icon": {"type": "string"}, "title": {"type": "string"}, "subtitle": {"type": "string"},
+          "settingKeys": {"type": "array", "items": {"type": "string"}},
+          "body": {"$ref": "#/$defs/uiNode"}
+        }
+      }
+    },
+    "backgroundServices": {
+      "type": "array", "maxItems": 4,
+      "items": {
+        "type": "object", "required": ["id"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+          "label": {"type": "string"},
+          "intervalSec": {"anyOf": [{"const": 0}, {"type": "integer", "minimum": 5, "maximum": 86400}]}
+        }
+      }
+    },
     "dockPages": {
       "type": "array",
       "items": {

@@ -187,6 +187,42 @@ export function validateManifest(manifest) {
     }
   };
 
+  const checkEntries = (key, max, visit) => {
+    if (manifest[key] === undefined) return;
+    const entries = manifest[key];
+    if (!Array.isArray(entries) || entries.length > max) {
+      errors.push(key + ': expected at most ' + max + ' entries');
+      return;
+    }
+    const ids = new Set();
+    for (const entry of entries) {
+      if (typeof entry?.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(entry.id) || ids.has(entry.id)) {
+        errors.push(key + ': missing, duplicate or invalid id');
+        continue;
+      }
+      ids.add(entry.id);
+      visit(entry);
+    }
+  };
+  checkEntries('settingsPages', 12, (page) => {
+    if (!permSet.has('settings:register')) errors.push('settingsPages requires settings:register');
+    if (typeof page.label !== 'string' || !page.label.trim()) errors.push('settingsPages requires label');
+    if (page.settingKeys !== undefined && (!Array.isArray(page.settingKeys) ||
+        page.settingKeys.some(k => !Array.isArray(manifest.settings) || !manifest.settings.some(s => s.key === k)))) {
+      errors.push('settingsPages.settingKeys must reference declared settings');
+    }
+    checkUiNode(page.body, 'settingsPages.' + page.id + '.body');
+  });
+  checkEntries('backgroundServices', 4, (service) => {
+    for (const p of ['timer:schedule', 'runtime:node', 'network:fetch']) {
+      if (!permSet.has(p)) errors.push('backgroundServices requires ' + p);
+    }
+    if (typeof manifest.runtimeScript !== 'string' || !manifest.runtimeScript.trim()) errors.push('backgroundServices requires runtimeScript');
+    const sec = service.intervalSec ?? 0;
+    if (sec !== 0 && (!Number.isInteger(sec) || sec < 5 || sec > 86400 || !permSet.has('timer:schedule'))) {
+      errors.push('intervalSec requires timer:schedule and 5–86400 seconds');
+    }
+  });
   if (Array.isArray(manifest.dockPages) && manifest.dockPages.length > 0) {
     if (perms.length > 0 && !permSet.has('dock:page')) {
       warnings.push('dockPages declared without "dock:page" permission');

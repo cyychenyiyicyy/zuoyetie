@@ -12,6 +12,7 @@ import '../../application/providers/central_control_controller.dart';
 import '../../application/providers/desktop_shell_controller.dart';
 import '../../application/providers/homework_controller.dart';
 import '../../application/providers/plugin_controller.dart';
+import '../../application/providers/plugin_services.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/zuoyetie_tokens.dart';
 import '../../core/utils/date_utils.dart';
@@ -441,6 +442,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     final shellState = ref.watch(desktopShellControllerProvider);
     final pluginState = ref.watch(pluginControllerProvider);
     final pluginCtrl = ref.read(pluginControllerProvider.notifier);
+    ref.listen(pluginNoticesProvider, (_, next) {
+      next.whenData((notice) {
+        if (mounted) showZuoyetieSnackBar(context, notice);
+      });
+    });
     final activePluginPage = pluginState.activePage;
     final aiLabPhase = ref.watch(
       aiLabControllerProvider.select((s) => s.phase),

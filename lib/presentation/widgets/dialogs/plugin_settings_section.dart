@@ -1,5 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+
+import '../../../application/providers/plugin_services.dart';
+import '../plugins/plugin_ui_renderer.dart';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -575,6 +580,8 @@ class _Md3PluginCard extends StatelessWidget {
               value: values['__hostNodeVersion'] == plugin.version,
               onChanged: onApproveNode,
             ),
+          if (enabled && plugin.backgroundServices.isNotEmpty)
+            _ServicesPanel(plugin),
           // Collapsible MD3 Settings Body
           if (enabled && hasSettings && expanded)
             Material(
@@ -1028,6 +1035,169 @@ class _InlineTextSettingFieldState extends State<_InlineTextSettingField> {
       ),
       onChanged: _commit,
       onSubmitted: _commit,
+    );
+  }
+}
+
+/// Full settings destinations share the same rendering engine and preferences
+/// as dock pages, while remaining behind the host settings lock.
+class PluginSettingsPage extends ConsumerWidget {
+  const PluginSettingsPage({super.key, required this.entry});
+  final RegisteredDockPage entry;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = entry.plugin, page = entry.page;
+    final hw = ref.watch(homeworkControllerProvider);
+    final reg = ref.watch(pluginControllerProvider);
+    final ctrl = ref.read(pluginControllerProvider.notifier);
+    final values = reg.settingsFor(p);
+    Future<void> action(String id, Map<String, dynamic> params) async {
+      final res = await ctrl.runAction(
+        plugin: p,
+        actionId: id,
+        params: params,
+        db: hw.db,
+        activeDate: hw.activeDate,
+      );
+      if (!context.mounted ||
+          !ref
+              .read(pluginControllerProvider)
+              .settingsPages
+              .any((e) => e.plugin == p)) {
+        return;
+      }
+      if (res.copyText != null && p.hasPermission('clipboard:write')) {
+        await Clipboard.setData(ClipboardData(text: res.copyText!));
+      }
+      if (!context.mounted) return;
+      if (res.notice != null && (res.isError || p.hasPermission('ui:notify'))) {
+        showZuoyetieSnackBar(context, res.notice!, isError: res.isError);
+      }
+      if (res.openPageKey != null) {
+        ctrl.openPage(res.openPageKey);
+        Navigator.of(context).pop();
+      }
+      if (res.modalBody != null &&
+          p.hasPermission('ui:modal') &&
+          context.mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(res.modalTitle ?? p.name),
+            content: SingleChildScrollView(
+              child: PluginUiRenderer(
+                node: res.modalBody!,
+                plugin: p,
+                controller: ctrl,
+                db: hw.db,
+                activeDate: hw.activeDate,
+                onAction: action,
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('关闭'),
+              ),
+            ],
+          ),
+        );
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '插件 · ${p.name}   v${p.version}',
+          style: Theme.of(context).textTheme.labelMedium
+              ?.copyWith(color: Theme.of(context).colorScheme.primary),
+        ),
+        if (page.subtitle.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(page.subtitle),
+          ),
+        const SizedBox(height: 16),
+        PluginUiRenderer(
+          node: page.body,
+          plugin: p,
+          controller: ctrl,
+          db: hw.db,
+          activeDate: hw.activeDate,
+          onAction: action,
+        ),
+        for (final spec in p.settings)
+          if (page.settingKeys.contains(spec.key)) ...[
+            const Divider(height: 26),
+            _Md3SettingItem(
+              spec: spec,
+              value: values[spec.key] ?? spec.defaultValue,
+              onChanged: (v) => ctrl.updatePluginSetting(p.id, spec.key, v),
+              onAction: spec.actionId == null
+                  ? null
+                  : () => action(spec.actionId!, {}),
+            ),
+          ],
+      ],
+    );
+  }
+}
+
+class _ServicesPanel extends ConsumerWidget {
+  const _ServicesPanel(this.plugin);
+  final ZuoyetiePluginManifest plugin;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final managed = ref.watch(
+      homeworkControllerProvider.select((s) => s.db.control.isActive),
+    );
+    final approved =
+        ref
+            .watch(pluginControllerProvider)
+            .settingsMap[plugin.id]?['__hostServiceVersion'] ==
+        plugin.version;
+    final statuses = ref.watch(pluginServicesProvider);
+    return Column(
+      children: [
+        if (!managed)
+          SwitchListTile(
+            title: const Text('允许常驻后台服务'),
+            subtitle: const Text('需同时允许 Node。离开页面后仍会运行，停用插件或退出应用时停止。'),
+            value: approved,
+            onChanged: (v) => ref
+                .read(pluginControllerProvider.notifier)
+                .approveServices(plugin, v),
+          ),
+        for (final spec in plugin.backgroundServices)
+          Builder(
+            builder: (context) {
+              final key = plugin.fullPageKey(spec.id);
+              final status = statuses[key] ?? '等待加载';
+              final retry = ref
+                  .read(pluginServicesProvider.notifier)
+                  .canRetry(key);
+              return ListTile(
+                leading: Icon(
+                  status == '运行中'
+                      ? Icons.play_circle_outline
+                      : Icons.sensors_off_outlined,
+                ),
+                title: Text(spec.label),
+                subtitle: Text(status),
+                trailing: retry
+                    ? TextButton(
+                        onPressed: () => ref
+                            .read(pluginServicesProvider.notifier)
+                            .retry(key),
+                        child: const Text('重试'),
+                      )
+                    : null,
+              );
+            },
+          ),
+      ],
     );
   }
 }

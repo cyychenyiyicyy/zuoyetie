@@ -12,6 +12,8 @@ import 'package:window_manager/legacy.dart';
 import '../../core/constants/app_constants.dart';
 import 'ai_lab_controller.dart';
 import 'homework_controller.dart';
+import 'plugin_services.dart';
+import 'plugin_controller.dart';
 import '../../domain/entities/homework_db.dart';
 
 class DesktopShellState {
@@ -116,7 +118,8 @@ class DesktopShellController extends Notifier<DesktopShellState>
         Future<void>.delayed(Duration(milliseconds: delayMs), () async {
           if (!ref.mounted || state.isMiniMode || state.isFullScreen) return;
           try {
-            final displays = WidgetsBinding.instance.platformDispatcher.displays;
+            final displays =
+                WidgetsBinding.instance.platformDispatcher.displays;
             double maxW = 0;
             double maxH = 0;
             for (final d in displays) {
@@ -149,7 +152,10 @@ class DesktopShellController extends Notifier<DesktopShellState>
                 Rect.fromLTWH(
                   0,
                   0,
-                  primary.width.clamp(AppConstants.minWindowWidth, primary.width),
+                  primary.width.clamp(
+                    AppConstants.minWindowWidth,
+                    primary.width,
+                  ),
                   primary.height.clamp(
                     AppConstants.minWindowHeight,
                     primary.height,
@@ -494,6 +500,10 @@ class DesktopShellController extends Notifier<DesktopShellState>
       await ref.read(aiLabControllerProvider.notifier).stop();
     }
     await ref.read(homeworkControllerProvider.notifier).flushPendingWrites();
+    await ref.read(pluginServicesProvider.notifier).shutdown();
+    try {
+      await ref.read(pluginControllerProvider.notifier).flushWrites();
+    } catch (_) {}
     if (_safeMode) exit(0);
     try {
       await trayManager.destroy();
@@ -694,8 +704,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
       case 'open_data':
         unawaited(openDataDirectory());
       case 'quit':
-        unawaited(windowManager.setPreventClose(false));
-        unawaited(windowManager.destroy());
+        unawaited(quitForInstall());
     }
   }
 }

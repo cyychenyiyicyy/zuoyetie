@@ -13,13 +13,13 @@ const Map<String, String> kPluginPermissionLabels = <String, String>{
   'dock:capsule': '注册底栏实时信息胶囊',
   'banner:top': '显示顶部信息提示条',
   'board:widget': '在看板区域渲染插件微件',
-  'settings:register': '注册插件设置表单',
+  'settings:register': '注册插件设置页和表单',
   'ui:notify': '弹出底部轻提示条',
   'ui:modal': '显示对话框',
   'clipboard:write': '复制文本到剪贴板',
   'storage:kv': '读写插件私有持久化存储',
   'network:fetch': '运行时发起网络请求',
-  'timer:schedule': '定时自动刷新数据',
+  'timer:schedule': '定时刷新与后台调度',
   'theme:read': '读取当前主题与集控学校信息',
   'runtime:node': '运行本地 TypeScript/Node.js 脚本（集控下需管理员显式放行）',
 };
@@ -273,6 +273,7 @@ class PluginDockPageSpec {
     required this.icon,
     required this.title,
     this.subtitle = '',
+    this.settingKeys = const [],
     required this.body,
   });
 
@@ -281,6 +282,7 @@ class PluginDockPageSpec {
   final String icon;
   final String title;
   final String subtitle;
+  final List<String> settingKeys;
   final PluginUiNode body;
 
   factory PluginDockPageSpec.fromJson(dynamic raw) {
@@ -291,6 +293,9 @@ class PluginDockPageSpec {
       icon: (m['icon'] ?? 'extension').toString().trim(),
       title: (m['title'] ?? m['label'] ?? '插件页面').toString().trim(),
       subtitle: (m['subtitle'] ?? '').toString().trim(),
+      settingKeys: (m['settingKeys'] is List)
+          ? (m['settingKeys'] as List).whereType<String>().toList()
+          : const [],
       body: PluginUiNode.fromJson(m['body']),
     );
   }
@@ -301,6 +306,7 @@ class PluginDockPageSpec {
     'icon': icon,
     'title': title,
     if (subtitle.isNotEmpty) 'subtitle': subtitle,
+    if (settingKeys.isNotEmpty) 'settingKeys': settingKeys,
     'body': body.toJson(),
   };
 }
@@ -479,6 +485,18 @@ class PluginActionResult {
   }
 }
 
+/// One supervised Node worker. Each service gets its own lifetime and state.
+class PluginServiceSpec {
+  const PluginServiceSpec(this.id, this.label, this.intervalSec);
+  final String id, label;
+  final int intervalSec;
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'label': label,
+    if (intervalSec > 0) 'intervalSec': intervalSec,
+  };
+}
+
 /// Complete plugin manifest loaded from built-in specs, `<dataDir>/plugins/`, or Central Control.
 class ZuoyetiePluginManifest {
   const ZuoyetiePluginManifest({
@@ -489,6 +507,8 @@ class ZuoyetiePluginManifest {
     this.description = '',
     this.icon = 'extension',
     this.permissions = const <String>[],
+    this.settingsPages = const [],
+    this.backgroundServices = const [],
     this.dockPages = const <PluginDockPageSpec>[],
     this.dockButtons = const <PluginDockButtonSpec>[],
     this.dockCapsules = const <PluginDockCapsuleSpec>[],
@@ -507,6 +527,8 @@ class ZuoyetiePluginManifest {
   final String description;
   final String icon;
   final List<String> permissions;
+  final List<PluginDockPageSpec> settingsPages;
+  final List<PluginServiceSpec> backgroundServices;
   final List<PluginDockPageSpec> dockPages;
   final List<PluginDockButtonSpec> dockButtons;
   final List<PluginDockCapsuleSpec> dockCapsules;
@@ -586,11 +608,73 @@ class ZuoyetiePluginManifest {
     final settings = raw['settings'] is List<dynamic>
         ? (raw['settings'] as List<dynamic>)
               .map(PluginSettingSpec.fromJson)
-              .where((s) => s.key.isNotEmpty || s.type == PluginSettingType.action)
+              .where(
+                (s) => s.key.isNotEmpty || s.type == PluginSettingType.action,
+              )
               .toList()
         : const <PluginSettingSpec>[];
 
+    final settingsPages = <PluginDockPageSpec>[];
+    final services = <PluginServiceSpec>[];
+    final validId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$');
+    final rawPages = raw['settingsPages'] ?? const <dynamic>[];
+    final rawServices = raw['backgroundServices'] ?? const <dynamic>[];
+    if (rawPages is! List ||
+        rawPages.length > 12 ||
+        rawServices is! List ||
+        rawServices.length > 4) {
+      return null;
+    }
+    if (rawPages.isNotEmpty && !perms.contains('settings:register')) {
+      return null;
+    }
+    for (final item in rawPages) {
+      if (item is! Map ||
+          item['body'] is! Map ||
+          item['id'] is! String ||
+          item['label'] is! String) {
+        return null;
+      }
+      final page = PluginDockPageSpec.fromJson(item);
+      if (!validId.hasMatch(page.id) ||
+          page.label.isEmpty ||
+          settingsPages.any((p) => p.id == page.id)) {
+        return null;
+      }
+      if (item.containsKey('settingKeys') &&
+          (item['settingKeys'] is! List ||
+              (item['settingKeys'] as List).any(
+                (k) => !settings.any((s) => s.key == k),
+              ))) {
+        return null;
+      }
+      settingsPages.add(page);
+    }
+    if (rawServices.isNotEmpty &&
+        (!(raw['runtimeScript'] is String &&
+                (raw['runtimeScript'] as String).trim().isNotEmpty) ||
+            ![
+              'runtime:node',
+              'timer:schedule',
+              'network:fetch',
+            ].every(perms.contains))) {
+      return null;
+    }
+    for (final item in rawServices) {
+      if (item is! Map) return null;
+      final id = item['id'], sec = item['intervalSec'] ?? 0;
+      if (id is! String ||
+          !validId.hasMatch(id) ||
+          services.any((s) => s.id == id) ||
+          sec is! int ||
+          (sec != 0 && (sec < 5 || sec > 86400))) {
+        return null;
+      }
+      services.add(PluginServiceSpec(id, item['label']?.toString() ?? id, sec));
+    }
     return ZuoyetiePluginManifest(
+      settingsPages: settingsPages,
+      backgroundServices: services,
       id: id,
       name: name,
       version: (raw['version'] ?? '1.0.0').toString().trim(),
@@ -621,6 +705,10 @@ class ZuoyetiePluginManifest {
     'description': description,
     'icon': icon,
     'permissions': permissions,
+    if (settingsPages.isNotEmpty)
+      'settingsPages': settingsPages.map((p) => p.toJson()).toList(),
+    if (backgroundServices.isNotEmpty)
+      'backgroundServices': backgroundServices.map((s) => s.toJson()).toList(),
     'dockPages': dockPages.map((p) => p.toJson()).toList(),
     'dockButtons': dockButtons.map((b) => b.toJson()).toList(),
     'dockCapsules': dockCapsules.map((c) => c.toJson()).toList(),

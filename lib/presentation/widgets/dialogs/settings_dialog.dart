@@ -18,6 +18,8 @@ import 'central_control_settings_section.dart';
 import 'checkin_settings_section.dart';
 import 'cloud_ai_settings_section.dart';
 import 'plugin_settings_section.dart';
+import '../../../application/providers/plugin_controller.dart';
+import '../../../domain/entities/plugin_models.dart';
 import 'subject_settings.dart';
 import 'setup_wizard.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
@@ -37,6 +39,7 @@ class SettingsDialog extends ConsumerStatefulWidget {
 
 class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   late int _tab;
+  String? _pluginKey;
   double? _previewScale;
   bool _settingsPinUnlocked = false;
   final TextEditingController _pinCtrl = TextEditingController();
@@ -65,7 +68,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       _verifyingPin = true;
       _pinError = '';
     });
-    final ok = await CentralControlRepository.verifyPbkdf2Pin(pin, expectedHash);
+    final ok = await CentralControlRepository.verifyPbkdf2Pin(
+      pin,
+      expectedHash,
+    );
     if (!mounted) return;
     setState(() {
       _verifyingPin = false;
@@ -159,6 +165,11 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   Widget build(BuildContext context) {
     final hwState = ref.watch(homeworkControllerProvider);
     final t = ZuoyetieTokens.of(context);
+    final pluginPages = ref.watch(pluginControllerProvider).settingsPages;
+    final selectedPage = _tab == -1
+        ? pluginPages.where((p) => p.pageKey == _pluginKey).firstOrNull
+        : null;
+    final tab = (_tab == -1 && selectedPage == null) ? 9 : _tab;
 
     return Dialog(
       insetPadding: const EdgeInsets.all(24),
@@ -232,9 +243,23 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                           _RailTab(
                             icon: Icons.extension_rounded,
                             label: '插件扩展',
-                            selected: _tab == 9,
+                            selected: tab == 9,
                             onTap: () => setState(() => _tab = 9),
                           ),
+                          for (final entry in pluginPages)
+                            Tooltip(
+                              message: '插件 · ${entry.plugin.name}',
+                              child: _RailTab(
+                                icon: resolvePluginIcon(entry.page.icon),
+                                label: entry.page.label,
+                                selected:
+                                    selectedPage?.pageKey == entry.pageKey,
+                                onTap: () => setState(() {
+                                  _tab = -1;
+                                  _pluginKey = entry.pageKey;
+                                }),
+                              ),
+                            ),
                           if (!kIsWeb)
                             _RailTab(
                               icon: Icons.admin_panel_settings_rounded,
@@ -303,27 +328,31 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                   children: <Widget>[
                     Row(
                       children: <Widget>[
-                        Text(
-                          const <String>[
-                            '显示与外观',
-                            '科目与作业本',
-                            '作业同步',
-                            '数据管理',
-                            '卡片样式',
-                            '引导与隐私',
-                            '关于',
-                            'AI 接入',
-                            '班级与登记',
-                            '插件扩展',
-                            '集控中心',
-                          ][_tab],
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            color: t.onSurface,
+                        Expanded(
+                          child: Text(
+                            selectedPage?.page.title ??
+                                const <String>[
+                                  '显示与外观',
+                                  '科目与作业本',
+                                  '作业同步',
+                                  '数据管理',
+                                  '卡片样式',
+                                  '引导与隐私',
+                                  '关于',
+                                  'AI 接入',
+                                  '班级与登记',
+                                  '插件扩展',
+                                  '集控中心',
+                                ][tab],
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              color: t.onSurface,
+                            ),
                           ),
                         ),
-                        const Spacer(),
                         IconButton(
                           onPressed: () => Navigator.of(context).pop(),
                           icon: const Icon(Icons.close_rounded),
@@ -332,35 +361,44 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     ),
                     const SizedBox(height: 14),
                     Expanded(
-                      child: (hwState.db.control.isActive &&
+                      child:
+                          (hwState.db.control.isActive &&
                               hwState.db.control.effectivePolicy.lockSettings &&
                               !_settingsPinUnlocked &&
                               _tab != 6 &&
                               _tab != 10)
                           ? _buildSettingsLockedGate(hwState.db, t)
                           : _tab == 4
-                          ? const SubjectSettings(studio: true, scrollable: true)
+                          ? const SubjectSettings(
+                              studio: true,
+                              scrollable: true,
+                            )
                           : SingleChildScrollView(
-                              key: ValueKey(_tab),
-                              child: switch (_tab) {
-                                0 => _buildDisplayTab(hwState.db, t),
-                                1 => const SubjectSettings(),
-                                5 => const UsageSettings(),
-                                6 => const AboutSection(),
-                                2 => CloudAiSettingsSection(
-                                  onOpenCentralControl: () =>
-                                      setState(() => _tab = 10),
-                                ),
-                                7 => CloudAiSettingsSection(
-                                  aiOnly: true,
-                                  onOpenCentralControl: () =>
-                                      setState(() => _tab = 10),
-                                ),
-                                8 => const CheckinSettingsSection(),
-                                9 => const PluginSettingsSection(),
-                                10 => const CentralControlSettingsSection(),
-                                _ => _buildDataTab(hwState, t),
-                              },
+                              key: ValueKey<Object>(
+                                selectedPage?.pageKey ?? tab,
+                              ),
+                              child: selectedPage != null
+                                  ? PluginSettingsPage(entry: selectedPage)
+                                  : switch (tab) {
+                                      0 => _buildDisplayTab(hwState.db, t),
+                                      1 => const SubjectSettings(),
+                                      5 => const UsageSettings(),
+                                      6 => const AboutSection(),
+                                      2 => CloudAiSettingsSection(
+                                        onOpenCentralControl: () =>
+                                            setState(() => _tab = 10),
+                                      ),
+                                      7 => CloudAiSettingsSection(
+                                        aiOnly: true,
+                                        onOpenCentralControl: () =>
+                                            setState(() => _tab = 10),
+                                      ),
+                                      8 => const CheckinSettingsSection(),
+                                      9 => const PluginSettingsSection(),
+                                      10 =>
+                                        const CentralControlSettingsSection(),
+                                      _ => _buildDataTab(hwState, t),
+                                    },
                             ),
                     ),
                   ],
@@ -417,7 +455,9 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
             min: AppConstants.minScale,
             max: AppConstants.maxScale,
             divisions: 50,
-            onChanged: scaleLocked ? null : (v) => setState(() => _previewScale = v),
+            onChanged: scaleLocked
+                ? null
+                : (v) => setState(() => _previewScale = v),
             onChangeEnd: scaleLocked
                 ? null
                 : (v) {
@@ -438,9 +478,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
             contentPadding: EdgeInsets.zero,
             secondary: Icon(Icons.power_settings_new_rounded, color: t.primary),
             title: Text(
-              autoStartLocked
-                  ? '开机自动启动（前台全屏/最大化 · 集控已启用）'
-                  : '开机自动启动（前台显示看板）',
+              autoStartLocked ? '开机自动启动（前台全屏/最大化 · 集控已启用）' : '开机自动启动（前台显示看板）',
             ),
             subtitle: const Text('登录教室电脑后自动在前台弹出作业看板，不再藏在后台托盘'),
             value: autoStartLocked || shellState.autoStartEnabled,
@@ -608,38 +646,39 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                   backgroundColor: t.error,
                   foregroundColor: Colors.white,
                 ),
-                onPressed: hwState.db.control.isActive &&
+                onPressed:
+                    hwState.db.control.isActive &&
                         !hwState.db.control.effectivePolicy.allowWipeData
                     ? null
                     : () async {
-                  final ok = await showZuoyetieDialog<bool>(
-                    context: context,
-                    builder: (ctx) => AlertDialog(
-                      title: const Text('确认抹掉全部数据？'),
-                      content: const Text('建议先导出 JSON 备份。确定要重置全部本地数据吗？'),
-                      actions: <Widget>[
-                        TextButton(
-                          onPressed: () => Navigator.of(ctx).pop(false),
-                          child: const Text('取消'),
-                        ),
-                        FilledButton(
-                          onPressed: () => Navigator.of(ctx).pop(true),
-                          child: const Text('确认抹掉'),
-                        ),
-                      ],
-                    ),
-                  );
-                  if (ok == true) {
-                    await ctrl.wipeAllData();
-                    if (mounted) {
-                      showZuoyetieSnackBar(
-                        context,
-                        '已重置全部本地数据',
-                        icon: Icons.check_circle_outline_rounded,
-                      );
-                    }
-                  }
-                },
+                        final ok = await showZuoyetieDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('确认抹掉全部数据？'),
+                            content: const Text('建议先导出 JSON 备份。确定要重置全部本地数据吗？'),
+                            actions: <Widget>[
+                              TextButton(
+                                onPressed: () => Navigator.of(ctx).pop(false),
+                                child: const Text('取消'),
+                              ),
+                              FilledButton(
+                                onPressed: () => Navigator.of(ctx).pop(true),
+                                child: const Text('确认抹掉'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (ok == true) {
+                          await ctrl.wipeAllData();
+                          if (mounted) {
+                            showZuoyetieSnackBar(
+                              context,
+                              '已重置全部本地数据',
+                              icon: Icons.check_circle_outline_rounded,
+                            );
+                          }
+                        }
+                      },
                 child: const Text('抹掉全部'),
               ),
             ],

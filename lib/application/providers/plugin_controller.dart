@@ -55,6 +55,7 @@ class PluginRegistryState {
     this.storageMap = const <String, Map<String, dynamic>>{},
     this.dynamicPageBodies = const <String, PluginUiNode>{},
     this.allowLocalPlugins = true,
+    this.blockedPluginIds = const {},
     this.managedPluginIds = const <String>{},
     this.activePageKey,
     this.lastError,
@@ -68,14 +69,16 @@ class PluginRegistryState {
   final Map<String, PluginUiNode> dynamicPageBodies;
   // M5: Runtime enforcement of Central Control `allowLocalPlugins` policy!
   final bool allowLocalPlugins;
+  final Set<String> blockedPluginIds;
   final Set<String> managedPluginIds;
   final String? activePageKey;
   final String? lastError;
 
   bool isBlockedByPolicy(ZuoyetiePluginManifest plugin) =>
+      blockedPluginIds.contains(plugin.id) ||
       !allowLocalPlugins &&
-      !plugin.isBuiltin &&
-      !managedPluginIds.contains(plugin.id);
+          !plugin.isBuiltin &&
+          !managedPluginIds.contains(plugin.id);
 
   bool isEnabled(ZuoyetiePluginManifest plugin) {
     if (isBlockedByPolicy(plugin)) return false;
@@ -95,6 +98,17 @@ class PluginRegistryState {
 
   List<ZuoyetiePluginManifest> get enabledPlugins =>
       plugins.where(isEnabled).toList();
+
+  List<RegisteredDockPage> get settingsPages => [
+    for (final plugin in enabledPlugins)
+      if (plugin.hasPermission('settings:register'))
+        for (final page in plugin.settingsPages)
+          RegisteredDockPage(
+            plugin: plugin,
+            page: page,
+            pageKey: plugin.fullPageKey(page.id),
+          ),
+  ];
 
   List<RegisteredDockPage> get dockPages => <RegisteredDockPage>[
     for (final plugin in enabledPlugins)
@@ -156,6 +170,7 @@ class PluginRegistryState {
     Map<String, Map<String, dynamic>>? storageMap,
     Map<String, PluginUiNode>? dynamicPageBodies,
     bool? allowLocalPlugins,
+    Set<String>? blockedPluginIds,
     Set<String>? managedPluginIds,
     String? activePageKey,
     bool clearActivePage = false,
@@ -170,6 +185,7 @@ class PluginRegistryState {
       storageMap: storageMap ?? this.storageMap,
       dynamicPageBodies: dynamicPageBodies ?? this.dynamicPageBodies,
       allowLocalPlugins: allowLocalPlugins ?? this.allowLocalPlugins,
+      blockedPluginIds: blockedPluginIds ?? this.blockedPluginIds,
       managedPluginIds: managedPluginIds ?? this.managedPluginIds,
       activePageKey: clearActivePage
           ? null
@@ -195,6 +211,14 @@ final pluginControllerProvider =
     );
 
 class PluginController extends Notifier<PluginRegistryState> {
+  // The service host subscribes to this registry. Register its command
+  // handler here so a UI action does not create a reverse provider dependency.
+  Future<PluginActionResult> Function(
+    ZuoyetiePluginManifest,
+    Map<String, dynamic>,
+  )?
+  serviceCommand;
+
   final Set<String> _dirtyEnabledIds = <String>{};
   final Map<String, Set<String>> _dirtySettingKeys = <String, Set<String>>{};
   final Map<String, Set<String>> _dirtyStorageKeys = <String, Set<String>>{};
@@ -207,8 +231,8 @@ class PluginController extends Notifier<PluginRegistryState> {
       homeworkControllerProvider.select((s) {
         final c = s.db.control;
         final allow = !c.isActive || c.effectivePolicy.allowLocalPlugins;
-        final ids = c.managedPlugins.map((p) => p.id).join(',');
-        return '$allow|$ids';
+        final ids = c.managedPlugins.map((p) => '${p.id}:${p.mode}').join(',');
+        return '${c.isActive}|$allow|$ids';
       }),
       (_, _) => _syncPolicyRestrictions(),
     );
@@ -222,6 +246,11 @@ class PluginController extends Notifier<PluginRegistryState> {
       },
       allowLocalPlugins:
           !ctrlCfg.isActive || ctrlCfg.effectivePolicy.allowLocalPlugins,
+      blockedPluginIds: {
+        if (ctrlCfg.isActive)
+          for (final p in ctrlCfg.managedPlugins)
+            if (p.mode == 'blocked') p.id,
+      },
       managedPluginIds: <String>{
         for (final p in ctrlCfg.managedPlugins)
           if (p.mode != 'blocked') p.id,
@@ -248,6 +277,11 @@ class PluginController extends Notifier<PluginRegistryState> {
     }
     state = state.copyWith(
       allowLocalPlugins: allowLocal,
+      blockedPluginIds: {
+        if (ctrlCfg.isActive)
+          for (final p in ctrlCfg.managedPlugins)
+            if (p.mode == 'blocked') p.id,
+      },
       managedPluginIds: managedIds,
       clearActivePage: clearActive,
     );
@@ -369,6 +403,13 @@ class PluginController extends Notifier<PluginRegistryState> {
     }
   }
 
+  Future<void> approveServices(ZuoyetiePluginManifest plugin, bool allow) =>
+      _writeSetting(
+        plugin.id,
+        '__hostServiceVersion',
+        allow ? plugin.version : null,
+      );
+
   Future<void> approveNode(ZuoyetiePluginManifest plugin, bool allow) =>
       _writeSetting(
         plugin.id,
@@ -400,6 +441,30 @@ class PluginController extends Notifier<PluginRegistryState> {
     if (state.loaded) {
       await _persist();
     }
+  }
+
+  Future<void> applyServiceStorage(
+    ZuoyetiePluginManifest plugin,
+    Map<String, dynamic> patch,
+  ) async {
+    if (!state.plugins.contains(plugin) ||
+        !state.isEnabled(plugin) ||
+        !plugin.hasPermission('storage:kv')) {
+      return;
+    }
+    final id = plugin.id, current = {...state.storageFor(plugin)};
+    final dirty = _dirtyStorageKeys.putIfAbsent(id, () => <String>{});
+    for (final entry in patch.entries) {
+      if (entry.key.startsWith('__host')) continue;
+      if (entry.value == null) {
+        current.remove(entry.key);
+      } else {
+        current[entry.key] = entry.value;
+      }
+      dirty.add(entry.key);
+    }
+    state = state.copyWith(storageMap: {...state.storageMap, id: current});
+    await _persist();
   }
 
   Future<void> updatePluginStorage(
@@ -448,6 +513,9 @@ class PluginController extends Notifier<PluginRegistryState> {
     final repo = ref.read(pluginRepositoryProvider);
     final imported = await repo.importFromManifestFile(manifestPath);
     if (imported == null) return null;
+    // A replacement with the same version still requires fresh local consent.
+    await approveServices(imported, false);
+    await approveNode(imported, false);
     await reload();
     await setPluginEnabled(imported.id, true);
     return imported;
@@ -481,6 +549,7 @@ class PluginController extends Notifier<PluginRegistryState> {
       final clearActive =
           activeKey != null && activeKey.startsWith('$pluginId::');
       state = state.copyWith(
+        plugins: state.plugins.where((p) => p.id != pluginId).toList(),
         enabledMap: nextEnabled,
         settingsMap: nextSettings,
         storageMap: nextStorage,
@@ -590,18 +659,12 @@ class PluginController extends Notifier<PluginRegistryState> {
 
   /// Executes a plugin action (external Node TS/JS runtime when explicitly allowed,
   /// or built-in host actions) with strict v2 permission enforcement (Section 6 + M5).
-  Future<PluginActionResult> runAction({
-    required ZuoyetiePluginManifest plugin,
-    required String actionId,
-    Map<String, dynamic> params = const <String, dynamic>{},
-    required HomeworkDb db,
-    required String activeDate,
-  }) async {
-    if (state.isBlockedByPolicy(plugin)) {
-      return const PluginActionResult(notice: '集控策略已禁止运行本地插件', isError: true);
-    }
-
-    final repo = ref.read(pluginRepositoryProvider);
+  Map<String, dynamic> runtimePayloadFor(
+    ZuoyetiePluginManifest plugin,
+    HomeworkDb db,
+    String activeDate,
+    Map<String, dynamic> params,
+  ) {
     // Section 6: Strict permission checks — empty permissions NEVER grant access!
     final canReadHw = plugin.hasPermission('homework:read');
     final canReadCheckin = plugin.hasPermission('checkin:read');
@@ -630,11 +693,12 @@ class PluginController extends Notifier<PluginRegistryState> {
     }
 
     final checkinRec = db.checkin.recordFor(activeDate);
-    final runtimePayload = <String, dynamic>{
+    return <String, dynamic>{
       'params': params,
       'activeDate': activeDate,
       if (plugin.hasPermission('settings:register'))
-        'settings': state.settingsFor(plugin),
+        'settings': (state.settingsFor(plugin)
+          ..removeWhere((key, _) => key.startsWith('__host'))),
       if (plugin.hasPermission('subjects:read')) 'subjects': subjectNames,
       if (canUseStorage) 'storage': state.storageFor(plugin),
       'homeworkCount': canReadHw ? db.totalCountForDate(activeDate) : 0,
@@ -669,50 +733,76 @@ class PluginController extends Notifier<PluginRegistryState> {
           'enrolled': db.control.isActive,
         },
     };
+  }
 
+  PluginActionResult? nodeDenial(ZuoyetiePluginManifest plugin, HomeworkDb db) {
+    if (!db.control.isActive &&
+        state.settingsMap[plugin.id]?['__hostNodeVersion'] != plugin.version) {
+      return const PluginActionResult(
+        notice: '请在插件设置中单独允许此版本的 Node 脚本',
+        isError: true,
+      );
+    }
+    // Native Node scripts have network access outside the declarative host.
+    if (!plugin.hasPermission('network:fetch')) {
+      return const PluginActionResult(
+        notice: '原生脚本无法隔离网络，未授权网络时禁止启动',
+        isError: true,
+      );
+    }
+    if (!plugin.hasPermission('runtime:node')) {
+      return const PluginActionResult(
+        notice: '插件未声明 runtime:node 权限，已拦截脚本执行',
+        isError: true,
+      );
+    }
+    // Section 6: Under Central Control, Node scripts require BOTH policy allowNodePlugins
+    // AND explicit admin per-plugin allowNode approval!
+    if (db.control.isActive) {
+      final managed = db.control.managedPlugins
+          .where((d) => d.id == plugin.id)
+          .firstOrNull;
+      final nodeAllowed =
+          db.control.effectivePolicy.allowNodePlugins &&
+          managed != null &&
+          managed.mode != 'blocked' &&
+          managed.allowNode &&
+          managed.version == plugin.version &&
+          db.control.installedManagedPluginShas[plugin.id] == managed.sha256 &&
+          plugin.permissions.every(managed.permissions.contains);
+      if (!nodeAllowed) {
+        return const PluginActionResult(
+          notice: '集控默认仅允许声明式插件，Node 脚本需管理员在后台显式放行',
+          isError: true,
+        );
+      }
+    }
+    return null;
+  }
+
+  Future<PluginActionResult> runAction({
+    required ZuoyetiePluginManifest plugin,
+    required String actionId,
+    Map<String, dynamic> params = const <String, dynamic>{},
+    required HomeworkDb db,
+    required String activeDate,
+  }) async {
+    if (state.isBlockedByPolicy(plugin)) {
+      return const PluginActionResult(notice: '集控策略已禁止运行本地插件', isError: true);
+    }
+
+    if (actionId == 'serviceCommand' && plugin.backgroundServices.isNotEmpty) {
+      final send = serviceCommand;
+      if (send == null) {
+        return const PluginActionResult(isError: true, notice: '服务管理器未启动');
+      }
+      return send(plugin, params);
+    }
+    final repo = ref.read(pluginRepositoryProvider);
     if (plugin.runtimeScript != null && plugin.runtimeScript!.isNotEmpty) {
-      if (!db.control.isActive &&
-          state.settingsMap[plugin.id]?['__hostNodeVersion'] !=
-              plugin.version) {
-        return const PluginActionResult(
-          notice: '请在插件设置中单独允许此版本的 Node 脚本',
-          isError: true,
-        );
-      }
-      // Native Node scripts have network access outside the declarative host.
-      if (!plugin.hasPermission('network:fetch')) {
-        return const PluginActionResult(
-          notice: '原生脚本无法隔离网络，未授权网络时禁止启动',
-          isError: true,
-        );
-      }
-      if (!plugin.hasPermission('runtime:node')) {
-        return const PluginActionResult(
-          notice: '插件未声明 runtime:node 权限，已拦截脚本执行',
-          isError: true,
-        );
-      }
-      // Section 6: Under Central Control, Node scripts require BOTH policy allowNodePlugins
-      // AND explicit admin per-plugin allowNode approval!
-      if (db.control.isActive) {
-        final managed = db.control.managedPlugins
-            .where((d) => d.id == plugin.id)
-            .firstOrNull;
-        final nodeAllowed =
-            db.control.effectivePolicy.allowNodePlugins &&
-            managed != null &&
-            managed.allowNode &&
-            managed.version == plugin.version &&
-            db.control.installedManagedPluginShas[plugin.id] ==
-                managed.sha256 &&
-            plugin.permissions.every(managed.permissions.contains);
-        if (!nodeAllowed) {
-          return const PluginActionResult(
-            notice: '集控默认仅允许声明式插件，Node 脚本需管理员在后台显式放行',
-            isError: true,
-          );
-        }
-      }
+      final denied = nodeDenial(plugin, db);
+      if (denied != null) return denied;
+      final runtimePayload = runtimePayloadFor(plugin, db, activeDate, params);
       final external = await repo.invokeExternalRuntime(
         plugin: plugin,
         actionId: actionId,
@@ -889,6 +979,8 @@ class PluginController extends Notifier<PluginRegistryState> {
     }
     return result;
   }
+
+  Future<void> flushWrites() => _persistChain;
 
   Future<void> _persist() {
     final snapshot = PersistedPluginState(

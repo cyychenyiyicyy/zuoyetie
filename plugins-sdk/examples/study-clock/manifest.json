@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 2,
+  "id": "community.study-clock",
+  "name": "自习时钟",
+  "version": "1.0.0",
+  "author": "作业帖",
+  "icon": "timer",
+  "description": "后台记录本次自习时长，每隔一段时间提醒大家休息。",
+  "permissions": [
+    "settings:register",
+    "runtime:node",
+    "network:fetch",
+    "storage:kv",
+    "ui:notify",
+    "timer:schedule",
+    "dock:capsule"
+  ],
+  "runtimeScript": "runtime.mjs",
+  "backgroundServices": [
+    {
+      "id": "clock",
+      "label": "自习计时服务",
+      "intervalSec": 15
+    }
+  ],
+  "settings": [
+    {
+      "key": "minutes",
+      "type": "slider",
+      "label": "提醒间隔（分钟）",
+      "min": 1,
+      "max": 60,
+      "step": 1,
+      "defaultValue": 25
+    },
+    {
+      "key": "remind",
+      "type": "toggle",
+      "label": "到点提醒休息",
+      "defaultValue": true
+    }
+  ],
+  "settingsPages": [
+    {
+      "id": "focus",
+      "label": "自习时钟",
+      "title": "自习时钟",
+      "icon": "timer",
+      "subtitle": "计时从后台服务启动时开始。关闭设置窗口后，计时仍会继续。",
+      "settingKeys": [
+        "minutes",
+        "remind"
+      ],
+      "body": {
+        "type": "column",
+        "children": [
+          {
+            "type": "card",
+            "children": [
+              {
+                "type": "text",
+                "props": {
+                  "text": "本次自习  {{storage.elapsed}}",
+                  "size": 21,
+                  "bold": true
+                }
+              },
+              {
+                "type": "text",
+                "props": {
+                  "text": "休息间隔为 {{settings.minutes}} 分钟。计时状态可在「插件扩展」中查看。"
+                }
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "props": {
+              "label": "发送测试提醒",
+              "icon": "bell",
+              "actionId": "preview"
+            }
+          },
+          {
+            "type": "button",
+            "props": {
+              "label": "重新计时",
+              "icon": "refresh",
+              "variant": "outlined",
+              "actionId": "serviceCommand",
+              "actionParams": {
+                "serviceId": "clock",
+                "command": "reset"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "dockCapsules": [
+    {
+      "id": "progress",
+      "icon": "timer",
+      "title": "自习 {{storage.elapsed}}"
+    }
+  ]
+}

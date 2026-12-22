@@ -89,10 +89,28 @@ for (const target of targets) {
           },
         });
         const run = spawnSync(process.execPath, [runtimeFull], {
-          input: sampleReq,
+          input: sampleReq, // Keep the one-shot action contract.
           encoding: 'utf8',
           timeout: 5000,
         });
+        if (res.ok) for (const service of manifest.backgroundServices ?? []) {
+          const { payload } = JSON.parse(sampleReq);
+          const requests = ['start', 'settings', 'context', 'tick'].map((event, i) =>
+            JSON.stringify({ event, seq: i + 1, payload }));
+          const worker = spawnSync(process.execPath, [runtimeFull, '--service', service.id], {
+            input: [...requests, '{"event":"stop"}', ''].join('\n'), encoding: 'utf8', timeout: 6000,
+          });
+          try {
+            if (worker.status !== 0) throw new Error(worker.error?.message || worker.stderr || 'worker failed');
+            const replies = worker.stdout.trim().split('\n').map(line => JSON.parse(line));
+            const acks = replies.filter(m => m.ack !== undefined).map(m => m.ack);
+            if (JSON.stringify(acks) !== '[1,2,3,4]') throw new Error('expected acknowledgements 1–4');
+            console.log('  PASS  service lifecycle: ' + service.id);
+          } catch (err) {
+            console.error('  FAIL  service ' + service.id + ': ' + err.message);
+            runtimeOk = false;
+          }
+        }
         if (run.status !== 0) {
           console.error(`  FAIL  runtimeScript smoke run exited ${run.status}: ${run.stderr}`);
           runtimeOk = false;

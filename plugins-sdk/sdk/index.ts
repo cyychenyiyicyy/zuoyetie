@@ -260,6 +260,8 @@ export interface ZuoyetiePluginManifest {
   minAppVersion?: string;
   tags?: string[];
   permissions: PluginPermission[];
+  settingsPages?: (PluginDockPageSpec & { settingKeys?: string[] })[];
+  backgroundServices?: { id: string; label?: string; intervalSec?: number }[];
   dockPages?: PluginDockPageSpec[];
   dockButtons?: PluginDockButtonSpec[];
   dockCapsules?: PluginDockCapsuleSpec[];
@@ -311,6 +313,17 @@ export interface PluginRuntimeRequest {
       enrolled: boolean;
     };
   };
+}
+
+export type PluginServiceEvent =
+  | { event: 'stop' }
+  | { event: 'start' | 'tick' | 'context' | 'settings' | 'command'; seq: number;
+      payload: Partial<PluginRuntimeRequest['payload']> & { activeDate: string } };
+
+export interface PluginServiceReply {
+  ack?: number;
+  storagePatches?: Record<string, unknown>;
+  notice?: string;
 }
 
 export interface PluginActionResult {
