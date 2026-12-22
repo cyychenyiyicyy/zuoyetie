@@ -2,16 +2,21 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import 'zuoyetie_tokens.dart';
+import 'theme_pack.dart';
 
 class AppTheme {
   const AppTheme._();
 
-  static final Map<String, ThemeData> _cache = <String, ThemeData>{};
+  static final _cache = Expando<ThemeData>();
 
-  static ThemeData build(String themeId) {
-    final t = ZuoyetieTokens.byId(themeId);
-    final cached = _cache[t.themeId];
+  static ThemeData build(String themeId) =>
+      forPack(ZuoyetieTokens.byId(themeId).pack);
+  static ThemeData forPack(ThemePack pack) {
+    final cached = _cache[pack];
     if (cached != null) return cached;
+    final t = pack.builtIn
+        ? ZuoyetieTokens.byId(pack.id)
+        : ZuoyetieTokens.fromPack(pack);
     final scheme = ColorScheme(
       brightness: t.isDark ? Brightness.dark : Brightness.light,
       primary: t.primary,
@@ -50,6 +55,7 @@ class AppTheme {
     final baseText =
         (t.isDark ? Typography.whiteMountainView : Typography.blackMountainView)
             .apply(
+              fontFamily: pack.font,
               fontFamilyFallback: ZuoyetieTokens.cjkFontFallback,
               bodyColor: t.onSurface,
               displayColor: t.onSurface,
@@ -60,7 +66,7 @@ class AppTheme {
     const warmGold = Color(0xFFD9B266);
 
     final theme = ThemeData(
-      fontFamily: kIsWeb ? 'Noto Sans CJK SC' : null,
+      fontFamily: pack.font ?? (kIsWeb ? 'Noto Sans CJK SC' : null),
       useMaterial3: true,
       // Use lightweight ripple instead of InkSparkle fragment shaders so
       // button taps stay instant on software-rendered Linux/UOS and iGPUs.
@@ -86,10 +92,16 @@ class AppTheme {
         backgroundColor: t.surfaceContainerLow,
         selectedColor: t.primaryContainer,
         side: BorderSide(
-          color: isFestive ? warmBorder : t.outlineVariant.withValues(alpha: .65),
+          color: isFestive
+              ? warmBorder
+              : t.outlineVariant.withValues(alpha: .65),
           width: 1.1,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(
+            pack.number('chrome', 'chipRadius', 13),
+          ),
+        ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -97,7 +109,9 @@ class AppTheme {
               ? BorderSide(color: warmGold.withValues(alpha: 0.55), width: 1.1)
               : null,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(isFestive ? 16 : 14),
+            borderRadius: BorderRadius.circular(
+              pack.number('chrome', 'buttonRadius', isFestive ? 16 : 14),
+            ),
           ),
         ),
       ),
@@ -144,7 +158,9 @@ class AppTheme {
             ? const Color(0xFF7B4A28).withValues(alpha: 0.16)
             : Colors.black.withValues(alpha: t.isDark ? 0.34 : 0.10),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
+          borderRadius: BorderRadius.circular(
+            pack.number('chrome', 'dialogRadius', 28),
+          ),
           side: BorderSide(
             color: isFestive
                 ? warmBorder
@@ -168,19 +184,25 @@ class AppTheme {
         filled: true,
         fillColor: isFestive ? t.surfaceContainerLow : t.surfaceContainer,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(
+            pack.number('chrome', 'inputRadius', 14),
+          ),
           borderSide: BorderSide(
             color: isFestive ? warmBorder : t.outlineVariant,
           ),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(
+            pack.number('chrome', 'inputRadius', 14),
+          ),
           borderSide: BorderSide(
             color: isFestive ? warmBorder : t.outlineVariant,
           ),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(
+            pack.number('chrome', 'inputRadius', 14),
+          ),
           borderSide: BorderSide(color: t.primary, width: 1.8),
         ),
         contentPadding: const EdgeInsets.symmetric(
@@ -190,7 +212,7 @@ class AppTheme {
       ),
       extensions: <ThemeExtension<dynamic>>[t],
     );
-    _cache[t.themeId] = theme;
+    _cache[pack] = theme;
     return theme;
   }
 }

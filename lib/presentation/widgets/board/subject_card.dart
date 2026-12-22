@@ -6,6 +6,7 @@ import '../../../domain/entities/card_style.dart';
 import '../../../domain/entities/homework_db.dart';
 import '../../../domain/entities/homework_item.dart';
 import 'designed_card.dart';
+import '../../../core/theme/zuoyetie_tokens.dart';
 
 class SubjectCard extends StatelessWidget {
   const SubjectCard({
@@ -29,7 +30,8 @@ class SubjectCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DesignedCard(
-    style: style ?? CardStyle.defaultStyle,
+    style: ZuoyetieTokens.of(context).pack
+        .styleFor(subject.id, style ?? CardStyle.defaultStyle),
     subject: subject,
     items: items,
     font: fontPx,

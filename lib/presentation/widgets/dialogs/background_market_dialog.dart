@@ -50,7 +50,7 @@ class _BackgroundMarketDialogState extends State<BackgroundMarketDialog> {
                 children: <Widget>[
                   Icon(
                     widget.subject.icon,
-                    color: widget.subject.accentForTheme(t.themeId),
+                    color: t.accent(widget.subject),
                   ),
                   const SizedBox(width: 8),
                   Text(
@@ -198,7 +198,7 @@ class _BackgroundMarketDialogState extends State<BackgroundMarketDialog> {
           borderRadius: BorderRadius.circular(18),
           child: Container(
             decoration: BoxDecoration(
-              color: spec.bgForTheme(t.themeId),
+              color: spec.bgForTheme(t.pack.base),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
                 color: selected ? t.primary : t.outlineVariant,

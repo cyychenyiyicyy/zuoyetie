@@ -8,6 +8,7 @@ import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/homework_db.dart';
 import 'christmas_tree.dart';
+import 'theme_backdrop.dart';
 import '../christmas/christmas_card_themes.dart';
 import '../christmas/christmas_comic_ui.dart';
 import 'subject_card.dart';
@@ -39,7 +40,14 @@ class HomeworkBoard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (db.prefs.theme != 'christmas') return _buildStandardBoard(context);
+    return ThemeBackdrop(
+      child: ZuoyetieTokens.of(context).pack.tree
+          ? _tree(context)
+          : _buildStandardBoard(context),
+    );
+  }
+
+  Widget _tree(BuildContext context) {
     final order = db.aiOrder[activeDate];
     return ChristmasTree(
       db: db,
@@ -66,7 +74,7 @@ class HomeworkBoard extends StatelessWidget {
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 36),
         constraints: const BoxConstraints(maxWidth: 640),
         decoration: BoxDecoration(
-          color: const Color(0xfffffaea),
+          color: ZuoyetieTokens.of(context).surfaceContainerLow,
           borderRadius: BorderRadius.circular(20),
         ),
         padding: const EdgeInsets.all(24),
@@ -157,7 +165,8 @@ class HomeworkBoard extends StatelessWidget {
 
         // Place AI order card in the lightest column
         final lightestColIdx = _findLightestColumn(layout.columns);
-        const gutter = 16.0;
+        final gutter = ZuoyetieTokens.of(context).pack
+            .number('board', 'gutter', 16);
 
         // Full-height ClassTool column-balance layout:
         // Every column stretches to fill 100% of the board height, and every card
@@ -208,7 +217,7 @@ class HomeworkBoard extends StatelessWidget {
                             ),
                             if (idx < layout.columns[c].length - 1 ||
                                 (canRenderAiOrder && c == lightestColIdx))
-                              const SizedBox(height: gutter),
+                              SizedBox(height: gutter),
                           ],
                           if (canRenderAiOrder && c == lightestColIdx)
                             Expanded(
@@ -223,8 +232,7 @@ class HomeworkBoard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (c < layout.columns.length - 1)
-                      const SizedBox(width: gutter),
+                    if (c < layout.columns.length - 1) SizedBox(width: gutter),
                   ],
                 ],
               ),
@@ -684,7 +692,7 @@ class _QuickSubjectTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
-    final accent = subject.accentForTheme(t.themeId);
+    final accent = t.accent(subject);
     if (t.isChristmas) {
       final spec = christmasThemeForSubject(subject.id);
       return ComicChristmasSurface(

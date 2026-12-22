@@ -1471,7 +1471,7 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
                           height: 24,
                           decoration: BoxDecoration(
                             color: t.subjectIconBackground(
-                              s.accentForTheme(t.themeId),
+                              t.accent(s),
                             ),
                             borderRadius: BorderRadius.circular(7),
                           ),
@@ -1479,7 +1479,7 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
                             s.icon,
                             size: 14,
                             color: t.subjectIconForeground(
-                              s.accentForTheme(t.themeId),
+                              t.accent(s),
                             ),
                           ),
                         ),

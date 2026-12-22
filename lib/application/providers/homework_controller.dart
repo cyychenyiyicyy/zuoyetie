@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
 import 'device_usage.dart';
+import '../../core/theme/theme_pack.dart';
+import '../../data/repositories/theme_pack_store.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -96,6 +98,46 @@ class HomeworkState {
       dockNotice: dockNotice ?? this.dockNotice,
       pendingUndo: clearUndo ? null : (pendingUndo ?? this.pendingUndo),
     );
+  }
+}
+
+final themeStoreProvider = Provider<ThemePackStore?>((ref) => null);
+final initialThemesProvider = Provider<List<ThemePack>>((ref) => const []);
+final themeLibraryProvider = NotifierProvider<ThemeLibrary, List<ThemePack>>(
+  ThemeLibrary.new,
+);
+
+class ThemeLibrary extends Notifier<List<ThemePack>> {
+  @override
+  List<ThemePack> build() => [
+    ...ThemePack.builtIns,
+    ...ref.watch(initialThemesProvider),
+  ];
+  bool _busy = false;
+
+  Future<void> _update(ThemePack pack, {required bool remove}) async {
+    if (_busy || pack.builtIn) throw StateError('主题库不可修改');
+    final store = ref.read(themeStoreProvider);
+    if (store == null) throw StateError('主题库不可用');
+    final others = state
+        .where((item) => !item.builtIn && item.id != pack.id)
+        .toList();
+    if (!remove && others.length >= ThemePackStore.limit) {
+      throw const FormatException('最多安装 16 个主题包，请先移除一个');
+    }
+    _busy = true;
+    try {
+      if (remove) {
+        await store.remove(pack);
+      } else {
+        await store.save(pack);
+        others.add(pack);
+      }
+      others.sort((a, b) => a.id.compareTo(b.id));
+      state = [...ThemePack.builtIns, ...others];
+    } finally {
+      _busy = false;
+    }
   }
 }
 
@@ -346,8 +388,11 @@ class HomeworkController extends Notifier<HomeworkState> {
     }
 
     final syncState = _computeInitialSyncStatus(db);
+    final known = ref
+        .read(themeLibraryProvider)
+        .any((p) => p.id == db.prefs.theme);
     state = state.copyWith(
-      db: db,
+      db: known ? db : db.copyWith(prefs: db.prefs.copyWith(theme: 'light')),
       loaded: true,
       syncStatus: syncState.$1,
       syncStatusText: syncState.$2,
@@ -539,17 +584,27 @@ class HomeworkController extends Notifier<HomeworkState> {
     setDate(ZuoyetieDateUtils.todayKey());
   }
 
+  Future<void> manageTheme(ThemePack pack, {bool remove = false}) async {
+    if (state.db.control.isActive &&
+        state.db.control.effectivePolicy.lockTheme) {
+      throw const FormatException('界面主题已由集控锁定');
+    }
+    await ref.read(themeLibraryProvider.notifier)._update(pack, remove: remove);
+    if (!remove) {
+      await setTheme(pack.id);
+    } else if (state.db.prefs.theme == pack.id) {
+      await setTheme('light');
+    }
+  }
+
   Future<void> cycleTheme() async {
     if (state.db.control.isActive &&
         state.db.control.effectivePolicy.lockTheme) {
       return;
     }
-    final next = switch (state.db.prefs.theme) {
-      'light' => 'dark',
-      'dark' => 'christmas',
-      _ => 'light',
-    };
-    await setTheme(next);
+    final packs = ref.read(themeLibraryProvider);
+    final index = packs.indexWhere((p) => p.id == state.db.prefs.theme);
+    await setTheme(packs[(index + 1) % packs.length].id);
   }
 
   Future<void> setTheme(String themeId, {bool bypassLock = false}) async {
@@ -558,7 +613,7 @@ class HomeworkController extends Notifier<HomeworkState> {
         state.db.control.effectivePolicy.lockTheme) {
       return;
     }
-    if (themeId != 'light' && themeId != 'dark' && themeId != 'christmas') {
+    if (!ref.read(themeLibraryProvider).any((p) => p.id == themeId)) {
       return;
     }
     await _commit(

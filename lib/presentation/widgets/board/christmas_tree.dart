@@ -7,6 +7,7 @@ import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/homework_db.dart';
 import '../../../domain/entities/homework_item.dart';
 import 'winter_scene.dart';
+import '../../../core/theme/zuoyetie_tokens.dart';
 
 /// Rows are allowed to grow with the actual text metrics. Only the whole
 /// tree scrolls, so even the last note can be read without opening an editor.
@@ -31,6 +32,7 @@ class ChristmasTree extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pack = ZuoyetieTokens.of(context).pack;
     final day = db.dayMap(date);
     final subjects = db.allSubjects
         .where((s) => day[s.id]?.isNotEmpty ?? false)
@@ -66,7 +68,6 @@ class ChristmasTree extends StatelessWidget {
           key: const ValueKey('christmas-atmosphere-board'),
           fit: StackFit.expand,
           children: [
-            const WinterSky(),
             Padding(
               padding: const EdgeInsets.only(bottom: 94),
               child: SingleChildScrollView(
@@ -91,7 +92,9 @@ class ChristmasTree extends StatelessWidget {
                               Text(
                                 ZuoyetieDateUtils.formatDisplay(date),
                                 style: TextStyle(
-                                  color: const Color(0xffffedc2),
+                                  color:
+                                      pack.color('tree', 'date') ??
+                                      const Color(0xffffedc2),
                                   fontSize: (w / 45).clamp(22, 41),
                                   letterSpacing: 1.5,
                                   fontWeight: FontWeight.w700,
@@ -101,7 +104,9 @@ class ChristmasTree extends StatelessWidget {
                               Text(
                                 '${subjects.length} 科  /  $count 项作业',
                                 style: TextStyle(
-                                  color: const Color(0xffd4e8ef),
+                                  color:
+                                      pack.color('tree', 'summary') ??
+                                      const Color(0xffd4e8ef),
                                   fontSize: (w / 80).clamp(15, 24),
                                   letterSpacing: 2,
                                   fontWeight: FontWeight.w500,
@@ -213,11 +218,19 @@ class _GiftTag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = switch (subject.id) {
-      'chinese' || 'physics' || 'history' => const Color(0xffa22d37),
-      'english' || 'chemistry' || 'geography' => const Color(0xff305378),
-      _ => const Color(0xff106054),
-    };
+    final pack = ZuoyetieTokens.of(context).pack;
+    final radius = pack.subjectNumber(subject.id, 'radius', 15);
+    final ink =
+        pack.subjectColor(subject.id, 'accent') ??
+        switch (subject.id) {
+          'chinese' ||
+          'physics' ||
+          'history' => pack.color('tree', 'red') ?? const Color(0xffa22d37),
+          'english' ||
+          'chemistry' ||
+          'geography' => pack.color('tree', 'blue') ?? const Color(0xff305378),
+          _ => pack.color('tree', 'green') ?? const Color(0xff106054),
+        };
     return RepaintBoundary(
       child: Stack(
         alignment: Alignment.topCenter,
@@ -226,7 +239,7 @@ class _GiftTag extends StatelessWidget {
             padding: const EdgeInsets.only(top: 25),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(15),
+                borderRadius: BorderRadius.circular(radius),
                 boxShadow: const [
                   BoxShadow(
                     color: Color(0x6601101c),
@@ -236,16 +249,20 @@ class _GiftTag extends StatelessWidget {
                 ],
               ),
               child: Material(
-                color: const Color(0xfffffaea),
+                color:
+                    pack.subjectColor(subject.id, 'fill') ??
+                    const Color(0xfffffaea),
                 clipBehavior: Clip.antiAlias,
                 shape: RoundedRectangleBorder(
                   side: BorderSide(
                     color: hot
-                        ? const Color(0xfff5ac32)
-                        : const Color(0xffffdc95),
+                        ? pack.color('tree', 'highlight') ??
+                              const Color(0xfff5ac32)
+                        : pack.color('tree', 'border') ??
+                              const Color(0xffffdc95),
                     width: hot ? 4 : 1.5,
                   ),
-                  borderRadius: BorderRadius.circular(15),
+                  borderRadius: BorderRadius.circular(radius),
                 ),
                 child: InkWell(
                   onTap: onTap,
@@ -276,7 +293,9 @@ class _GiftTag extends StatelessWidget {
                               child: Icon(
                                 subject.icon,
                                 size: font * 1.04,
-                                color: const Color(0xfffff4d9),
+                                color:
+                                    pack.color('tree', 'icon') ??
+                                    const Color(0xfffff4d9),
                               ),
                             ),
                             const SizedBox(width: 9),
@@ -321,7 +340,9 @@ class _GiftTag extends StatelessWidget {
                                   TextSpan(
                                     text: '   ${item.due}',
                                     style: TextStyle(
-                                      color: const Color(0xffa32833),
+                                      color:
+                                          pack.color('tree', 'due') ??
+                                          const Color(0xffa32833),
                                       fontSize: font * .86,
                                       fontWeight: FontWeight.w700,
                                     ),
@@ -332,7 +353,9 @@ class _GiftTag extends StatelessWidget {
                               fontSize: font,
                               height: 1.38,
                               fontWeight: FontWeight.w600,
-                              color: const Color(0xff162e32),
+                              color:
+                                  pack.subjectColor(subject.id, 'ink') ??
+                                  const Color(0xff162e32),
                             ),
                           ),
                           if (item.note.isNotEmpty)
@@ -340,7 +363,9 @@ class _GiftTag extends StatelessWidget {
                               item.note,
                               style: TextStyle(
                                 fontSize: font * .87,
-                                color: const Color(0xff485446),
+                                color:
+                                    pack.color('tree', 'note') ??
+                                    const Color(0xff485446),
                                 height: 1.4,
                                 fontWeight: FontWeight.w500,
                               ),

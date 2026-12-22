@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import 'data/repositories/theme_pack_store.dart';
 import 'data/update_handoff.dart';
 
 import 'package:flutter/services.dart' show HardwareKeyboard;
@@ -22,11 +23,16 @@ Future<void> main(List<String> args) async {
   final startInBackground = args.contains('--background');
 
   final repo = LocalHomeworkRepository();
-  final device = await DeviceUsage.open(await repo.getDataDirectoryPath());
+  final dataDirectory = await repo.getDataDirectoryPath();
+  final device = await DeviceUsage.open(dataDirectory);
+  final themes = ThemePackStore(dataDirectory);
+  final installed = await themes.load();
   device.record(UsageEvent.launch);
   final container = ProviderContainer(
     overrides: [
       homeworkRepositoryProvider.overrideWithValue(repo),
+      themeStoreProvider.overrideWithValue(themes),
+      initialThemesProvider.overrideWithValue(installed),
       deviceUsageProvider.overrideWithValue(device),
     ],
   );

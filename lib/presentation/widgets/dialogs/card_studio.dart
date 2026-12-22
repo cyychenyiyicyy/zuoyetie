@@ -1358,7 +1358,7 @@ class _StudioState extends ConsumerState<CardStudio> {
     );
 
     final sharedGallery = _BuiltinStickerGallery(
-      themeId: t.themeId,
+      themeId: t.pack.base,
       onAdd: (id) => addSticker(CardSticker.builtin(id)),
     );
 
@@ -1381,7 +1381,7 @@ class _StudioState extends ConsumerState<CardStudio> {
               // Top Studio Header
               Row(
                 children: [
-                  Icon(subject.icon, color: subject.accentForTheme(t.themeId)),
+                  Icon(subject.icon, color: t.accent(subject)),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(

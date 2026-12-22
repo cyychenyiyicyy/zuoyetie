@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'about_section.dart';
+import 'theme_gallery.dart';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -404,50 +405,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
           ),
         ),
         const Divider(height: 24),
-        Text(
-          themeLocked ? '界面主题（已由集控锁定）' : '界面主题',
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 10),
-        IgnorePointer(
-          ignoring: themeLocked,
-          child: Opacity(
-            opacity: themeLocked ? 0.55 : 1.0,
-            child: Row(
-              children: <Widget>[
-                _ThemePreviewCard(
-                  id: 'light',
-                  title: '白板（浅色）',
-                  subtitle: '日间高对比护眼绿',
-                  bg: ZuoyetieTokens.light.surface,
-                  accent: ZuoyetieTokens.light.primary,
-                  selected: db.prefs.theme == 'light',
-                  onTap: () => ctrl.setTheme('light'),
-                ),
-                const SizedBox(width: 12),
-                _ThemePreviewCard(
-                  id: 'dark',
-                  title: '黑板（深色）',
-                  subtitle: '教室低眩光深色板面',
-                  bg: ZuoyetieTokens.dark.surface,
-                  accent: ZuoyetieTokens.dark.primary,
-                  selected: db.prefs.theme == 'dark',
-                  onTap: () => ctrl.setTheme('dark'),
-                ),
-                const SizedBox(width: 12),
-                _ThemePreviewCard(
-                  id: 'christmas',
-                  title: '暖冬圣诞（节日）',
-                  subtitle: '姜饼松枝与全套圣诞卡片',
-                  bg: ZuoyetieTokens.christmas.surface,
-                  accent: ZuoyetieTokens.christmas.primary,
-                  selected: db.prefs.theme == 'christmas',
-                  onTap: () => ctrl.setTheme('christmas'),
-                ),
-              ],
-            ),
-          ),
-        ),
+        ThemeGallery(locked: themeLocked, active: db.prefs.theme),
         const SizedBox(height: 16),
         const Divider(),
         ListTile(
@@ -902,84 +860,6 @@ class _RailTab extends StatelessWidget {
             ),
           ),
           onTap: onTap,
-        ),
-      ),
-    );
-  }
-}
-
-class _ThemePreviewCard extends StatelessWidget {
-  const _ThemePreviewCard({
-    required this.id,
-    required this.title,
-    required this.subtitle,
-    required this.bg,
-    required this.accent,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String id;
-  final String title;
-  final String subtitle;
-  final Color bg;
-  final Color accent;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ZuoyetieTokens.of(context);
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: selected ? accent : t.outlineVariant,
-              width: selected ? 2.4 : 1.0,
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Container(
-                    width: 14,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      color: accent,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      title,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: id == 'dark' ? Colors.white : Colors.black87,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                subtitle,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: id == 'dark' ? Colors.white70 : Colors.black54,
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

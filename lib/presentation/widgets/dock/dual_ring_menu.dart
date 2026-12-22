@@ -450,10 +450,10 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
 
     final pos = Offset.lerp(center, placement.position, curved)!;
     final scale = 0.4 + 0.6 * curved;
-    final accent = placement.subject.accentForTheme(t.themeId);
+    final accent = t.accent(placement.subject);
     final count = widget.activeCounts[placement.subject.id] ?? 0;
 
-    final isChristmas = t.isChristmas;
+    final isChristmas = t.pack.illustrated;
     final xmasSpec = isChristmas
         ? christmasThemeForSubject(placement.subject.id)
         : null;

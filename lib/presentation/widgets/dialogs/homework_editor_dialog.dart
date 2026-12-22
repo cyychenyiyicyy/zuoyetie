@@ -474,7 +474,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     final hw = ref.watch(homeworkControllerProvider);
     final db = hw.db;
     final t = ZuoyetieTokens.of(context);
-    final accent = _subject.accentForTheme(t.themeId);
+    final accent = t.accent(_subject);
     final archived = db.archived.contains(widget.subjectId);
     final items = db.itemsFor(hw.activeDate, widget.subjectId);
     final choosing = _quickStep == 1 && _tabIndex == 0;

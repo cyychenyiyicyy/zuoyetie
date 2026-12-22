@@ -55,23 +55,23 @@ class DesignedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
-    final isChristmas = t.isChristmas;
+    final isChristmas = t.pack.illustrated;
     final xmasSpec = isChristmas ? christmasThemeForSubject(subject.id) : null;
     final accent = isChristmas
         ? xmasSpec!.accentColor
-        : (style.accent == null
-              ? subject.accentForTheme(t.themeId)
-              : Color(style.accent!));
+        : (style.accent == null ? t.accent(subject) : Color(style.accent!));
     final base = isChristmas
         ? xmasSpec!.bgTop
         : (style.fill == null
               ? (t.isDark ? const Color(0xff1d2927) : Colors.white)
               : Color(style.fill!));
-    final ink = isChristmas
-        ? ChristmasComicPalette.ink
-        : (base.computeLuminance() < .38
-              ? Colors.white
-              : const Color(0xff172620));
+    final ink =
+        t.pack.subjectColor(subject.id, 'ink') ??
+        (isChristmas
+            ? ChristmasComicPalette.ink
+            : (base.computeLuminance() < .38
+                  ? Colors.white
+                  : const Color(0xff172620)));
     final radius = BorderRadius.circular(style.radius);
     final interactiveParts =
         onSelect != null || onPlace != null || onMove != null;
@@ -481,7 +481,7 @@ class DesignedCard extends StatelessWidget {
                   end: const Alignment(.35, .27),
                   colors: [
                     Color.alphaBlend(
-                      (theme?.bgForTheme(t.themeId) ?? accent).withValues(
+                      (theme?.bgForTheme(t.pack.base) ?? accent).withValues(
                         alpha: style.fill != null
                             ? 0
                             : theme != null

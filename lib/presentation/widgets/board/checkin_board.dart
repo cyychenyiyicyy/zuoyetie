@@ -914,7 +914,7 @@ class _Md3HomeworkCheckinCard extends StatelessWidget {
     );
     final ratio = expectedCount == 0 ? 1.0 : submitted / expectedCount;
     final isComplete = missingSeats.isEmpty;
-    final accent = s.accentForTheme(tokens.themeId);
+    final accent = tokens.accent(s);
 
     return Material(
       color: cs.surfaceContainerLow,

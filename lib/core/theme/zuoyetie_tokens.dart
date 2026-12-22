@@ -1,11 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../utils/detail_parser.dart';
+import '../constants/subjects.dart';
+import 'theme_pack.dart';
 
 /// Exact MD3 design tokens aligned with original yitie Light (白板) & Dark (黑板).
 class ZuoyetieTokens extends ThemeExtension<ZuoyetieTokens> {
   const ZuoyetieTokens({
     required this.themeId,
+    this.manifest,
     required this.isDark,
     required this.surface,
     required this.surfaceContainerLow,
@@ -41,7 +44,9 @@ class ZuoyetieTokens extends ThemeExtension<ZuoyetieTokens> {
 
   final String themeId;
   final bool isDark;
-  bool get isChristmas => themeId == 'christmas';
+  final ThemePack? manifest;
+  ThemePack get pack => manifest ?? ThemePack.builtIns[isDark ? 1 : 0];
+  bool get isChristmas => pack.festive;
   final Color surface;
   final Color surfaceContainerLow;
   final Color surfaceContainer;
@@ -72,6 +77,10 @@ class ZuoyetieTokens extends ThemeExtension<ZuoyetieTokens> {
   final Color dueTomorrow;
   final Color dueLater;
   final Color dueCustom;
+
+  Color accent(SubjectConfig subject) =>
+      pack.subjectColor(subject.id, 'accent') ??
+      subject.accentForTheme(pack.base);
 
   /// Original yitie rule: dark mode uses crisp white subject icons on neutral
   /// tint so glyphs stay sharp; light mode uses subject accent color.
@@ -195,40 +204,67 @@ class ZuoyetieTokens extends ThemeExtension<ZuoyetieTokens> {
     dueCustom: Color.fromRGBO(10, 53, 65, 1),
   );
 
-  static const ZuoyetieTokens christmas = ZuoyetieTokens(
-    themeId: 'christmas',
-    isDark: false,
-    surface: Color(0xFFFAF2E7),
-    surfaceContainerLow: Color(0xFFFFFDF9),
-    surfaceContainer: Color(0xFFFBF5EC),
-    surfaceContainerHigh: Color(0xFFFFFBF4),
-    surfaceContainerHighest: Color(0xFFF3E7D7),
-    onSurface: Color(0xFF2B221B),
-    onSurfaceVariant: Color(0xFF6B5A4C),
-    primary: Color(0xFFC43632),
-    onPrimary: Color(0xFFFFFFFF),
-    primaryContainer: Color(0xFFFCE2DF),
-    onPrimaryContainer: Color(0xFF6E1815),
-    secondaryContainer: Color(0xFFDCF0E2),
-    onSecondaryContainer: Color(0xFF1A4B30),
-    tertiaryContainer: Color(0xFFFDF0CE),
-    onTertiaryContainer: Color(0xFF664207),
-    error: Color(0xFFB82622),
-    errorContainer: Color(0xFFFFDAD6),
-    onErrorContainer: Color(0xFF5C0B0D),
-    outline: Color(0xFFBFA88F),
-    outlineVariant: Color(0xFFE5D4BE),
-    inverseSurface: Color(0xFF2D4336),
-    inverseOnSurface: Color(0xFFFFFCF7),
-    scrim: Color.fromRGBO(56, 36, 22, 0.24),
-    stateLayer: Color.fromRGBO(196, 54, 50, 0.07),
-    stateLayerStrong: Color.fromRGBO(196, 54, 50, 0.14),
-    dueToday: Color(0xFFB82622),
-    dueNight: Color(0xFFB85D00),
-    dueTomorrow: Color(0xFF964B00),
-    dueLater: Color(0xFF1F6638),
-    dueCustom: Color(0xFF155E75),
-  );
+  static final christmas = fromPack(ThemePack.builtIns[2]);
+  static ZuoyetieTokens fromPack(ThemePack pack) {
+    final base = pack.base == 'dark' ? dark : light;
+    return ZuoyetieTokens(
+      themeId: pack.id,
+      manifest: pack,
+      isDark: base.isDark,
+      surface: pack.color('colors', 'surface') ?? base.surface,
+      surfaceContainerLow:
+          pack.color('colors', 'surfaceContainerLow') ??
+          base.surfaceContainerLow,
+      surfaceContainer:
+          pack.color('colors', 'surfaceContainer') ?? base.surfaceContainer,
+      surfaceContainerHigh:
+          pack.color('colors', 'surfaceContainerHigh') ??
+          base.surfaceContainerHigh,
+      surfaceContainerHighest:
+          pack.color('colors', 'surfaceContainerHighest') ??
+          base.surfaceContainerHighest,
+      onSurface: pack.color('colors', 'onSurface') ?? base.onSurface,
+      onSurfaceVariant:
+          pack.color('colors', 'onSurfaceVariant') ?? base.onSurfaceVariant,
+      primary: pack.color('colors', 'primary') ?? base.primary,
+      onPrimary: pack.color('colors', 'onPrimary') ?? base.onPrimary,
+      primaryContainer:
+          pack.color('colors', 'primaryContainer') ?? base.primaryContainer,
+      onPrimaryContainer:
+          pack.color('colors', 'onPrimaryContainer') ?? base.onPrimaryContainer,
+      secondaryContainer:
+          pack.color('colors', 'secondaryContainer') ?? base.secondaryContainer,
+      onSecondaryContainer:
+          pack.color('colors', 'onSecondaryContainer') ??
+          base.onSecondaryContainer,
+      tertiaryContainer:
+          pack.color('colors', 'tertiaryContainer') ?? base.tertiaryContainer,
+      onTertiaryContainer:
+          pack.color('colors', 'onTertiaryContainer') ??
+          base.onTertiaryContainer,
+      error: pack.color('colors', 'error') ?? base.error,
+      errorContainer:
+          pack.color('colors', 'errorContainer') ?? base.errorContainer,
+      onErrorContainer:
+          pack.color('colors', 'onErrorContainer') ?? base.onErrorContainer,
+      outline: pack.color('colors', 'outline') ?? base.outline,
+      outlineVariant:
+          pack.color('colors', 'outlineVariant') ?? base.outlineVariant,
+      inverseSurface:
+          pack.color('colors', 'inverseSurface') ?? base.inverseSurface,
+      inverseOnSurface:
+          pack.color('colors', 'inverseOnSurface') ?? base.inverseOnSurface,
+      scrim: pack.color('colors', 'scrim') ?? base.scrim,
+      stateLayer: pack.color('colors', 'stateLayer') ?? base.stateLayer,
+      stateLayerStrong:
+          pack.color('colors', 'stateLayerStrong') ?? base.stateLayerStrong,
+      dueToday: pack.color('colors', 'dueToday') ?? base.dueToday,
+      dueNight: pack.color('colors', 'dueNight') ?? base.dueNight,
+      dueTomorrow: pack.color('colors', 'dueTomorrow') ?? base.dueTomorrow,
+      dueLater: pack.color('colors', 'dueLater') ?? base.dueLater,
+      dueCustom: pack.color('colors', 'dueCustom') ?? base.dueCustom,
+    );
+  }
 
   static ZuoyetieTokens of(BuildContext context) {
     return Theme.of(context).extension<ZuoyetieTokens>() ?? light;

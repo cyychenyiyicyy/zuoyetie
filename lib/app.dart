@@ -8,7 +8,7 @@ import 'presentation/screens/main_board_screen.dart';
 import 'presentation/widgets/splash/zuoyetie_splash_overlay.dart';
 
 /// Root MaterialApp configured for Flutter 3.50+ (`material_ui`) with Chinese
-/// localization, live theme switching (Light / Dark / Christmas), and the
+/// localization, live theme switching, and the
 /// Zuoyetie 2.0 startup splash animation bound to real DB loading.
 class ZuoyetieApp extends ConsumerStatefulWidget {
   const ZuoyetieApp({super.key, this.enableSplash = true});
@@ -42,13 +42,16 @@ class _ZuoyetieAppState extends ConsumerState<ZuoyetieApp> {
       }),
     );
 
+    final packs = ref.watch(themeLibraryProvider);
     return MaterialApp(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       locale: const Locale('zh', 'CN'),
       supportedLocales: const <Locale>[Locale('zh', 'CN'), Locale('en', 'US')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: AppTheme.build(themeId),
+      theme: AppTheme.forPack(
+        packs.firstWhere((p) => p.id == themeId, orElse: () => packs.first),
+      ),
       home: Stack(
         fit: StackFit.expand,
         children: <Widget>[

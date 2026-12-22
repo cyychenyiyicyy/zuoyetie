@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "id": "sea-glass",
+  "name": "海玻璃",
+  "version": "1.0",
+  "author": "作业帖",
+  "description": "从浅海到薄荷绿的渐变看板，圆角卡片按科目配色。",
+  "base": "light",
+  "colors": {
+    "surface": "#E2F3F3",
+    "surfaceContainerLow": "#FFFFFF",
+    "surfaceContainer": "#D6EDEF",
+    "surfaceContainerHigh": "#F2FAFB",
+    "surfaceContainerHighest": "#FFFFFF",
+    "onSurface": "#102D38",
+    "onSurfaceVariant": "#385964",
+    "primary": "#006978",
+    "onPrimary": "#FFFFFF",
+    "primaryContainer": "#9DF0EC",
+    "onPrimaryContainer": "#002D34",
+    "secondaryContainer": "#BBECE2",
+    "tertiaryContainer": "#FFE3B4",
+    "outline": "#517579",
+    "outlineVariant": "#AACFD0",
+    "dueToday": "#AA2B36",
+    "dueTomorrow": "#915116"
+  },
+  "chrome": {
+    "dock": "#F2FFFFFF",
+    "dockRadius": 22,
+    "buttonRadius": 12,
+    "chipRadius": 10,
+    "inputRadius": 12,
+    "dialogRadius": 24
+  },
+  "board": {
+    "layout": "columns",
+    "top": "#C9E6F6",
+    "bottom": "#BFE9DB",
+    "gutter": 18
+  },
+  "card": {
+    "radius": 24,
+    "shadow": 12,
+    "border": 1,
+    "padding": 1,
+    "gap": 1.15,
+    "texture": 0.05,
+    "fill": "#F6FEFF",
+    "ink": "#16303C",
+    "accent": "#006978",
+    "stripe": true,
+    "divider": true
+  },
+  "parts": {
+    "title": {
+      "bold": true,
+      "size": 1.28
+    },
+    "book": {
+      "bold": true
+    },
+    "detail": {
+      "size": 1
+    },
+    "note": {
+      "color": "#486671"
+    },
+    "number": {
+      "color": "#347789"
+    }
+  },
+  "subjects": {
+    "math": {
+      "fill": "#F4FAFF",
+      "accent": "#225B96"
+    },
+    "chinese": {
+      "fill": "#FFFBF2",
+      "accent": "#98511B"
+    },
+    "english": {
+      "fill": "#F2FFF8",
+      "accent": "#13624D"
+    }
+  }
+}

@@ -3,10 +3,21 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/theme/zuoyetie_tokens.dart';
+import '../../../core/theme/theme_pack.dart';
+
 /// The moving layer is bounded by the viewport, independent of the number
 /// of assignments. Never repaint a picture of the village or the fir on tick.
 class WinterSky extends StatefulWidget {
-  const WinterSky({super.key});
+  const WinterSky({
+    super.key,
+    this.village = true,
+    this.density = 1,
+    this.color = Colors.white,
+  });
+  final bool village;
+  final double density;
+  final Color color;
   @override
   State<WinterSky> createState() => _WinterSkyState();
 }
@@ -22,8 +33,15 @@ class _WinterSkyState extends State<WinterSky> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
   }
 
+  @override
+  void didUpdateWidget(WinterSky oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.density != oldWidget.density) _syncTimer();
+  }
+
   void _syncTimer() {
     final enabled =
+        widget.density > 0 &&
         _appVisible &&
         mounted &&
         TickerMode.valuesOf(context).enabled &&
@@ -65,12 +83,17 @@ class _WinterSkyState extends State<WinterSky> with WidgetsBindingObserver {
     child: Stack(
       fit: StackFit.expand,
       children: [
-        const RepaintBoundary(
-          child: CustomPaint(painter: _Village(), isComplex: true),
-        ),
-        RepaintBoundary(
-          child: CustomPaint(painter: _Snow(time), willChange: true),
-        ),
+        if (widget.village)
+          const RepaintBoundary(
+            child: CustomPaint(painter: _Village(), isComplex: true),
+          ),
+        if (widget.density > 0)
+          RepaintBoundary(
+            child: CustomPaint(
+              painter: _Snow(time, widget.density, widget.color),
+              willChange: true,
+            ),
+          ),
       ],
     ),
   );
@@ -82,7 +105,10 @@ class WinterFir extends StatelessWidget {
   @override
   Widget build(BuildContext context) => IgnorePointer(
     child: RepaintBoundary(
-      child: CustomPaint(painter: _Fir(width, crown), isComplex: true),
+      child: CustomPaint(
+        painter: _Fir(width, crown, ZuoyetieTokens.of(context).pack),
+        isComplex: true,
+      ),
     ),
   );
 }
@@ -113,26 +139,27 @@ void _spark(Canvas c, Offset o, double r, Color color) {
 }
 
 class _Snow extends CustomPainter {
-  _Snow(this.time) : super(repaint: time);
+  final double density;
+  final Color color;
+  _Snow(this.time, this.density, this.color) : super(repaint: time);
   final ValueNotifier<double> time;
   @override
   void paint(Canvas c, Size s) {
     final t = time.value, p = Paint();
-    final n = (s.width * s.height / 9000).round().clamp(20, 165);
+    final n = ((s.width * s.height / 9000).clamp(20, 165) * density).round();
     for (int i = 0; i < n; i++) {
       final r = .7 + (i * 17 % 23) * .075;
       final x =
           (s.width * (i * .618034 % 1) + math.sin(i + t * .42) * 14) % s.width;
       final y = (s.height * (i * .37821 % 1) + t * (8 + r * 7)) % s.height;
-      p.color = Colors.white.withValues(
-        alpha: .42 + .26 * math.sin(i + t * 1.6),
-      );
+      p.color = color.withValues(alpha: .42 + .26 * math.sin(i + t * 1.6));
       c.drawCircle(Offset(x, y), r, p);
     }
   }
 
   @override
-  bool shouldRepaint(_Snow old) => old.time != time;
+  bool shouldRepaint(_Snow old) =>
+      old.time != time || old.color != color || old.density != density;
 }
 
 class _Village extends CustomPainter {
@@ -347,7 +374,8 @@ class _Village extends CustomPainter {
 }
 
 class _Fir extends CustomPainter {
-  const _Fir(this.width, this.crown);
+  const _Fir(this.width, this.crown, this.pack);
+  final ThemePack pack;
   final double width, crown;
   @override
   void paint(Canvas c, Size s) {
@@ -359,6 +387,16 @@ class _Fir extends CustomPainter {
       Rect.fromCenter(center: Offset(0, h * .982), width: w * 1.32, height: 26),
       p..color = const Color(0x33213e50),
     );
+    final branchDarkColor =
+        pack.color('tree', 'branchDark') ?? const Color(0xff063635);
+    final branchLightColor =
+        pack.color('tree', 'branchLight') ?? const Color(0xff137062);
+    final wireColor = pack.color('tree', 'wire') ?? const Color(0xffd9a959);
+    final glowColor = pack.color('tree', 'glow') ?? const Color(0xafffa53b);
+    final bulbColor = pack.color('tree', 'bulb') ?? const Color(0xffffed98);
+    final starColor = pack.color('tree', 'star') ?? const Color(0xffffdf71);
+    final starShadeColor =
+        pack.color('tree', 'starShade') ?? const Color(0xffe79829);
     // Overlapping fans of drooping boughs. Generate once per size, from
     // trunk to tip so that the upper needles catch the moonlight.
     for (int i = 7; i >= 1; i--) {
@@ -398,8 +436,8 @@ class _Fir extends CustomPainter {
             bough,
             p
               ..color = Color.lerp(
-                const Color(0xff063635),
-                const Color(0xff137062),
+                branchDarkColor,
+                branchLightColor,
                 rng.nextDouble(),
               )!,
           );
@@ -457,14 +495,14 @@ class _Fir extends CustomPainter {
       c.drawPath(
         wire,
         Paint()
-          ..color = const Color(0xffd9a959)
+          ..color = wireColor
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.6,
       );
       for (int j = 0; j <= count; j++) {
         final o = bulb(j * 2 / count - 1);
-        _halo(c, o, 16, const Color(0xafffa53b));
-        c.drawCircle(o, 3.4, p..color = const Color(0xffffed98));
+        _halo(c, o, 16, glowColor);
+        c.drawCircle(o, 3.4, p..color = bulbColor);
         c.drawCircle(o, 2, p..color = const Color(0xfffffff4));
         if (j % 4 == 0) _spark(c, o, 9, const Color(0xfffff9bc));
         if (j % 6 == 1 || j == count) {
@@ -527,7 +565,7 @@ class _Fir extends CustomPainter {
           ..lineTo(a.dx, a.dy)
           ..lineTo(b.dx, b.dy)
           ..close(),
-        p..color = i.isEven ? const Color(0xffffdf71) : const Color(0xffe79829),
+        p..color = i.isEven ? starColor : starShadeColor,
       );
       c.drawLine(
         a,
@@ -541,5 +579,6 @@ class _Fir extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Fir old) => old.width != width || old.crown != crown;
+  bool shouldRepaint(_Fir old) =>
+      old.width != width || old.crown != crown || old.pack != pack;
 }

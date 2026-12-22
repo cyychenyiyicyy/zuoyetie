@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import '../../core/constants/app_constants.dart';
 import '../../core/constants/bubble_themes.dart';
 import '../../core/constants/subjects.dart';
+import '../../core/theme/theme_pack.dart';
 import '../../core/utils/date_utils.dart';
 import '../../core/utils/id_generator.dart';
 import 'homework_item.dart';
@@ -29,7 +30,7 @@ class UserPrefs {
   final StartupWindow startupWindow;
   final bool autoStart; // H21: foreground OS login autostart
   final bool hideVoiceTip;
-  final String theme; // 'light' | 'dark' | 'christmas'
+  final String theme; // Built-in or locally installed theme ID.
   final double scale; // [0.8, 1.8]
   // U9: Persisted mini-window bounds across restarts
   final double? miniX;
@@ -82,12 +83,8 @@ class UserPrefs {
   factory UserPrefs.fromJson(dynamic raw) {
     if (raw is! Map) return const UserPrefs();
     final t = raw['theme']?.toString();
-    // Legacy 'winter' gracefully maps to 'light'; 'light', 'dark', and 'christmas' are supported.
-    final validTheme = switch (t) {
-      'dark' => 'dark',
-      'christmas' => 'christmas',
-      _ => 'light',
-    };
+    // Availability is resolved against this device's library after loading.
+    final validTheme = t != null && ThemePack.validId(t) ? t : 'light';
     final rawScale = raw['scale'];
     final scaleVal = rawScale is num
         ? rawScale.toDouble()

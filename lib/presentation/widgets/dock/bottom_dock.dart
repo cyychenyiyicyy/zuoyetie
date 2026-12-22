@@ -444,12 +444,14 @@ class BottomDock extends StatelessWidget {
                                     icon: switch (themeId) {
                                       'dark' => Icons.dark_mode_rounded,
                                       'christmas' => Icons.park_rounded,
-                                      _ => Icons.light_mode_rounded,
+                                      'light' => Icons.light_mode_rounded,
+                                      _ => Icons.palette_outlined,
                                     },
                                     label: switch (themeId) {
                                       'dark' => '黑板',
                                       'christmas' => '圣诞',
-                                      _ => '白板',
+                                      'light' => '白板',
+                                      _ => t.pack.name.characters.take(3).toString(),
                                     },
                                     comicBg: ChristmasComicPalette.keyMintBg,
                                     comicFg: ChristmasComicPalette.keyMintFg,
@@ -846,10 +848,14 @@ class _DockPill extends StatelessWidget {
     return Container(
       height: AppConstants.dockHeight,
       decoration: BoxDecoration(
-        color: isChristmas
-            ? ChristmasComicPalette.snowCream.withValues(alpha: 0.96)
-            : t.surfaceContainer,
-        borderRadius: BorderRadius.circular(999),
+        color:
+            t.pack.color('chrome', 'dock') ??
+            (isChristmas
+                ? ChristmasComicPalette.snowCream.withValues(alpha: 0.96)
+                : t.surfaceContainer),
+        borderRadius: BorderRadius.circular(
+          t.pack.number('chrome', 'dockRadius', 999),
+        ),
         border: Border.all(
           color: isChristmas
               ? ChristmasComicPalette.warmBorder
@@ -876,7 +882,9 @@ class _DockPill extends StatelessWidget {
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(
+          t.pack.number('chrome', 'dockRadius', 999),
+        ),
         clipBehavior: Clip.antiAlias,
         child: Padding(padding: padding, child: child),
       ),

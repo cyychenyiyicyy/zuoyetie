@@ -235,7 +235,7 @@ class WeeklyOverviewDialog extends StatelessWidget {
                           final e = sortedSubjects[idx];
                           final sub = db.subject(e.key);
                           if (sub == null) return const SizedBox.shrink();
-                          final accent = sub.accentForTheme(t.themeId);
+                          final accent = t.accent(sub);
                           final ratio = e.value / maxSubjectCount;
 
                           return Row(
