@@ -6,7 +6,7 @@
 | --- | --- |
 | [海玻璃](sea-glass.zytheme) | 自动分栏、科目底色、字体和间距 |
 | [深空轨道](orbital.zytheme) | 椭圆、渐变、绕中心旋转、环绕行星的卡位 |
-| [暖冬圣诞](../assets/themes/christmas.zytheme) | 由路径组合的树冠、发光灯串、前后景、飘雪和卡片蝴蝶结 |
+| [暖冬圣诞](../assets/themes/christmas.zytheme) | 由路径组合的树冠、发光灯串、前后景、飘雪、礼物与卡片星饰 |
 
 ## 在应用里画
 
