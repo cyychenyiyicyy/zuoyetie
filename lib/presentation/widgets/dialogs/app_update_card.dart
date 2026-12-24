@@ -611,7 +611,9 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
                               for (final asset in res.platformAssets)
                                 ChoiceChip(
                                   label: Text(
-                                    '${asset.name} (${_formatBytes(asset.size)})',
+                                    asset.size > 0
+                                        ? '${asset.name} (${_formatBytes(asset.size)})'
+                                        : asset.name,
                                     style: const TextStyle(fontSize: 12),
                                   ),
                                   selected: activeAsset?.name == asset.name,
@@ -736,7 +738,9 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
                                     size: 17,
                                   ),
                                   label: Text(
-                                    '立即更新并自动重启 (${_formatBytes(activeAsset.size)})',
+                                    activeAsset.size > 0
+                                        ? '立即更新并自动重启 (${_formatBytes(activeAsset.size)})'
+                                        : '立即更新并自动重启',
                                   ),
                                 )
                               else
@@ -748,7 +752,9 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
                                     size: 17,
                                   ),
                                   label: Text(
-                                    '重新下载安装包 (${_formatBytes(activeAsset.size)})',
+                                    activeAsset.size > 0
+                                        ? '重新下载安装包 (${_formatBytes(activeAsset.size)})'
+                                        : '重新下载安装包',
                                   ),
                                 ),
                               if (res.releaseUrl.isNotEmpty)

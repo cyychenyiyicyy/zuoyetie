@@ -217,14 +217,16 @@ class _MobileAccessQrDialogState extends ConsumerState<MobileAccessQrDialog> {
     final classLabel = _qrInfo?.className.isNotEmpty == true
         ? _qrInfo!.className
         : (cfg.className.isNotEmpty ? cfg.className : '当前班级');
+    final compactViewport = MediaQuery.sizeOf(context).height < 660;
+    final qrBoxSize = compactViewport ? 224.0 : 264.0;
 
     return Dialog(
       key: const ValueKey('mobile-access-qr-dialog'),
-      insetPadding: const EdgeInsets.all(24),
+      insetPadding: const EdgeInsets.all(20),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(22),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -282,7 +284,17 @@ class _MobileAccessQrDialogState extends ConsumerState<MobileAccessQrDialog> {
                   Expanded(
                     child: ChoiceChip(
                       key: const ValueKey('qr-role-edit'),
-                      label: const Center(child: Text('扫码可编辑作业')),
+                      label: Center(
+                        child: Text(
+                          '扫码可编辑作业',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: (_selectedRole == 'edit' && !readOnlyForced)
+                                ? t.onPrimaryContainer
+                                : t.onSurface,
+                          ),
+                        ),
+                      ),
                       selected: _selectedRole == 'edit' && !readOnlyForced,
                       onSelected: readOnlyForced || _loading
                           ? null
@@ -297,7 +309,17 @@ class _MobileAccessQrDialogState extends ConsumerState<MobileAccessQrDialog> {
                   Expanded(
                     child: ChoiceChip(
                       key: const ValueKey('qr-role-read'),
-                      label: const Center(child: Text('仅查看与缺交')),
+                      label: Center(
+                        child: Text(
+                          '仅查看与缺交',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: (_selectedRole == 'read' || readOnlyForced)
+                                ? t.onPrimaryContainer
+                                : t.onSurface,
+                          ),
+                        ),
+                      ),
                       selected: _selectedRole == 'read' || readOnlyForced,
                       onSelected: _loading
                           ? null
@@ -323,8 +345,8 @@ class _MobileAccessQrDialogState extends ConsumerState<MobileAccessQrDialog> {
               // QR Code stage
               Center(
                 child: Container(
-                  width: 264,
-                  height: 264,
+                  width: qrBoxSize,
+                  height: qrBoxSize,
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(20),
@@ -338,7 +360,7 @@ class _MobileAccessQrDialogState extends ConsumerState<MobileAccessQrDialog> {
                     ],
                   ),
                   clipBehavior: Clip.antiAlias,
-                  child: _buildQrStage(t),
+                  child: _buildQrStage(t, qrSize: qrBoxSize - 8),
                 ),
               ),
               const SizedBox(height: 14),
@@ -393,7 +415,7 @@ class _MobileAccessQrDialogState extends ConsumerState<MobileAccessQrDialog> {
     );
   }
 
-  Widget _buildQrStage(ZuoyetieTokens t) {
+  Widget _buildQrStage(ZuoyetieTokens t, {double qrSize = 256}) {
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -426,7 +448,7 @@ class _MobileAccessQrDialogState extends ConsumerState<MobileAccessQrDialog> {
           child: QrCodeView(
             key: const ValueKey('mobile-access-qr-view'),
             data: info.qrUrl,
-            size: 256,
+            size: qrSize,
           ),
         ),
         if (_status == 'claimed')

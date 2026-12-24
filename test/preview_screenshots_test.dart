@@ -1,6 +1,10 @@
 import 'package:zuoyetie/core/theme/theme_pack.dart';
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:http/http.dart' as http;
 
 import 'package:zuoyetie/domain/entities/ai_lab_models.dart';
 import 'package:zuoyetie/presentation/widgets/dialogs/ai_add_dialog.dart';
@@ -8,8 +12,6 @@ import 'package:zuoyetie/presentation/common/modal_dialog_helper.dart';
 
 import 'package:zuoyetie/application/providers/device_usage.dart';
 import 'package:zuoyetie/core/constants/subjects.dart';
-
-import 'dart:convert';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:zuoyetie/presentation/widgets/dialogs/card_studio.dart';
@@ -21,11 +23,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:zuoyetie/application/providers/central_control_controller.dart';
 import 'package:zuoyetie/application/providers/homework_controller.dart';
 import 'package:zuoyetie/application/providers/plugin_controller.dart';
 import 'package:zuoyetie/core/theme/app_theme.dart';
 import 'package:zuoyetie/core/utils/date_utils.dart';
 import 'package:zuoyetie/data/plugins/plugin_repository.dart';
+import 'package:zuoyetie/data/repositories/central_control_repository.dart';
+import 'package:zuoyetie/domain/entities/central_control_models.dart';
 import 'package:zuoyetie/domain/entities/checkin_models.dart';
 import 'package:zuoyetie/domain/entities/homework_db.dart';
 import 'package:zuoyetie/domain/entities/card_style.dart';
@@ -62,14 +67,14 @@ class _InMemoryHomeworkRepo implements HomeworkRepository {
 }
 
 class _InMemoryPluginRepo extends PluginRepository {
-  _InMemoryPluginRepo()
+  _InMemoryPluginRepo([this._diskPlugins = const <ZuoyetiePluginManifest>[]])
     : super(pluginsDirProvider: () async => Directory.systemTemp.path);
 
+  final List<ZuoyetiePluginManifest> _diskPlugins;
   PersistedPluginState _state = const PersistedPluginState();
 
   @override
-  Future<List<ZuoyetiePluginManifest>> loadDiskPlugins() async =>
-      const <ZuoyetiePluginManifest>[];
+  Future<List<ZuoyetiePluginManifest>> loadDiskPlugins() async => _diskPlugins;
 
   @override
   Future<PersistedPluginState> loadState() async => _state;
@@ -78,6 +83,79 @@ class _InMemoryPluginRepo extends PluginRepository {
   Future<void> saveState(PersistedPluginState state) async {
     _state = state;
   }
+}
+
+class _PreviewCentralRepo extends CentralControlRepository {
+  @override
+  Future<CentralDeviceStateSnapshot> fetchDeviceState(
+    CentralControlConfig config, {
+    String machineId = '',
+    String macAddress = '',
+  }) async {
+    return CentralDeviceStateSnapshot(
+      config: config,
+      pendingCommands: const <CentralCommand>[],
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> sendHeartbeat(
+    CentralControlConfig config,
+    Map<String, dynamic> telemetry, {
+    String machineId = '',
+    String macAddress = '',
+  }) async => <String, dynamic>{'ok': true};
+
+  @override
+  Stream<CentralSseEvent> openEventStream(
+    CentralControlConfig config,
+    http.Client streamClient,
+  ) {
+    final controller = StreamController<CentralSseEvent>();
+    return controller.stream;
+  }
+
+  @override
+  Future<MobileAccessQrInfo> createMobileAccessQr(
+    CentralControlConfig config, {
+    String role = 'edit',
+    int ttlSec = 120,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return MobileAccessQrInfo(
+      ticketId: 'qr_preview_1',
+      qrUrl: 'https://school.example.edu/m/?class=c1#qr=zt_qr_preview_single_use_token_9876543210',
+      role: role,
+      readOnlyForced: false,
+      classId: config.classId,
+      className: config.className,
+      expiresAt: now + ttlSec * 1000,
+      ttlSec: ttlSec,
+      serverTime: now,
+    );
+  }
+
+  @override
+  Future<MobileAccessQrStatus> pollMobileAccessQr(
+    CentralControlConfig config,
+    String ticketId,
+  ) async {
+    return MobileAccessQrStatus(
+      ticketId: ticketId,
+      status: 'pending',
+      role: 'edit',
+      expiresAt: DateTime.now().millisecondsSinceEpoch + 90000,
+      claimedAt: 0,
+      canRevokeSession: false,
+    );
+  }
+
+  @override
+  Future<void> revokeMobileAccessQr(
+    CentralControlConfig config,
+    String ticketId, {
+    bool revokeSession = false,
+  }) async {}
 }
 
 HomeworkDb _samplePopulatedDb(String themeId) {
@@ -1114,6 +1192,202 @@ void main() {
       await click(find.byKey(const ValueKey('subject-english')));
       await press('取消');
       expect(repo._db.archived, contains('english'));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    skip: !enabled,
+  );
+
+  testWidgets(
+    'render v2.1 feature preview screenshots (plugin board card, mobile QR dock & dialog, AI order & Gitee settings)',
+    (WidgetTester tester) async {
+      final fontFamily = await tester.runAsync(_loadRealFonts);
+      final rawManifest = jsonDecode(
+        File('plugins-sdk/examples/custom-board-card/manifest.json')
+            .readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final customCardPlugin = ZuoyetiePluginManifest.fromJson(rawManifest)!;
+
+      const enrolledControl = CentralControlConfig(
+        enrolled: true,
+        serverUrl: 'https://school.example.edu',
+        deviceId: 'dev_preview_1',
+        deviceToken: 'zt_dev_preview',
+        orgName: '示例中学',
+        classId: 'cls_preview_1',
+        className: '高一(3)班',
+      );
+
+      Future<GlobalKey> mountScene({
+        required String sceneId,
+        required Size size,
+        required HomeworkDb db,
+        required Widget home,
+        List<ZuoyetiePluginManifest> plugins = const <ZuoyetiePluginManifest>[],
+      }) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final key = GlobalKey();
+        await tester.pumpWidget(
+          ProviderScope(
+            key: ValueKey<String>(sceneId),
+            overrides: [
+              homeworkRepositoryProvider.overrideWithValue(
+                _InMemoryHomeworkRepo(db),
+              ),
+              pluginRepositoryProvider.overrideWithValue(
+                _InMemoryPluginRepo(plugins),
+              ),
+              centralControlRepositoryProvider.overrideWithValue(
+                _PreviewCentralRepo(),
+              ),
+              deviceUsageProvider.overrideWithValue(
+                DeviceUsage.memory(finished: true),
+              ),
+            ],
+            child: RepaintBoundary(
+              key: key,
+              child: MaterialApp(
+                debugShowCheckedModeBanner: false,
+                locale: const Locale('zh', 'CN'),
+                supportedLocales: const <Locale>[Locale('zh', 'CN')],
+                localizationsDelegates: GlobalMaterialLocalizations.delegates,
+                theme: _withFont(AppTheme.build(db.prefs.theme), fontFamily),
+                home: home,
+              ),
+            ),
+          ),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 160)),
+        );
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 160)),
+        );
+        await tester.pump(const Duration(milliseconds: 250));
+        return key;
+      }
+
+      // 1. Light Board with AI order card (no hide-today button), custom-board-card plugin, & BottomDock 手机访问 button
+      final lightConnectedDb = _samplePopulatedDb('light').copyWith(
+        control: enrolledControl,
+      );
+      final kBoardLight = await mountScene(
+        sceneId: '36-v21-board-light',
+        size: const Size(1440, 900),
+        db: lightConnectedDb,
+        home: const MainBoardScreen(),
+        plugins: <ZuoyetiePluginManifest>[customCardPlugin],
+      );
+      expect(find.text('班级学习提示'), findsOneWidget);
+      expect(find.text('今天不再显示'), findsNothing);
+      expect(find.byKey(const ValueKey('dock-mobile-access')), findsOneWidget);
+      await _captureToFile(
+        tester,
+        kBoardLight,
+        '36-v21-board-light-plugin-card.png',
+      );
+
+      // 2. Tap 手机访问 -> capture MobileAccessQrDialog over the board (1440x900)
+      await tester.tap(find.byKey(const ValueKey('dock-mobile-access')));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 160)),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('mobile-access-qr-view')), findsOneWidget);
+      await _captureToFile(
+        tester,
+        kBoardLight,
+        '38-v21-mobile-qr-dialog.png',
+      );
+
+      // 3. Compact 900x600 MobileAccessQrDialog visual overflow check
+      final kQrCompact = await mountScene(
+        sceneId: '38b-v21-mobile-qr-compact',
+        size: const Size(900, 600),
+        db: lightConnectedDb,
+        home: const MainBoardScreen(),
+        plugins: <ZuoyetiePluginManifest>[customCardPlugin],
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('dock-mobile-access')),
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.tap(find.byKey(const ValueKey('dock-mobile-access')));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 160)),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('mobile-access-qr-view')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _captureToFile(
+        tester,
+        kQrCompact,
+        '38b-v21-mobile-qr-dialog-compact.png',
+      );
+
+      // 4. Dark Board with custom plugin board card + AI order card + 手机访问
+      final darkConnectedDb = _samplePopulatedDb('dark').copyWith(
+        control: enrolledControl,
+      );
+      final kBoardDark = await mountScene(
+        sceneId: '37-v21-board-dark',
+        size: const Size(1440, 900),
+        db: darkConnectedDb,
+        home: const MainBoardScreen(),
+        plugins: <ZuoyetiePluginManifest>[customCardPlugin],
+      );
+      await _captureToFile(
+        tester,
+        kBoardDark,
+        '37-v21-board-dark-plugin-card.png',
+      );
+
+      // 5. Settings -> Display tab (scrolled to AI 完成顺序建议 toggle)
+      final kSettingsDisplay = await mountScene(
+        sceneId: '39-v21-settings-display',
+        size: const Size(1440, 900),
+        db: lightConnectedDb,
+        home: const Scaffold(
+          body: Center(child: SettingsDialog(initialTab: 0)),
+        ),
+      );
+      final aiSwitch = find.byKey(const ValueKey('settings-show-ai-order'));
+      if (aiSwitch.evaluate().isNotEmpty) {
+        await tester.ensureVisible(aiSwitch);
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      await _captureToFile(
+        tester,
+        kSettingsDisplay,
+        '39-v21-settings-display.png',
+      );
+
+      // 6. Settings -> About & Update tab (standalone mode showing Gitee / GitHub update source selector)
+      final kSettingsAbout = await mountScene(
+        sceneId: '40-v21-settings-about',
+        size: const Size(1440, 900),
+        db: _samplePopulatedDb('light'),
+        home: const Scaffold(
+          body: Center(child: SettingsDialog(initialTab: 6)),
+        ),
+      );
+      expect(find.byKey(const ValueKey('update-source-auto')), findsOneWidget);
+      expect(find.byKey(const ValueKey('update-source-gitee')), findsOneWidget);
+      expect(find.byKey(const ValueKey('update-source-github')), findsOneWidget);
+      await _captureToFile(
+        tester,
+        kSettingsAbout,
+        '40-v21-settings-about-gitee.png',
+      );
+
       await tester.pumpWidget(const SizedBox.shrink());
     },
     skip: !enabled,

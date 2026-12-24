@@ -14,8 +14,11 @@ import 'package:zuoyetie/application/providers/homework_controller.dart';
 import 'package:zuoyetie/application/providers/plugin_controller.dart';
 import 'package:zuoyetie/core/constants/subjects.dart';
 import 'package:zuoyetie/core/theme/app_theme.dart';
+import 'package:zuoyetie/core/theme/theme_canvas.dart';
 import 'package:zuoyetie/core/theme/theme_pack.dart';
+import 'package:zuoyetie/core/theme/zuoyetie_tokens.dart';
 import 'package:zuoyetie/core/utils/qr_code_encoder.dart';
+import 'package:zuoyetie/presentation/widgets/plugins/plugin_style_utils.dart';
 import 'package:zuoyetie/data/plugins/plugin_repository.dart';
 import 'package:zuoyetie/data/repositories/central_control_repository.dart';
 import 'package:zuoyetie/data/repositories/signed_update_repository.dart';
@@ -457,6 +460,42 @@ void main() {
       expect(allowed.boardCards.first.placement, 'last');
     });
 
+    test('PluginStyleUtils & ThemeCanvas compile custom-board-card example style and circle art layers', () {
+      final rawManifest = jsonDecode(
+        File('plugins-sdk/examples/custom-board-card/manifest.json')
+            .readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final manifest = ZuoyetiePluginManifest.fromJson(rawManifest);
+      expect(manifest, isNotNull);
+      expect(manifest!.boardCards, hasLength(1));
+
+      final card = manifest.boardCards.first;
+      final layers = ThemeCanvas.tryParseLayers(card.artBack);
+      expect(
+        layers,
+        hasLength(2),
+        reason: 'circle shorthand layers in custom-board-card artBack must compile',
+      );
+
+      final theme = AppTheme.build('light');
+      final tokens = theme.extension<ZuoyetieTokens>()!;
+      final deco = PluginStyleUtils.buildBoxDecoration(card.style, tokens);
+      expect(
+        deco.gradient,
+        isA<LinearGradient>(),
+        reason: 'Map-form gradient {type, begin, end, colors} must compile',
+      );
+      expect(
+        (deco.gradient! as LinearGradient).colors,
+        hasLength(2),
+      );
+      expect(
+        deco.boxShadow,
+        isNotEmpty,
+        reason: 'Map-form shadow {color, blur, dy} must compile',
+      );
+    });
+
     test('BoardLptBalancer places extra plugin cards into balanced columns', () {
       final layout = BoardLptBalancer.balance(
         dayMap: const <String, List<HomeworkItem>>{
@@ -699,8 +738,13 @@ void main() {
     );
 
     testWidgets(
-      'MobileAccessQrDialog requests QR ticket, switches role, and revokes unclaimed ticket on close',
+      'MobileAccessQrDialog requests QR ticket, switches role, fits 900x600 without overflow, and revokes unclaimed ticket on close',
       (tester) async {
+        tester.view.physicalSize = const Size(900, 600);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
         final fakeCentral = _FakeCentralRepo();
         const db = HomeworkDb(
           control: CentralControlConfig(

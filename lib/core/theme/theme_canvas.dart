@@ -26,17 +26,98 @@ class ThemeCanvas {
 
   /// Safely compiles arbitrary declarative vector layers for plugin cards/widgets
   /// while enforcing the same node/segment/depth caps as theme packs.
+  /// Also accepts plugin-friendly shorthands like `type: 'circle'` (`cx`/`cy`/`r`)
+  /// and CSS `#RGB` / `rgba(...)` color strings.
   static List<ArtLayer> tryParseLayers(dynamic raw, {int maxCopies = 16}) {
     if (raw is! List || raw.isEmpty) return const <ArtLayer>[];
+    final normalized = <Map<String, dynamic>>[
+      for (final item in raw)
+        if (item is Map) _normalizePluginLayer(Map<String, dynamic>.from(item)),
+    ];
+    if (normalized.isEmpty) return const <ArtLayer>[];
+    final cap = maxCopies.clamp(1, 16);
     try {
       return _Compiler().layers(
-        <String, dynamic>{'layers': raw},
+        <String, dynamic>{'layers': normalized},
         'layers',
-        copies: maxCopies.clamp(1, 16),
+        copies: cap,
       );
     } catch (_) {
-      return const <ArtLayer>[];
+      // Fallback: keep valid layers even if one optional layer is malformed.
+      final compiler = _Compiler();
+      final out = <ArtLayer>[];
+      for (final item in normalized) {
+        try {
+          out.addAll(
+            compiler.layers(
+              <String, dynamic>{'layers': <dynamic>[item]},
+              'layers',
+              copies: cap,
+            ),
+          );
+        } catch (_) {}
+      }
+      return out;
     }
+  }
+
+  static String? _normalizePluginColor(dynamic raw) {
+    if (raw is! String) return null;
+    final s = raw.trim();
+    if (RegExp(r'^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$').hasMatch(s)) return s;
+    if (RegExp(r'^#[0-9a-fA-F]{3}$').hasMatch(s)) {
+      return '#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}';
+    }
+    final m = RegExp(
+      r'^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*([0-9]*\.?[0-9]+))?\s*\)$',
+      caseSensitive: false,
+    ).firstMatch(s);
+    if (m != null) {
+      String hx(int v) => v.clamp(0, 255).toRadixString(16).padLeft(2, '0');
+      final r = int.parse(m.group(1)!);
+      final g = int.parse(m.group(2)!);
+      final b = int.parse(m.group(3)!);
+      final a = m.group(4) != null
+          ? ((double.tryParse(m.group(4)!) ?? 1.0).clamp(0.0, 1.0) * 255).round()
+          : 255;
+      return '#${hx(a)}${hx(r)}${hx(g)}${hx(b)}';
+    }
+    return null;
+  }
+
+  static Map<String, dynamic> _normalizePluginLayer(Map<String, dynamic> src) {
+    final out = Map<String, dynamic>.from(src);
+    if (out['type'] == 'circle') {
+      final r = (out.remove('r') as num?)?.toDouble() ??
+          ((out['width'] as num?)?.toDouble() ?? 40.0) / 2.0;
+      final safeR = r > 0 ? r : 1.0;
+      final cx = (out.remove('cx') as num?)?.toDouble();
+      final cy = (out.remove('cy') as num?)?.toDouble();
+      out['type'] = 'ellipse';
+      if (cx != null) out['x'] = cx - safeR;
+      if (cy != null) out['y'] = cy - safeR;
+      out['width'] = safeR * 2.0;
+      out['height'] = safeR * 2.0;
+    }
+    if (out['fill'] is String) {
+      final norm = _normalizePluginColor(out['fill']);
+      if (norm != null) out['fill'] = norm;
+    } else if (out['fill'] is List) {
+      out['fill'] = [
+        for (final c in out['fill'] as List) _normalizePluginColor(c) ?? c,
+      ];
+    }
+    if (out['stroke'] is String) {
+      final norm = _normalizePluginColor(out['stroke']);
+      if (norm != null) out['stroke'] = norm;
+    }
+    if (out['children'] is List) {
+      out['children'] = [
+        for (final c in out['children'] as List)
+          if (c is Map) _normalizePluginLayer(Map<String, dynamic>.from(c)),
+      ];
+    }
+    return out;
   }
 
   factory ThemeCanvas.parse(LayerFields data) {

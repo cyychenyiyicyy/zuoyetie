@@ -509,7 +509,7 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
         color: color,
         height:
             PluginStyleUtils.parseDouble(
-              n.props['lineHeight'],
+              n.props['lineHeight'] ?? n.props['height'],
               min: 0.9,
               max: 3.0,
             ) ??
@@ -583,15 +583,30 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
       child = _renderNode(context, n.children.first, '$path.b0');
     } else if (n.children.length > 1) {
       if ((style['direction'] ?? '').toString() == 'row') {
+        final hasMainAlign =
+            style['mainAxisAlignment'] != null || style['justify'] != null;
+        final hasFlexChild = n.children.any((c) => c.props['flex'] is num);
         child = Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisSize:
+              (hasMainAlign || hasFlexChild) ? MainAxisSize.max : MainAxisSize.min,
+          mainAxisAlignment: PluginStyleUtils.parseMainAxisAlignment(
+            style['mainAxisAlignment'] ?? style['justify'],
+          ),
           crossAxisAlignment: PluginStyleUtils.parseCrossAxisAlignment(
-            style['crossAxisAlignment'],
+            style['crossAxisAlignment'] ?? style['align'],
             fallback: CrossAxisAlignment.center,
           ),
           children: <Widget>[
             for (var i = 0; i < n.children.length; i++) ...<Widget>[
-              _renderNode(context, n.children[i], '$path.b$i'),
+              if (n.children[i].props['flex'] is num)
+                Expanded(
+                  flex: (n.children[i].props['flex'] as num)
+                      .toInt()
+                      .clamp(1, 20),
+                  child: _renderNode(context, n.children[i], '$path.b$i'),
+                )
+              else
+                _renderNode(context, n.children[i], '$path.b$i'),
               if (i < n.children.length - 1 && gap > 0) SizedBox(width: gap),
             ],
           ],
@@ -748,18 +763,27 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
         PluginStyleUtils.parseDouble(n.props['height'], min: 16, max: 1200) ??
         120.0;
     final radius = PluginStyleUtils.parseBorderRadius(n.props['radius']);
-    final surface = SizedBox(
-      width: width,
-      height: height,
-      child: ArtSurface(
-        layers: layers,
-        view: Size(vw, vh),
-        bindings: <String, String>{
-          'date': ZuoyetieDateUtils.formatDisplay(widget.activeDate),
-          'subjects': widget.db.dayMap(widget.activeDate).length.toString(),
-          'total': widget.db.totalCountForDate(widget.activeDate).toString(),
-        },
-      ),
+    final surface = LayoutBuilder(
+      builder: (_, constraints) {
+        final resolvedWidth =
+            width ??
+            (constraints.hasBoundedWidth && constraints.maxWidth > 0
+                ? constraints.maxWidth
+                : vw.clamp(32.0, 480.0));
+        return SizedBox(
+          width: resolvedWidth,
+          height: height,
+          child: ArtSurface(
+            layers: layers,
+            view: Size(vw, vh),
+            bindings: <String, String>{
+              'date': ZuoyetieDateUtils.formatDisplay(widget.activeDate),
+              'subjects': widget.db.dayMap(widget.activeDate).length.toString(),
+              'total': widget.db.totalCountForDate(widget.activeDate).toString(),
+            },
+          ),
+        );
+      },
     );
     return radius == BorderRadius.zero
         ? surface
@@ -1888,6 +1912,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
     final bg = PluginStyleUtils.parseColor(props['background'], t) ?? defaultBg;
     final fg = PluginStyleUtils.parseColor(props['color'], t) ?? defaultFg;
     final borderColor = PluginStyleUtils.parseColor(props['borderColor'], t);
+    final borderWidth =
+        PluginStyleUtils.parseDouble(props['borderWidth'], min: 0.5, max: 6) ??
+        1.0;
     final radius = PluginStyleUtils.parseBorderRadius(
       props['radius'],
       fallback: 999,
@@ -1904,7 +1931,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: radius,
-        border: borderColor != null ? Border.all(color: borderColor) : null,
+        border: borderColor != null
+            ? Border.all(color: borderColor, width: borderWidth)
+            : null,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

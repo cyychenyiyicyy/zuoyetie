@@ -236,9 +236,37 @@ class PluginBoardCardWidget extends StatelessWidget {
         ? stacked
         : ClipRRect(borderRadius: radius, child: stacked);
 
+    final cardWidth = PluginStyleUtils.parseDouble(
+      style['width'],
+      min: 60,
+      max: 2400,
+    );
+    final cardHeight = PluginStyleUtils.parseDouble(
+      style['height'],
+      min: 32,
+      max: 1600,
+    );
+    final minHeight =
+        PluginStyleUtils.parseDouble(style['minHeight'], min: 0, max: 1600) ??
+        (contentChildren.isEmpty && (backLayers.isNotEmpty || frontLayers.isNotEmpty)
+            ? 120.0
+            : 0.0);
+    final maxHeight =
+        PluginStyleUtils.parseDouble(style['maxHeight'], min: 32, max: 1600) ??
+        double.infinity;
+
     return RepaintBoundary(
       key: ValueKey<String>('plugin-board-card-${entry.cardKey}'),
-      child: Container(decoration: decoration, child: clipped),
+      child: Container(
+        width: cardWidth,
+        height: cardHeight,
+        constraints: BoxConstraints(
+          minHeight: minHeight,
+          maxHeight: maxHeight,
+        ),
+        decoration: decoration,
+        child: clipped,
+      ),
     );
   }
 }

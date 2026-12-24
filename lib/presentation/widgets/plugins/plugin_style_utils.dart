@@ -201,28 +201,95 @@ class PluginStyleUtils {
   }
 
   static Gradient? parseGradient(
-    dynamic rawColors,
+    dynamic rawGradient,
     ZuoyetieTokens t, {
     double angleDeg = 135,
     bool radial = false,
   }) {
-    if (rawColors is! List || rawColors.length < 2) return null;
+    List<dynamic>? rawColors;
+    List<double>? stops;
+    var isRadial = radial;
+    Alignment? explicitBegin;
+    Alignment? explicitEnd;
+    Alignment? explicitCenter;
+    var radialRadius = 0.9;
+    var resolvedAngle = angleDeg;
+
+    if (rawGradient is List) {
+      rawColors = rawGradient;
+    } else if (rawGradient is Map) {
+      final rawC = rawGradient['colors'];
+      if (rawC is List) rawColors = rawC;
+      final typeStr = (rawGradient['type'] ?? '').toString().trim().toLowerCase();
+      if (typeStr == 'radial' || rawGradient['radial'] == true) {
+        isRadial = true;
+      }
+      final mapAngle = parseDouble(rawGradient['angle'], min: -360, max: 360);
+      if (mapAngle != null) resolvedAngle = mapAngle;
+      if (rawGradient['begin'] != null) {
+        explicitBegin = parseAlignment(
+          rawGradient['begin'],
+          fallback: Alignment.topLeft,
+        );
+      }
+      if (rawGradient['end'] != null) {
+        explicitEnd = parseAlignment(
+          rawGradient['end'],
+          fallback: Alignment.bottomRight,
+        );
+      }
+      if (rawGradient['center'] != null) {
+        explicitCenter = parseAlignment(
+          rawGradient['center'],
+          fallback: Alignment.center,
+        );
+      }
+      final mapRadius = parseDouble(rawGradient['radius'], min: 0.1, max: 3.0);
+      if (mapRadius != null) radialRadius = mapRadius;
+      if (rawGradient['stops'] is List) {
+        final parsedStops = <double>[
+          for (final s in rawGradient['stops'] as List)
+            if (parseDouble(s, min: 0, max: 1) != null)
+              parseDouble(s, min: 0, max: 1)!,
+        ];
+        if (parsedStops.length >= 2) stops = parsedStops;
+      }
+    }
+
+    if (rawColors == null || rawColors.length < 2) return null;
     final colors = <Color>[];
     for (final c in rawColors.take(12)) {
       final parsed = parseColor(c, t);
       if (parsed != null) colors.add(parsed);
     }
     if (colors.length < 2) return null;
-    if (radial) {
-      return RadialGradient(colors: colors, radius: 0.9);
+    final validStops = (stops != null && stops.length == colors.length)
+        ? stops
+        : null;
+    if (isRadial) {
+      return RadialGradient(
+        center: explicitCenter ?? Alignment.center,
+        radius: radialRadius,
+        colors: colors,
+        stops: validStops,
+      );
     }
-    final rad = angleDeg * math.pi / 180.0;
+    if (explicitBegin != null || explicitEnd != null) {
+      return LinearGradient(
+        begin: explicitBegin ?? Alignment.topLeft,
+        end: explicitEnd ?? Alignment.bottomRight,
+        colors: colors,
+        stops: validStops,
+      );
+    }
+    final rad = resolvedAngle * math.pi / 180.0;
     final dx = math.cos(rad);
     final dy = math.sin(rad);
     return LinearGradient(
       begin: Alignment(-dx, -dy),
       end: Alignment(dx, dy),
       colors: colors,
+      stops: validStops,
     );
   }
 
@@ -398,14 +465,50 @@ class PluginStyleUtils {
       style['radius'] ?? style['borderRadius'],
       fallback: defaultRadius,
     );
+    final shadows = <BoxShadow>[];
+    final rawShadow = style['shadow'];
+    void addShadowMap(Map<dynamic, dynamic> m) {
+      final blur = parseDouble(m['blur'] ?? m['blurRadius'], min: 0, max: 64) ?? 0;
+      final spread = parseDouble(m['spread'] ?? m['spreadRadius'], min: -16, max: 32) ?? 0;
+      if (blur <= 0 && spread <= 0) return;
+      final color =
+          parseColor(m['color'], t) ??
+          Colors.black.withValues(alpha: t.isDark ? 0.34 : 0.14);
+      final dx = parseDouble(m['dx'] ?? m['offsetX'], min: -32, max: 32) ?? 0;
+      final dy = parseDouble(m['dy'] ?? m['offsetY'], min: -32, max: 32) ?? 4;
+      shadows.add(
+        BoxShadow(
+          color: color,
+          blurRadius: blur,
+          spreadRadius: spread,
+          offset: Offset(dx, dy),
+        ),
+      );
+    }
+    if (rawShadow is Map) {
+      addShadowMap(rawShadow);
+    } else if (rawShadow is List) {
+      for (final item in rawShadow.take(4)) {
+        if (item is Map) addShadowMap(item);
+      }
+    }
     final shadowBlur = parseDouble(style['shadowBlur'], min: 0, max: 64) ?? 0;
-    final shadowColor =
-        parseColor(style['shadowColor'], t) ??
-        Colors.black.withValues(alpha: t.isDark ? 0.34 : 0.14);
-    final shadowOffsetX =
-        parseDouble(style['shadowOffsetX'], min: -32, max: 32) ?? 0;
-    final shadowOffsetY =
-        parseDouble(style['shadowOffsetY'], min: -32, max: 32) ?? 4;
+    if (shadows.isEmpty && shadowBlur > 0) {
+      final shadowColor =
+          parseColor(style['shadowColor'], t) ??
+          Colors.black.withValues(alpha: t.isDark ? 0.34 : 0.14);
+      final shadowOffsetX =
+          parseDouble(style['shadowOffsetX'], min: -32, max: 32) ?? 0;
+      final shadowOffsetY =
+          parseDouble(style['shadowOffsetY'], min: -32, max: 32) ?? 4;
+      shadows.add(
+        BoxShadow(
+          color: shadowColor,
+          blurRadius: shadowBlur,
+          offset: Offset(shadowOffsetX, shadowOffsetY),
+        ),
+      );
+    }
 
     final imgProvider = resolveImage(
       style['backgroundImage']?.toString(),
@@ -421,15 +524,7 @@ class PluginStyleUtils {
       border: borderColor != null && borderWidth > 0
           ? Border.all(color: borderColor, width: borderWidth)
           : null,
-      boxShadow: shadowBlur > 0
-          ? <BoxShadow>[
-              BoxShadow(
-                color: shadowColor,
-                blurRadius: shadowBlur,
-                offset: Offset(shadowOffsetX, shadowOffsetY),
-              ),
-            ]
-          : null,
+      boxShadow: shadows.isNotEmpty ? shadows : null,
       image: imgProvider != null
           ? DecorationImage(
               image: imgProvider,
