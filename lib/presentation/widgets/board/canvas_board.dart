@@ -25,6 +25,7 @@ class CanvasBoard extends StatelessWidget {
     required this.hot,
     required this.empty,
     this.suggestion,
+    this.extraCards = const <Widget>[],
   });
   final HomeworkDb db;
   final String date;
@@ -33,6 +34,7 @@ class CanvasBoard extends StatelessWidget {
   final String? hot;
   final Widget empty;
   final Widget? suggestion;
+  final List<Widget> extraCards;
 
   @override
   Widget build(BuildContext context) {
@@ -75,6 +77,7 @@ class CanvasBoard extends StatelessWidget {
                               hot: hot == s.id,
                               onTap: () => open(s.id),
                             ),
+                          ...extraCards,
                         ],
                       ),
               ),

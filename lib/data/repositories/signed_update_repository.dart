@@ -38,7 +38,27 @@ class SignedUpdateRepository implements UpdateRepository {
     'User-Agent': 'Zuoyetie-Updater/${AppConstants.appVersion}',
   };
 
-  /// Builds ordered download URL candidates (custom mirror -> built-in mirrors -> direct GitHub).
+  static const Map<String, String> _giteeHeaders = <String, String>{
+    'Accept': 'application/json',
+    'User-Agent': 'Zuoyetie-Updater/${AppConstants.appVersion}',
+  };
+
+  static bool isGithubUrl(String url) {
+    final uri = Uri.tryParse(url.trim());
+    final host = uri?.host.toLowerCase() ?? '';
+    return host == 'github.com' ||
+        host.endsWith('.github.com') ||
+        host.endsWith('.githubusercontent.com');
+  }
+
+  static bool isGiteeUrl(String url) {
+    final uri = Uri.tryParse(url.trim());
+    final host = uri?.host.toLowerCase() ?? '';
+    return host == 'gitee.com' || host.endsWith('.gitee.com');
+  }
+
+  /// Builds ordered download URL candidates (Gitee direct; or for GitHub:
+  /// custom mirror -> built-in mirrors -> direct GitHub).
   static List<({String label, String url})> buildCandidateUrls(
     String rawUrl, {
     required bool useMirror,
@@ -46,9 +66,14 @@ class SignedUpdateRepository implements UpdateRepository {
   }) {
     final cleanRaw = rawUrl.trim();
     if (cleanRaw.isEmpty) return const <({String label, String url})>[];
-    if (!useMirror) {
+    if (isGiteeUrl(cleanRaw)) {
       return <({String label, String url})>[
-        (label: 'GitHub 直连', url: cleanRaw),
+        (label: 'Gitee 国内源', url: cleanRaw),
+      ];
+    }
+    if (!useMirror || !isGithubUrl(cleanRaw)) {
+      return <({String label, String url})>[
+        (label: isGithubUrl(cleanRaw) ? 'GitHub 直连' : '直连下载', url: cleanRaw),
       ];
     }
 
@@ -107,29 +132,58 @@ class SignedUpdateRepository implements UpdateRepository {
     bool includePreRelease = false,
     bool useMirror = false,
     String customMirror = '',
+    String source = 'auto',
     String? targetOs,
   }) async {
     try {
-      final releases = await _fetchGithubReleases(
-        useMirror: useMirror,
-        customMirror: customMirror,
-      );
-      if (releases == null || releases.isEmpty) {
-        return const UpdateCheckResult(
+      final os = (targetOs ?? Platform.operatingSystem).toLowerCase();
+      final normalizedSource = source.trim().toLowerCase();
+      final channels = switch (normalizedSource) {
+        'gitee' => const <String>['gitee'],
+        'github' => const <String>['github'],
+        _ => const <String>['gitee', 'github'],
+      };
+
+      _ParsedGithubRelease? selected;
+      var anyChannelConnected = false;
+
+      for (final channel in channels) {
+        final rawList = channel == 'gitee'
+            ? await _fetchGiteeReleases()
+            : await _fetchGithubReleases(
+                useMirror: useMirror,
+                customMirror: customMirror,
+              );
+        if (rawList == null) continue;
+        anyChannelConnected = true;
+        final picked = _pickBestRelease(
+          rawList,
+          includePreRelease: includePreRelease,
+          os: os,
+          sourceName: channel == 'gitee' ? 'Gitee' : 'GitHub',
+          attachGithubFallbacks: channel == 'gitee' && normalizedSource == 'auto',
+        );
+        if (picked != null) {
+          selected = picked;
+          break;
+        }
+      }
+
+      if (!anyChannelConnected) {
+        final targetDesc = switch (normalizedSource) {
+          'gitee' => 'Gitee 发布服务',
+          'github' => 'GitHub 发布服务',
+          _ => 'Gitee / GitHub 发布服务',
+        };
+        return UpdateCheckResult(
           hasUpdate: false,
           signatureVerified: false,
           currentVersion: AppConstants.appVersion,
           latestVersion: AppConstants.appVersion,
-          message: '暂时无法连接 GitHub 发布服务，可尝试切换加速下载开关后重试',
+          message: '暂时无法连接$targetDesc，请检查网络或切换更新源后重试',
         );
       }
 
-      final os = (targetOs ?? Platform.operatingSystem).toLowerCase();
-      final selected = _pickBestRelease(
-        releases,
-        includePreRelease: includePreRelease,
-        os: os,
-      );
       if (selected == null) {
         return UpdateCheckResult(
           hasUpdate: false,
@@ -161,6 +215,7 @@ class SignedUpdateRepository implements UpdateRepository {
         currentVersion: AppConstants.appVersion,
         latestVersion: latestVer,
         releaseUrl: selected.htmlUrl,
+        sourceLabel: selected.sourceName,
         isPreRelease: isPreview,
         tagName: selected.tagName,
         releaseNotes: selected.notes,
@@ -219,12 +274,22 @@ class SignedUpdateRepository implements UpdateRepository {
         sendAuth: true,
       ));
     }
-    for (final c in buildCandidateUrls(
-      asset.downloadUrl,
-      useMirror: useMirror,
-      customMirror: customMirror,
-    )) {
-      candidates.add((label: c.label, url: c.url, sendAuth: false));
+    final seenUrls = <String>{};
+    void addDownloadCandidates(String rawUrl) {
+      for (final c in buildCandidateUrls(
+        rawUrl,
+        useMirror: useMirror,
+        customMirror: customMirror,
+      )) {
+        if (seenUrls.add(c.url)) {
+          candidates.add((label: c.label, url: c.url, sendAuth: false));
+        }
+      }
+    }
+
+    addDownloadCandidates(asset.downloadUrl);
+    for (final fb in asset.fallbackDownloadUrls) {
+      addDownloadCandidates(fb);
     }
     if (!preferServerDownload && asset.serverDownloadUrl.trim().isNotEmpty) {
       candidates.add((
@@ -283,12 +348,15 @@ class SignedUpdateRepository implements UpdateRepository {
     String? expectedHex = asset.expectedSha256.trim().isNotEmpty
         ? asset.expectedSha256.trim().toLowerCase()
         : null;
-    if (expectedHex == null && asset.sha256Url.isNotEmpty) {
-      expectedHex = await _fetchExpectedSha256(
-        asset.sha256Url,
-        useMirror: useMirror,
-        customMirror: customMirror,
-      );
+    if (expectedHex == null) {
+      final shaUrls = <String>[
+        if (asset.sha256Url.trim().isNotEmpty) asset.sha256Url.trim(),
+        for (final fb in asset.fallbackSha256Urls)
+          if (fb.trim().isNotEmpty) fb.trim(),
+      ];
+      if (shaUrls.isNotEmpty) {
+        expectedHex = await _fetchExpectedSha256List(shaUrls);
+      }
     }
 
     // F3: Mandatory SHA-256 verification — NEVER allow unsigned/unverified installer through!
@@ -302,17 +370,33 @@ class SignedUpdateRepository implements UpdateRepository {
     }
 
     if (serverSigningPublicKey.isEmpty && !downloadedFromCentral) {
-      final sigRawUrl = '${asset.downloadUrl}.sig';
-      final sigUrls = <String>[
-        sigRawUrl,
-        if (useMirror)
+      final sigUrls = <String>[];
+      final seenSig = <String>{};
+      void addSigUrl(String raw) {
+        final clean = raw.trim();
+        if (clean.isEmpty) return;
+        if (seenSig.add(clean)) sigUrls.add(clean);
+        if (useMirror && isGithubUrl(clean)) {
           for (final c in buildCandidateUrls(
-            sigRawUrl,
+            clean,
             useMirror: true,
             customMirror: customMirror,
-          ))
-            if (c.url != sigRawUrl) c.url,
-      ];
+          )) {
+            if (seenSig.add(c.url)) sigUrls.add(c.url);
+          }
+        }
+      }
+
+      if (asset.sigUrl.trim().isNotEmpty) {
+        addSigUrl(asset.sigUrl);
+      }
+      if (asset.downloadUrl.trim().isNotEmpty &&
+          !isGiteeUrl(asset.downloadUrl)) {
+        addSigUrl('${asset.downloadUrl.trim()}.sig');
+      }
+      for (final fb in asset.fallbackSigUrls) {
+        addSigUrl(fb);
+      }
       var verified = false;
       for (final sigUrl in sigUrls) {
         try {
@@ -334,7 +418,7 @@ class SignedUpdateRepository implements UpdateRepository {
             break;
           }
         } catch (_) {
-          // Try next mirror candidate; Ed25519 signature still enforces pinned releasePublicKey.
+          // Try next channel/mirror candidate; Ed25519 signature still enforces pinned releasePublicKey.
         }
       }
       if (!verified) {
@@ -467,28 +551,48 @@ class SignedUpdateRepository implements UpdateRepository {
     return streamed.headers;
   }
 
-  /// F3: Always fetch `.sha256` directly from GitHub FIRST so a compromised mirror
-  /// cannot serve both a tampered binary AND a matching tampered `.sha256` file.
-  Future<String?> _fetchExpectedSha256(
-    String rawShaUrl, {
-    required bool useMirror,
-    required String customMirror,
-  }) async {
-    final cleanRaw = rawShaUrl.trim();
-    if (cleanRaw.isEmpty) return null;
-    final urls = <String>[cleanRaw];
-    for (final url in urls) {
+  /// F3: Always fetch `.sha256` directly from official Gitee/GitHub URLs (never third-party proxy).
+  Future<String?> _fetchExpectedSha256List(List<String> urls) async {
+    final seen = <String>{};
+    for (final raw in urls) {
+      final url = raw.trim();
+      if (url.isEmpty || !seen.add(url)) continue;
       try {
         final res = await _client
-            .get(Uri.parse(url), headers: _defaultHeaders)
+            .get(
+              Uri.parse(url),
+              headers: isGiteeUrl(url) ? _giteeHeaders : _defaultHeaders,
+            )
             .timeout(const Duration(seconds: 12));
         if (res.statusCode == 200) {
           final m = RegExp(r'\b[a-fA-F0-9]{64}\b').firstMatch(res.body);
           if (m != null) return m.group(0)!.toLowerCase();
         }
       } catch (_) {
-        // Try next candidate
+        // Try next official channel
       }
+    }
+    return null;
+  }
+
+  Future<List<Map<String, dynamic>>?> _fetchGiteeReleases() async {
+    const apiUrl =
+        'https://gitee.com/api/v5/repos/${AppConstants.giteeOwner}/${AppConstants.giteeRepo}/releases?page=1&per_page=15&direction=desc';
+    try {
+      final res = await _client
+          .get(Uri.parse(apiUrl), headers: _giteeHeaders)
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is List<dynamic>) {
+          return decoded
+              .whereType<Map<dynamic, dynamic>>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+      }
+    } catch (_) {
+      // Allow auto fallback to GitHub
     }
     return null;
   }
@@ -526,13 +630,20 @@ class SignedUpdateRepository implements UpdateRepository {
     List<Map<String, dynamic>> rawReleases, {
     required bool includePreRelease,
     required String os,
+    String sourceName = 'GitHub',
+    bool attachGithubFallbacks = false,
   }) {
     final candidates = <_ParsedGithubRelease>[];
     for (final rel in rawReleases) {
       if (rel['draft'] == true) continue;
       final isPre = rel['prerelease'] == true;
       if (!includePreRelease && isPre) continue;
-      final parsed = _parseGithubRelease(rel, os: os);
+      final parsed = _parseGithubRelease(
+        rel,
+        os: os,
+        sourceName: sourceName,
+        attachGithubFallbacks: attachGithubFallbacks,
+      );
       if (parsed != null) candidates.add(parsed);
     }
     if (candidates.isEmpty) return null;
@@ -551,13 +662,21 @@ class SignedUpdateRepository implements UpdateRepository {
   _ParsedGithubRelease? _parseGithubRelease(
     Map<String, dynamic> rel, {
     required String os,
+    String sourceName = 'GitHub',
+    bool attachGithubFallbacks = false,
   }) {
     final tagName = (rel['tag_name'] ?? '').toString().trim();
     if (tagName.isEmpty) return null;
     final isPre = rel['prerelease'] == true;
-    final htmlUrl = (rel['html_url'] ?? '').toString().trim();
+    var htmlUrl = (rel['html_url'] ?? '').toString().trim();
+    if (htmlUrl.isEmpty && sourceName == 'Gitee') {
+      htmlUrl =
+          'https://gitee.com/${AppConstants.giteeOwner}/${AppConstants.giteeRepo}/releases/tag/${Uri.encodeComponent(tagName)}';
+    }
     final notes = (rel['body'] ?? '').toString().trim();
-    final publishedAt = (rel['published_at'] ?? '').toString().trim();
+    final publishedAt = (rel['published_at'] ?? rel['created_at'] ?? '')
+        .toString()
+        .trim();
 
     final rawAssets = rel['assets'] is List<dynamic>
         ? (rel['assets'] as List<dynamic>)
@@ -567,20 +686,32 @@ class SignedUpdateRepository implements UpdateRepository {
         : const <Map<String, dynamic>>[];
 
     final shaByName = <String, String>{};
+    final sigByName = <String, String>{};
     for (final a in rawAssets) {
       final name = (a['name'] ?? '').toString().trim();
       final url = (a['browser_download_url'] ?? '').toString().trim();
-      if (name.endsWith('.sha256') && url.isNotEmpty) {
+      if (url.isEmpty) continue;
+      if (name.endsWith('.sha256')) {
         shaByName[name.substring(0, name.length - 7)] = url;
+      } else if (name.endsWith('.sig')) {
+        sigByName[name.substring(0, name.length - 4)] = url;
       }
     }
+
+    final ghBase =
+        'https://github.com/${AppConstants.githubOwner}/${AppConstants.githubRepo}/releases/download/${Uri.encodeComponent(tagName)}';
 
     final platformAssets = <UpdateReleaseAsset>[];
     for (final a in rawAssets) {
       final name = (a['name'] ?? '').toString().trim();
       final url = (a['browser_download_url'] ?? '').toString().trim();
       final size = (a['size'] as num?)?.toInt() ?? 0;
-      if (name.isEmpty || url.isEmpty || name.endsWith('.sha256')) continue;
+      if (name.isEmpty ||
+          url.isEmpty ||
+          name.endsWith('.sha256') ||
+          name.endsWith('.sig')) {
+        continue;
+      }
       final lower = name.toLowerCase();
       if (lower.contains('screenshot') || lower.contains('-ui-')) continue;
 
@@ -588,12 +719,24 @@ class SignedUpdateRepository implements UpdateRepository {
           ? lower.contains('windows') && lower.endsWith('.zip')
           : os == 'linux' && lower.endsWith('.tar.gz');
       if (!matchesOs || !shaByName.containsKey(name)) continue;
+      final ghAssetUrl = '$ghBase/${Uri.encodeComponent(name)}';
       platformAssets.add(
         UpdateReleaseAsset(
           name: name,
           downloadUrl: url,
           size: size,
           sha256Url: shaByName[name] ?? '',
+          sigUrl: sigByName[name] ?? (isGithubUrl(url) ? '$url.sig' : ''),
+          sourceLabel: sourceName,
+          fallbackDownloadUrls: attachGithubFallbacks
+              ? <String>[ghAssetUrl]
+              : const <String>[],
+          fallbackSha256Urls: attachGithubFallbacks
+              ? <String>['$ghAssetUrl.sha256']
+              : const <String>[],
+          fallbackSigUrls: attachGithubFallbacks
+              ? <String>['$ghAssetUrl.sig']
+              : const <String>[],
         ),
       );
     }
@@ -625,6 +768,7 @@ class SignedUpdateRepository implements UpdateRepository {
       htmlUrl: htmlUrl,
       notes: notes,
       publishedAt: publishedAt,
+      sourceName: sourceName,
       platformAssets: platformAssets,
     );
   }
@@ -720,6 +864,7 @@ class _ParsedGithubRelease {
     required this.notes,
     required this.publishedAt,
     required this.platformAssets,
+    this.sourceName = 'GitHub',
   });
 
   final String tagName;
@@ -729,5 +874,6 @@ class _ParsedGithubRelease {
   final String htmlUrl;
   final String notes;
   final String publishedAt;
+  final String sourceName;
   final List<UpdateReleaseAsset> platformAssets;
 }

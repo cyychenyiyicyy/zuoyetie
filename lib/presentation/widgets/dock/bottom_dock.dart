@@ -60,10 +60,14 @@ class BottomDock extends StatelessWidget {
     this.onTapPluginButton,
     this.pluginCapsules = const <ResolvedDockCapsule>[],
     this.onTapPluginCapsule,
+    this.showMobileAccess = false,
+    this.onOpenMobileAccess,
   });
 
   final bool readOnly;
   final bool showWindowTools;
+  final bool showMobileAccess;
+  final VoidCallback? onOpenMobileAccess;
   final BoardMode mode;
   final ValueChanged<BoardMode> onChangeMode;
   final List<RegisteredDockPage> pluginPages;
@@ -477,6 +481,14 @@ class BottomDock extends StatelessWidget {
 
                                       onTap: onToggleMiniMode,
                                     ),
+                                  if (showMobileAccess &&
+                                      onOpenMobileAccess != null)
+                                    _DockToolButton(
+                                      key: const ValueKey('dock-mobile-access'),
+                                      icon: Icons.qr_code_2_rounded,
+                                      label: '手机访问',
+                                      onTap: onOpenMobileAccess!,
+                                    ),
                                   if (!isCheckin && !readOnly)
                                     const _DockSeparator(),
                                   if (!isCheckin && !readOnly)
@@ -740,6 +752,7 @@ class _DockIconOnlyBtn extends StatelessWidget {
 
 class _DockToolButton extends StatelessWidget {
   const _DockToolButton({
+    super.key,
     required this.icon,
     required this.label,
     required this.onTap,

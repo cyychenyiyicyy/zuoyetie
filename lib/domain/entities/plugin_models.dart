@@ -425,6 +425,139 @@ class PluginDockCapsuleSpec {
   };
 }
 
+/// A custom board card registered by a plugin into the main homework board
+/// (similar to the AI completion order suggestion card, with full visual freedom).
+class PluginBoardCardSpec {
+  const PluginBoardCardSpec({
+    required this.id,
+    this.title = '',
+    this.icon = '',
+    this.placement = 'lightest',
+    this.weight = 5.5,
+    this.maxSubjects = 0,
+    this.showWhenEmpty = false,
+    this.scrollable = true,
+    this.visible = true,
+    this.style = const <String, dynamic>{},
+    this.artBack = const <Map<String, dynamic>>[],
+    this.artFront = const <Map<String, dynamic>>[],
+    this.artViewBox = const <double>[400, 240],
+    this.body,
+    this.actionId,
+    this.actionParams = const <String, dynamic>{},
+    this.modalTitle,
+    this.modalBody,
+  });
+
+  final String id;
+  final String title;
+  final String icon;
+  final String placement; // 'lightest' | 'first' | 'last'
+  final double weight; // 2.0 .. 14.0
+  final int maxSubjects; // 0 = no limit
+  final bool showWhenEmpty;
+  final bool scrollable;
+  final bool visible;
+  final Map<String, dynamic> style;
+  final List<Map<String, dynamic>> artBack;
+  final List<Map<String, dynamic>> artFront;
+  final List<double> artViewBox;
+  final PluginUiNode? body;
+  final String? actionId;
+  final Map<String, dynamic> actionParams;
+  final String? modalTitle;
+  final PluginUiNode? modalBody;
+
+  int get flexWeight => (weight.clamp(2.0, 14.0) * 10).round();
+
+  static List<Map<String, dynamic>> _parseArtList(dynamic raw) {
+    if (raw is! List) return const <Map<String, dynamic>>[];
+    return <Map<String, dynamic>>[
+      for (final item in raw)
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+
+  static List<double> _parseViewBox(dynamic raw) {
+    if (raw is List && raw.length >= 2 && raw[0] is num && raw[1] is num) {
+      final w = (raw[0] as num).toDouble();
+      final h = (raw[1] as num).toDouble();
+      if (w.isFinite && h.isFinite && w >= 16 && h >= 16) {
+        return <double>[w.clamp(16, 4096), h.clamp(16, 4096)];
+      }
+    }
+    return const <double>[400, 240];
+  }
+
+  factory PluginBoardCardSpec.fromJson(dynamic raw) {
+    final m = raw is Map ? raw : const <String, dynamic>{};
+    final rawStyle = m['style'];
+    final rawParams = m['actionParams'];
+    final rawPlacement = (m['placement'] ?? 'lightest').toString().trim();
+    final placement = switch (rawPlacement) {
+      'first' || 'last' || 'lightest' => rawPlacement,
+      _ => 'lightest',
+    };
+    final rawWeight = m['weight'];
+    final weight = rawWeight is num && rawWeight.isFinite
+        ? rawWeight.toDouble().clamp(2.0, 14.0)
+        : 5.5;
+    final rawMaxSub = m['maxSubjects'];
+    final maxSubjects = rawMaxSub is num
+        ? rawMaxSub.toInt().clamp(0, 50)
+        : 0;
+    return PluginBoardCardSpec(
+      id: (m['id'] ?? '').toString().trim(),
+      title: (m['title'] ?? '').toString().trim(),
+      icon: (m['icon'] ?? '').toString().trim(),
+      placement: placement,
+      weight: weight,
+      maxSubjects: maxSubjects,
+      showWhenEmpty: m['showWhenEmpty'] == true,
+      scrollable: m['scrollable'] != false,
+      visible: m['visible'] != false,
+      style: rawStyle is Map
+          ? Map<String, dynamic>.from(rawStyle)
+          : const <String, dynamic>{},
+      artBack: _parseArtList(m['artBack']),
+      artFront: _parseArtList(m['artFront']),
+      artViewBox: _parseViewBox(m['artViewBox']),
+      body: m['body'] != null ? PluginUiNode.fromJson(m['body']) : null,
+      actionId: m['actionId']?.toString().trim(),
+      actionParams: rawParams is Map
+          ? Map<String, dynamic>.from(rawParams)
+          : const <String, dynamic>{},
+      modalTitle: m['modalTitle']?.toString(),
+      modalBody: m['modalBody'] != null
+          ? PluginUiNode.fromJson(m['modalBody'])
+          : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    if (title.isNotEmpty) 'title': title,
+    if (icon.isNotEmpty) 'icon': icon,
+    if (placement != 'lightest') 'placement': placement,
+    if (weight != 5.5) 'weight': weight,
+    if (maxSubjects > 0) 'maxSubjects': maxSubjects,
+    if (showWhenEmpty) 'showWhenEmpty': showWhenEmpty,
+    if (!scrollable) 'scrollable': scrollable,
+    if (!visible) 'visible': visible,
+    if (style.isNotEmpty) 'style': style,
+    if (artBack.isNotEmpty) 'artBack': artBack,
+    if (artFront.isNotEmpty) 'artFront': artFront,
+    if (artViewBox.length >= 2 &&
+        (artViewBox[0] != 400 || artViewBox[1] != 240))
+      'artViewBox': artViewBox,
+    if (body != null) 'body': body!.toJson(),
+    if (actionId != null && actionId!.isNotEmpty) 'actionId': actionId,
+    if (actionParams.isNotEmpty) 'actionParams': actionParams,
+    if (modalTitle != null) 'modalTitle': modalTitle,
+    if (modalBody != null) 'modalBody': modalBody!.toJson(),
+  };
+}
+
 /// Action command returned by a declarative button or external TS/JS runtime.
 class PluginActionResult {
   const PluginActionResult({
@@ -440,6 +573,7 @@ class PluginActionResult {
     this.navigateDate,
     this.pageBodyOverride,
     this.overridePageKey,
+    this.boardCardUpdates = const <String, PluginBoardCardSpec?>{},
   });
 
   final String? notice;
@@ -454,12 +588,45 @@ class PluginActionResult {
   final String? navigateDate;
   final PluginUiNode? pageBodyOverride;
   final String? overridePageKey;
+  final Map<String, PluginBoardCardSpec?> boardCardUpdates;
+
+  static Map<String, PluginBoardCardSpec?> parseBoardCardUpdates(dynamic raw) {
+    if (raw is! Map) return const <String, PluginBoardCardSpec?>{};
+    final validId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$');
+    final out = <String, PluginBoardCardSpec?>{};
+    for (final entry in raw.entries) {
+      final id = entry.key.toString().trim();
+      if (!validId.hasMatch(id)) continue;
+      if (entry.value == null) {
+        out[id] = null;
+      } else if (entry.value is Map) {
+        final merged = <String, dynamic>{
+          ...Map<String, dynamic>.from(entry.value as Map),
+          'id': id,
+        };
+        out[id] = PluginBoardCardSpec.fromJson(merged);
+      }
+      if (out.length >= 8) break;
+    }
+    return out;
+  }
 
   factory PluginActionResult.fromJson(dynamic raw) {
     if (raw is! Map) return const PluginActionResult();
     final patches = raw['settingPatches'];
     final storage = raw['storagePatches'];
     final addHw = raw['addHomework'];
+    final cardUpdates = <String, PluginBoardCardSpec?>{
+      ...parseBoardCardUpdates(raw['boardCardUpdates']),
+    };
+    if (raw['boardCardOverride'] is Map) {
+      final cardMap = Map<String, dynamic>.from(raw['boardCardOverride'] as Map);
+      final cid = (raw['overrideCardId'] ?? cardMap['id'] ?? '').toString().trim();
+      if (RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$').hasMatch(cid)) {
+        cardMap['id'] = cid;
+        cardUpdates[cid] = PluginBoardCardSpec.fromJson(cardMap);
+      }
+    }
     return PluginActionResult(
       notice: raw['notice']?.toString(),
       isError: raw['isError'] == true,
@@ -481,6 +648,7 @@ class PluginActionResult {
           ? PluginUiNode.fromJson(raw['pageBodyOverride'])
           : null,
       overridePageKey: raw['overridePageKey']?.toString(),
+      boardCardUpdates: cardUpdates,
     );
   }
 }
@@ -512,6 +680,7 @@ class ZuoyetiePluginManifest {
     this.dockPages = const <PluginDockPageSpec>[],
     this.dockButtons = const <PluginDockButtonSpec>[],
     this.dockCapsules = const <PluginDockCapsuleSpec>[],
+    this.boardCards = const <PluginBoardCardSpec>[],
     this.settings = const <PluginSettingSpec>[],
     this.runtimeScript,
     this.sourceDir,
@@ -532,6 +701,7 @@ class ZuoyetiePluginManifest {
   final List<PluginDockPageSpec> dockPages;
   final List<PluginDockButtonSpec> dockButtons;
   final List<PluginDockCapsuleSpec> dockCapsules;
+  final List<PluginBoardCardSpec> boardCards;
   final List<PluginSettingSpec> settings;
   final String? runtimeScript;
   final String? sourceDir;
@@ -542,6 +712,7 @@ class ZuoyetiePluginManifest {
   String fullPageKey(String pageId) => '$id::$pageId';
   String fullButtonKey(String buttonId) => '$id::$buttonId';
   String fullCapsuleKey(String capsuleId) => '$id::$capsuleId';
+  String fullBoardCardKey(String cardId) => '$id::$cardId';
 
   /// Section 6: Strict explicit permission check — empty permissions = deny all,
   /// no `*` wildcard, and homework/checkin writes are permanently disallowed.
@@ -619,11 +790,33 @@ class ZuoyetiePluginManifest {
     final validId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$');
     final rawPages = raw['settingsPages'] ?? const <dynamic>[];
     final rawServices = raw['backgroundServices'] ?? const <dynamic>[];
+    final rawBoardCards = raw['boardCards'] ?? const <dynamic>[];
     if (rawPages is! List ||
         rawPages.length > 12 ||
         rawServices is! List ||
-        rawServices.length > 4) {
+        rawServices.length > 4 ||
+        rawBoardCards is! List ||
+        rawBoardCards.length > 8) {
       return null;
+    }
+    if (rawBoardCards.isNotEmpty && !perms.contains('board:widget')) {
+      return null;
+    }
+    final boardCards = <PluginBoardCardSpec>[];
+    for (final item in rawBoardCards) {
+      if (item is! Map || item['id'] is! String) return null;
+      final card = PluginBoardCardSpec.fromJson(item);
+      if (!validId.hasMatch(card.id) ||
+          boardCards.any((c) => c.id == card.id)) {
+        return null;
+      }
+      if (card.body == null &&
+          card.artBack.isEmpty &&
+          card.artFront.isEmpty &&
+          card.title.isEmpty) {
+        return null;
+      }
+      boardCards.add(card);
     }
     if (rawPages.isNotEmpty && !perms.contains('settings:register')) {
       return null;
@@ -685,6 +878,7 @@ class ZuoyetiePluginManifest {
       dockPages: pages,
       dockButtons: buttons,
       dockCapsules: capsules,
+      boardCards: boardCards,
       settings: settings,
       runtimeScript: raw['runtimeScript']?.toString().trim(),
       sourceDir: sourceDir,
@@ -712,6 +906,8 @@ class ZuoyetiePluginManifest {
     'dockPages': dockPages.map((p) => p.toJson()).toList(),
     'dockButtons': dockButtons.map((b) => b.toJson()).toList(),
     'dockCapsules': dockCapsules.map((c) => c.toJson()).toList(),
+    if (boardCards.isNotEmpty)
+      'boardCards': boardCards.map((c) => c.toJson()).toList(),
     'settings': settings.map((s) => s.toJson()).toList(),
     if (runtimeScript != null && runtimeScript!.isNotEmpty)
       'runtimeScript': runtimeScript,

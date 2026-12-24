@@ -1150,17 +1150,22 @@ class HomeworkController extends Notifier<HomeworkState> {
     triggerSync: false,
   );
 
-  Future<void> hideAiOrderToday() async {
+  Future<void> setShowAiOrder(bool enabled) async {
     await _commit(
       state.db.copyWith(
-        aiHidden: AiHiddenMarker(
-          date: state.activeDate,
-          at: DateTime.now().millisecondsSinceEpoch,
-        ),
+        prefs: state.db.prefs.copyWith(showAiOrder: enabled),
+        clearAiHidden: true,
       ),
       triggerSync: false,
     );
+    if (enabled) {
+      _scheduleAiOrderRefresh();
+    } else {
+      _aiOrderTimer?.cancel();
+    }
   }
+
+  Future<void> hideAiOrderToday() => setShowAiOrder(false);
 
   void _startSync() {
     _autoSyncTimer?.cancel();
@@ -1286,8 +1291,8 @@ class HomeworkController extends Notifier<HomeworkState> {
     _aiOrderTimer?.cancel();
     final db = state.db;
     final dk = state.activeDate;
+    if (!db.prefs.showAiOrder) return;
     if (!db.isAiReady('llm')) return;
-    if (db.aiHidden?.date == dk) return;
     final dayMap = db.dayMap(dk);
     final activeSubjects = dayMap.length;
     final total = db.totalCountForDate(dk);
@@ -1297,13 +1302,13 @@ class HomeworkController extends Notifier<HomeworkState> {
 
     _aiOrderTimer = Timer(AppConstants.aiOrderDebounce, () async {
       final freshDb = state.db;
-      if (!freshDb.isAiReady('llm')) return;
+      if (!freshDb.prefs.showAiOrder || !freshDb.isAiReady('llm')) return;
       final cached = await _aiRepo.generateDailyOrder(
         config: freshDb.ai,
         db: freshDb,
         dateKey: dk,
       );
-      if (cached == null) return;
+      if (cached == null || !state.db.prefs.showAiOrder) return;
       final nextOrder = Map<String, AiOrderCache>.from(state.db.aiOrder);
       nextOrder[dk] = cached;
       await _commit(state.db.copyWith(aiOrder: nextOrder), triggerSync: false);

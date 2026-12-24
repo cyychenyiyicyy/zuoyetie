@@ -53,6 +53,7 @@ export const UI_NODE_TYPES = Object.freeze([
   'avatar', 'emptyState', 'badge', 'progress', 'divider', 'button',
   'textInput', 'switchInput', 'sliderInput', 'selectInput', 'checkboxList',
   'homeworkSummary', 'checkinSummary', 'text',
+  'box', 'container', 'hstack', 'vstack', 'stack', 'art', 'canvas', 'icon', 'image',
 ]);
 
 export function definePlugin(manifest) {
@@ -101,6 +102,13 @@ export const ui = {
   homeworkSummary: () => ({ type: 'homeworkSummary' }),
   checkinSummary: () => ({ type: 'checkinSummary' }),
   text: (text, opts = {}) => ({ type: 'text', props: { text, ...opts } }),
+  box: (props, children = []) => ({ type: 'box', props, children }),
+  hstack: (children, props = {}) => ({ type: 'hstack', props, children }),
+  vstack: (children, props = {}) => ({ type: 'vstack', props, children }),
+  stack: (children, props = {}) => ({ type: 'stack', props, children }),
+  art: (layers, props = {}) => ({ type: 'art', props: { layers, ...props } }),
+  icon: (icon, props = {}) => ({ type: 'icon', props: { icon, ...props } }),
+  image: (src, props = {}) => ({ type: 'image', props: { src, ...props } }),
 };
 
 export async function readRuntimeRequest() {
@@ -251,6 +259,19 @@ export function validateManifest(manifest) {
       if (cap.modalBody) checkUiNode(cap.modalBody, `dockCapsules[${i}].modalBody`);
     });
   }
+  checkEntries('boardCards', 8, (card) => {
+    if (!permSet.has('board:widget')) {
+      errors.push('boardCards requires "board:widget" permission');
+    }
+    if (card.icon && !ICON_SET.has(card.icon)) {
+      warnings.push(`boardCards.${card.id}: unknown icon "${card.icon}"`);
+    }
+    if (card.placement && !['lightest', 'first', 'last'].includes(card.placement)) {
+      errors.push(`boardCards.${card.id}: placement must be lightest | first | last`);
+    }
+    if (card.body) checkUiNode(card.body, `boardCards.${card.id}.body`);
+    if (card.modalBody) checkUiNode(card.modalBody, `boardCards.${card.id}.modalBody`);
+  });
   if (Array.isArray(manifest.settings)) {
     manifest.settings.forEach((s, i) => {
       if (!s.key || !s.label) errors.push(`settings[${i}]: key and label are required`);

@@ -51,6 +51,48 @@ class EnrollmentResult {
   final String? error;
 }
 
+class MobileAccessQrInfo {
+  const MobileAccessQrInfo({
+    required this.ticketId,
+    required this.qrUrl,
+    required this.role,
+    required this.readOnlyForced,
+    required this.classId,
+    required this.className,
+    required this.expiresAt,
+    required this.ttlSec,
+    required this.serverTime,
+  });
+
+  final String ticketId;
+  final String qrUrl;
+  final String role; // 'edit' | 'read'
+  final bool readOnlyForced;
+  final String classId;
+  final String className;
+  final int expiresAt;
+  final int ttlSec;
+  final int serverTime;
+}
+
+class MobileAccessQrStatus {
+  const MobileAccessQrStatus({
+    required this.ticketId,
+    required this.status, // 'pending' | 'claimed' | 'expired' | 'revoked'
+    required this.role,
+    required this.expiresAt,
+    required this.claimedAt,
+    required this.canRevokeSession,
+  });
+
+  final String ticketId;
+  final String status;
+  final String role;
+  final int expiresAt;
+  final int claimedAt;
+  final bool canRevokeSession;
+}
+
 class CentralControlRepository {
   CentralControlRepository({http.Client? client})
     : _client = client ?? http.Client();
@@ -717,6 +759,107 @@ class CentralControlRepository {
     }
     if (res.statusCode != 200 && res.statusCode != 401) {
       throw Exception('退出集控失败（HTTP ${res.statusCode}）');
+    }
+  }
+
+  /// Creates a short-lived, single-use mobile QR handoff ticket for this device's class.
+  Future<MobileAccessQrInfo> createMobileAccessQr(
+    CentralControlConfig config, {
+    String role = 'edit',
+    int ttlSec = 120,
+  }) async {
+    final res = await _client
+        .post(
+          Uri.parse('${config.normalizedServerUrl}/api/v1/device/mobile-access'),
+          headers: <String, String>{
+            ..._deviceHeaders(config),
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode(<String, dynamic>{'role': role, 'ttlSec': ttlSec}),
+        )
+        .timeout(const Duration(seconds: 12));
+    if (res.statusCode == 401 || res.statusCode == 403) {
+      throw const DeviceRevokedException();
+    }
+    final body = _decodeJsonMap(res.bodyBytes);
+    if (res.statusCode != 200) {
+      throw Exception(
+        (body['error'] ?? '生成手机访问二维码失败（HTTP ${res.statusCode}）').toString(),
+      );
+    }
+    final qrUrl = (body['qrUrl'] ?? '').toString().trim();
+    final ticketId = (body['ticketId'] ?? '').toString().trim();
+    if (qrUrl.isEmpty || ticketId.isEmpty) {
+      throw Exception('集控服务器返回了空的二维码数据，请确认服务端已升级');
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return MobileAccessQrInfo(
+      ticketId: ticketId,
+      qrUrl: qrUrl,
+      role: (body['role'] ?? 'read').toString(),
+      readOnlyForced: body['readOnlyForced'] == true,
+      classId: (body['classId'] ?? config.classId).toString(),
+      className: (body['className'] ?? config.className).toString(),
+      expiresAt: body['expiresAt'] is num
+          ? (body['expiresAt'] as num).toInt()
+          : now + ttlSec * 1000,
+      ttlSec: body['ttlSec'] is num ? (body['ttlSec'] as num).toInt() : ttlSec,
+      serverTime: body['serverTime'] is num
+          ? (body['serverTime'] as num).toInt()
+          : now,
+    );
+  }
+
+  Future<MobileAccessQrStatus> pollMobileAccessQr(
+    CentralControlConfig config,
+    String ticketId,
+  ) async {
+    final res = await _client
+        .get(
+          Uri.parse(
+            '${config.normalizedServerUrl}/api/v1/device/mobile-access/${Uri.encodeComponent(ticketId)}',
+          ),
+          headers: _deviceHeaders(config),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (res.statusCode == 401 || res.statusCode == 403) {
+      throw const DeviceRevokedException();
+    }
+    final body = _decodeJsonMap(res.bodyBytes);
+    if (res.statusCode != 200) {
+      throw Exception((body['error'] ?? '查询扫码状态失败').toString());
+    }
+    return MobileAccessQrStatus(
+      ticketId: (body['ticketId'] ?? ticketId).toString(),
+      status: (body['status'] ?? 'expired').toString(),
+      role: (body['role'] ?? 'read').toString(),
+      expiresAt: body['expiresAt'] is num
+          ? (body['expiresAt'] as num).toInt()
+          : 0,
+      claimedAt: body['claimedAt'] is num
+          ? (body['claimedAt'] as num).toInt()
+          : 0,
+      canRevokeSession: body['canRevokeSession'] == true,
+    );
+  }
+
+  Future<void> revokeMobileAccessQr(
+    CentralControlConfig config,
+    String ticketId, {
+    bool revokeSession = false,
+  }) async {
+    final query = revokeSession ? '?revokeSession=1' : '';
+    final res = await _client
+        .delete(
+          Uri.parse(
+            '${config.normalizedServerUrl}/api/v1/device/mobile-access/${Uri.encodeComponent(ticketId)}$query',
+          ),
+          headers: _deviceHeaders(config),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (res.statusCode != 200 && res.statusCode != 404) {
+      final body = _decodeJsonMap(res.bodyBytes);
+      throw Exception((body['error'] ?? '撤销二维码授权失败').toString());
     }
   }
 

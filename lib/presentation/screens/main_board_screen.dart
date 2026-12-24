@@ -30,6 +30,7 @@ import '../widgets/plugins/plugin_ui_renderer.dart';
 import '../widgets/dialogs/ai_lab_dialog.dart';
 import '../widgets/dialogs/calendar_dialog.dart';
 import '../widgets/dialogs/homework_editor_dialog.dart';
+import '../widgets/dialogs/mobile_access_qr_dialog.dart';
 import '../widgets/dialogs/settings_dialog.dart';
 import '../widgets/dialogs/weekly_overview_dialog.dart';
 import '../widgets/dock/bottom_dock.dart';
@@ -181,6 +182,19 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
       showZuoyetieDialog<void>(
         context: context,
         builder: (_) => const AiLabDialog(),
+      ),
+    );
+  }
+
+  void _openMobileAccessQr() {
+    setState(() {
+      _ringOpen = false;
+      _zoomPopoverOpen = false;
+    });
+    unawaited(
+      showZuoyetieDialog<void>(
+        context: context,
+        builder: (_) => const MobileAccessQrDialog(),
       ),
     );
   }
@@ -610,7 +624,23 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                             onOpenRingPicker: _toggleRing,
                             onCopyYesterday: _copyYesterday,
                             onOpenOverview: _openOverview,
-                            onHideAiOrder: hwCtrl.hideAiOrderToday,
+                            pluginBoardCards: pluginState.boardCards,
+                            pluginController: pluginCtrl,
+                            onPluginAction: (
+                              plugin,
+                              actionId,
+                              params, {
+                              String? modalTitle,
+                              PluginUiNode? modalBody,
+                            }) => unawaited(
+                              _dispatchPluginAction(
+                                plugin,
+                                actionId,
+                                params,
+                                modalTitle: modalTitle,
+                                modalBody: modalBody,
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -899,6 +929,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                     onOpenSettings: () => _openSettings(initialTab: 0),
                     onOpenSeatSettings: () => _openSettings(initialTab: 8),
                     showWindowTools: kIsWeb || shellState.isDesktopSupported,
+                    showMobileAccess:
+                        !kIsWeb &&
+                        centralCfg.isActive &&
+                        centralCfg.classId.isNotEmpty,
+                    onOpenMobileAccess: _openMobileAccessQr,
                     onToggleFullScreen: shellCtrl.toggleFullScreen,
                     onOpenOverview: _openOverview,
                     onToggleMiniMode: () {

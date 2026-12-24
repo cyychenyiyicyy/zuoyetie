@@ -6,6 +6,7 @@ abstract class UpdateRepository {
     bool includePreRelease = false,
     bool useMirror = false,
     String customMirror = '',
+    String source = 'auto',
     String? targetOs,
   });
 

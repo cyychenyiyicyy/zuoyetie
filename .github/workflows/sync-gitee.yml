@@ -1,0 +1,71 @@
+name: Sync to Gitee
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional existing tag (e.g. v2.0.2) to also mirror its GitHub Release assets to Gitee'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-gitee-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  mirror-git-and-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GITEE_OWNER: x3678
+      GITEE_REPO: zuoyetie-flutter
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check Gitee token availability
+        id: check
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          if [ -z "${GITEE_TOKEN:-}" ]; then
+            echo "GITEE_TOKEN secret is not configured; skipping Gitee mirror."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mirror pushed branch/tag to Gitee
+        if: steps.check.outputs.ready == 'true'
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -euo pipefail
+          remote="https://${GITEE_OWNER}:${GITEE_TOKEN}@gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            git push --force "$remote" "HEAD:${GITHUB_REF}"
+          else
+            git push "$remote" "refs/remotes/origin/*:refs/heads/*" --tags || true
+          fi
+
+      - name: Mirror release assets to Gitee
+        if: steps.check.outputs.ready == 'true' && (github.event_name == 'release' || inputs.release_tag != '')
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${{ github.event.release.tag_name || inputs.release_tag }}"
+          if [ -n "$tag" ]; then
+            node tool/sync-gitee-release.cjs --tag "$tag" --from-github "${GITHUB_REPOSITORY}"
+          fi

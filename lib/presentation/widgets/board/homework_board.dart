@@ -2,17 +2,20 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../application/layout/board_lpt_balancer.dart';
+import '../../../application/providers/plugin_controller.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/subjects.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/homework_db.dart';
+import '../plugins/plugin_board_card.dart';
 import 'canvas_board.dart';
 import 'theme_backdrop.dart';
 
 import 'subject_card.dart';
 
-/// Main full-bleed 3-column LPT balanced board + Empty State Hero + AI Order card.
+/// Main full-bleed 3-column LPT balanced board + Empty State Hero + AI Order card
+/// + Plugin custom board cards.
 class HomeworkBoard extends StatelessWidget {
   const HomeworkBoard({
     super.key,
@@ -23,8 +26,11 @@ class HomeworkBoard extends StatelessWidget {
     required this.onOpenRingPicker,
     required this.onCopyYesterday,
     required this.onOpenOverview,
-    required this.onHideAiOrder,
+    this.onHideAiOrder,
     this.hotSubjectId,
+    this.pluginBoardCards = const <RegisteredBoardCard>[],
+    this.pluginController,
+    this.onPluginAction,
   });
 
   final HomeworkDb db;
@@ -34,8 +40,37 @@ class HomeworkBoard extends StatelessWidget {
   final VoidCallback onOpenRingPicker;
   final VoidCallback onCopyYesterday;
   final VoidCallback onOpenOverview;
-  final VoidCallback onHideAiOrder;
+  final VoidCallback? onHideAiOrder;
   final String? hotSubjectId;
+  final List<RegisteredBoardCard> pluginBoardCards;
+  final PluginController? pluginController;
+  final PluginBoardActionCallback? onPluginAction;
+
+  List<RegisteredBoardCard> _visiblePluginCards(int subjectCount) {
+    if (pluginController == null || pluginBoardCards.isEmpty) {
+      return const <RegisteredBoardCard>[];
+    }
+    return pluginBoardCards
+        .where(
+          (entry) =>
+              entry.card.maxSubjects == 0 ||
+              subjectCount <= entry.card.maxSubjects,
+        )
+        .toList();
+  }
+
+  Widget _buildPluginCardWidget(RegisteredBoardCard entry, double fontPx) {
+    return PluginBoardCardWidget(
+      entry: entry,
+      controller: pluginController!,
+      db: db,
+      activeDate: activeDate,
+      fontPx: fontPx,
+      onDispatchAction:
+          onPluginAction ??
+          (_, _, _, {String? modalTitle, modalBody}) {},
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -53,79 +88,121 @@ class HomeworkBoard extends StatelessWidget {
 
   Widget _canvas(BuildContext context) {
     final order = db.aiOrder[activeDate];
+    final dayMap = db.dayMap(activeDate);
+    final activePluginCards = _visiblePluginCards(dayMap.length);
+    final emptyCards = activePluginCards
+        .where((entry) => entry.card.showWhenEmpty)
+        .toList();
     return CanvasBoard(
       db: db,
       date: activeDate,
       scale: previewScale,
       open: onOpenSubject,
       hot: hotSubjectId,
+      extraCards: <Widget>[
+        for (final entry in activePluginCards)
+          _buildPluginCardWidget(entry, (18.0 * previewScale).clamp(13.0, 28.0)),
+      ],
       suggestion:
-          order != null &&
-              db.dayMap(activeDate).length <= 5 &&
-              db.totalCountForDate(activeDate) >= 2 &&
-              db.aiHidden?.date != activeDate
+          db.prefs.showAiOrder &&
+              order != null &&
+              dayMap.length <= 5 &&
+              db.totalCountForDate(activeDate) >= 2
           ? _AiOrderSuggestionCard(
               order: order,
               fontPx: 18,
               compact: false,
-              onDismissToday: () {
-                Navigator.of(context, rootNavigator: true).pop();
-                onHideAiOrder();
-              },
             )
           : null,
-      empty: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 36),
-        constraints: const BoxConstraints(maxWidth: 640),
-        decoration: BoxDecoration(
-          color: ZuoyetieTokens.of(context).surfaceContainerLow,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          children: [
-            Text('还没有布置作业', style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 18),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 10,
-              runSpacing: 10,
+      empty: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+            constraints: const BoxConstraints(maxWidth: 640),
+            decoration: BoxDecoration(
+              color: ZuoyetieTokens.of(context).surfaceContainerLow,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            padding: const EdgeInsets.all(24),
+            child: Column(
               children: [
-                FilledButton.icon(
-                  onPressed: onOpenRingPicker,
-                  icon: const Icon(Icons.add),
-                  label: const Text('添加作业'),
+                Text(
+                  '还没有布置作业',
+                  style: Theme.of(context).textTheme.headlineSmall,
                 ),
-                OutlinedButton(
-                  onPressed: onCopyYesterday,
-                  child: const Text('沿用昨天'),
+                const SizedBox(height: 18),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: onOpenRingPicker,
+                      icon: const Icon(Icons.add),
+                      label: const Text('添加作业'),
+                    ),
+                    OutlinedButton(
+                      onPressed: onCopyYesterday,
+                      child: const Text('沿用昨天'),
+                    ),
+                    TextButton(
+                      onPressed: onOpenOverview,
+                      child: const Text('本周总览'),
+                    ),
+                  ],
                 ),
-                TextButton(
-                  onPressed: onOpenOverview,
-                  child: const Text('本周总览'),
+                const SizedBox(height: 12),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  children: [
+                    for (final s in db.subjects)
+                      TextButton(
+                        onPressed: () => onOpenSubject(s.id),
+                        child: Text(s.name),
+                      ),
+                  ],
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              alignment: WrapAlignment.center,
-              children: [
-                for (final s in db.subjects)
-                  TextButton(
-                    onPressed: () => onOpenSubject(s.id),
-                    child: Text(s.name),
-                  ),
-              ],
+          ),
+          if (emptyCards.isNotEmpty)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 860),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Wrap(
+                  spacing: 14,
+                  runSpacing: 14,
+                  alignment: WrapAlignment.center,
+                  children: <Widget>[
+                    for (final entry in emptyCards)
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 280,
+                          maxWidth: 420,
+                        ),
+                        child: _buildPluginCardWidget(
+                          entry,
+                          (16.0 * previewScale).clamp(13.0, 26.0),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }
 
   Widget _buildStandardBoard(BuildContext context) {
     final dayMap = db.dayMap(activeDate);
+    final activePluginCards = _visiblePluginCards(dayMap.length);
     if (dayMap.isEmpty) {
+      final emptyCards = activePluginCards
+          .where((entry) => entry.card.showWhenEmpty)
+          .toList();
       return _EmptyBoardHero(
         db: db,
         activeDate: activeDate,
@@ -133,6 +210,13 @@ class HomeworkBoard extends StatelessWidget {
         onOpenRingPicker: onOpenRingPicker,
         onCopyYesterday: onCopyYesterday,
         onOpenOverview: onOpenOverview,
+        extraCards: <Widget>[
+          for (final entry in emptyCards)
+            _buildPluginCardWidget(
+              entry,
+              (16.0 * previewScale).clamp(13.0, 26.0),
+            ),
+        ],
       );
     }
 
@@ -145,10 +229,10 @@ class HomeworkBoard extends StatelessWidget {
 
         final aiOrder = db.aiOrder[activeDate];
         final showAiOrder =
+            db.prefs.showAiOrder &&
             aiOrder != null &&
             dayMap.length <= 5 &&
-            db.totalCountForDate(activeDate) >= 2 &&
-            db.aiHidden?.date != activeDate;
+            db.totalCountForDate(activeDate) >= 2;
 
         final layout = BoardLptBalancer.balance(
           dayMap: dayMap,
@@ -157,6 +241,13 @@ class HomeworkBoard extends StatelessWidget {
           availableHeight: height - AppConstants.dockHeight - 40,
           baseFontPx: rawFontPx,
           includeAiOrderCard: showAiOrder,
+          extraCards: <BoardExtraCardSpec>[
+            for (final entry in activePluginCards)
+              BoardExtraCardSpec(
+                weight: entry.card.weight,
+                placement: entry.card.placement,
+              ),
+          ],
         );
 
         final effectiveFontPx =
@@ -167,8 +258,9 @@ class HomeworkBoard extends StatelessWidget {
         final compactAiOrder = layout.autoFitScale < 0.82;
         final canRenderAiOrder = showAiOrder && layout.autoFitScale >= 0.72;
 
-        // Place AI order card in the lightest column
-        final lightestColIdx = _findLightestColumn(layout.columns);
+        // Place AI order card in balancer-assigned lightest column
+        final aiColIdx =
+            layout.aiOrderColumn ?? _findLightestColumn(layout.columns);
         final gutter = ZuoyetieTokens.of(context).pack
             .number('board', 'gutter', 16);
 
@@ -191,48 +283,23 @@ class HomeworkBoard extends StatelessWidget {
                 children: <Widget>[
                   for (var c = 0; c < layout.columns.length; c++) ...<Widget>[
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
+                      child: _buildColumnCards(
+                        columnIndex: c,
+                        subjectMetrics: layout.columns[c],
+                        effectiveFontPx: effectiveFontPx,
+                        gutter: gutter,
+                        aiOrder:
+                            canRenderAiOrder && c == aiColIdx ? aiOrder : null,
+                        compactAiOrder: compactAiOrder,
+                        pluginCards: <RegisteredBoardCard>[
                           for (
-                            var idx = 0;
-                            idx < layout.columns[c].length;
-                            idx++
-                          ) ...<Widget>[
-                            Expanded(
-                              flex: layout.columns[c][idx].flexWeight,
-                              child: SubjectCard(
-                                subject: db.subject(
-                                  layout.columns[c][idx].subjectId,
-                                )!,
-                                items: layout.columns[c][idx].items,
-                                fontPx: effectiveFontPx,
-                                style:
-                                    db.styles[layout.columns[c][idx].subjectId],
-                                bgConfig:
-                                    db.cardBg[layout.columns[c][idx].subjectId],
-                                isHot:
-                                    hotSubjectId ==
-                                    layout.columns[c][idx].subjectId,
-                                onTap: () => onOpenSubject(
-                                  layout.columns[c][idx].subjectId,
-                                ),
-                              ),
-                            ),
-                            if (idx < layout.columns[c].length - 1 ||
-                                (canRenderAiOrder && c == lightestColIdx))
-                              SizedBox(height: gutter),
-                          ],
-                          if (canRenderAiOrder && c == lightestColIdx)
-                            Expanded(
-                              flex: 55,
-                              child: _AiOrderSuggestionCard(
-                                order: aiOrder,
-                                fontPx: effectiveFontPx,
-                                compact: compactAiOrder,
-                                onDismissToday: onHideAiOrder,
-                              ),
-                            ),
+                            var pIdx = 0;
+                            pIdx < activePluginCards.length &&
+                                pIdx < layout.extraCardColumns.length;
+                            pIdx++
+                          )
+                            if (layout.extraCardColumns[pIdx] == c)
+                              activePluginCards[pIdx],
                         ],
                       ),
                     ),
@@ -244,6 +311,57 @@ class HomeworkBoard extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildColumnCards({
+    required int columnIndex,
+    required List<BoardCardMetric> subjectMetrics,
+    required double effectiveFontPx,
+    required double gutter,
+    required AiOrderCache? aiOrder,
+    required bool compactAiOrder,
+    required List<RegisteredBoardCard> pluginCards,
+  }) {
+    final entries = <({int flex, Widget child})>[
+      for (final metric in subjectMetrics)
+        (
+          flex: metric.flexWeight,
+          child: SubjectCard(
+            subject: db.subject(metric.subjectId)!,
+            items: metric.items,
+            fontPx: effectiveFontPx,
+            style: db.styles[metric.subjectId],
+            bgConfig: db.cardBg[metric.subjectId],
+            isHot: hotSubjectId == metric.subjectId,
+            onTap: () => onOpenSubject(metric.subjectId),
+          ),
+        ),
+      if (aiOrder != null)
+        (
+          flex: 55,
+          child: _AiOrderSuggestionCard(
+            order: aiOrder,
+            fontPx: effectiveFontPx,
+            compact: compactAiOrder,
+          ),
+        ),
+      for (final entry in pluginCards)
+        (
+          flex: entry.card.flexWeight,
+          child: _buildPluginCardWidget(entry, effectiveFontPx),
+        ),
+    ];
+
+    return Column(
+      key: ValueKey<String>('board-col-$columnIndex'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (var i = 0; i < entries.length; i++) ...<Widget>[
+          Expanded(flex: entries[i].flex, child: entries[i].child),
+          if (i < entries.length - 1) SizedBox(height: gutter),
+        ],
+      ],
     );
   }
 
@@ -267,13 +385,11 @@ class _AiOrderSuggestionCard extends StatelessWidget {
     required this.order,
     required this.fontPx,
     required this.compact,
-    required this.onDismissToday,
   });
 
   final AiOrderCache order;
   final double fontPx;
   final bool compact;
-  final VoidCallback onDismissToday;
 
   @override
   Widget build(BuildContext context) {
@@ -314,16 +430,6 @@ class _AiOrderSuggestionCard extends StatelessWidget {
                         fontSize: fontPx * 1.05,
                         fontWeight: FontWeight.w800,
                         color: t.primary,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: onDismissToday,
-                    child: Text(
-                      '今天不再显示',
-                      style: TextStyle(
-                        fontSize: fontPx * 0.72,
-                        color: t.primary.withValues(alpha: 0.85),
                       ),
                     ),
                   ),
@@ -384,6 +490,7 @@ class _EmptyBoardHero extends StatelessWidget {
     required this.onOpenRingPicker,
     required this.onCopyYesterday,
     required this.onOpenOverview,
+    this.extraCards = const <Widget>[],
   });
 
   final HomeworkDb db;
@@ -392,6 +499,7 @@ class _EmptyBoardHero extends StatelessWidget {
   final VoidCallback onOpenRingPicker;
   final VoidCallback onCopyYesterday;
   final VoidCallback onOpenOverview;
+  final List<Widget> extraCards;
 
   @override
   Widget build(BuildContext context) {
@@ -522,6 +630,24 @@ class _EmptyBoardHero extends StatelessWidget {
                       ),
                 ],
               ),
+              if (extraCards.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 26),
+                Wrap(
+                  spacing: 14,
+                  runSpacing: 14,
+                  alignment: WrapAlignment.center,
+                  children: <Widget>[
+                    for (final card in extraCards)
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 280,
+                          maxWidth: 440,
+                        ),
+                        child: card,
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

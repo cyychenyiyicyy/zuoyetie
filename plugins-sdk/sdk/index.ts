@@ -207,7 +207,16 @@ export type PluginUiNodeType =
   | 'checkboxList'
   | 'homeworkSummary'
   | 'checkinSummary'
-  | 'text';
+  | 'text'
+  | 'box'
+  | 'container'
+  | 'hstack'
+  | 'vstack'
+  | 'stack'
+  | 'art'
+  | 'canvas'
+  | 'icon'
+  | 'image';
 
 export interface PluginUiNode {
   type: PluginUiNodeType;
@@ -248,6 +257,59 @@ export interface PluginDockCapsuleSpec {
   modalBody?: PluginUiNode;
 }
 
+export interface PluginBoardCardStyle {
+  background?: string;
+  gradient?: {
+    type?: 'linear' | 'radial';
+    colors: string[];
+    stops?: number[];
+    begin?: string;
+    end?: string;
+    angle?: number;
+    center?: string;
+    radius?: number;
+  };
+  backgroundImage?: string;
+  backgroundFit?: 'cover' | 'contain' | 'fill' | 'fitWidth' | 'fitHeight' | 'none';
+  backgroundOpacity?: number;
+  borderColor?: string;
+  borderWidth?: number;
+  radius?: number | [number, number, number, number];
+  padding?: number | [number, number] | [number, number, number, number];
+  shadow?: {
+    color?: string;
+    blur?: number;
+    spread?: number;
+    dx?: number;
+    dy?: number;
+  };
+  textColor?: string;
+  accentColor?: string;
+  clip?: boolean;
+  [key: string]: unknown;
+}
+
+export interface PluginBoardCardSpec {
+  id: string;
+  title?: string;
+  icon?: PluginIconName;
+  placement?: 'lightest' | 'first' | 'last';
+  weight?: number;
+  maxSubjects?: number;
+  showWhenEmpty?: boolean;
+  scrollable?: boolean;
+  visible?: boolean;
+  style?: PluginBoardCardStyle;
+  artViewBox?: [number, number];
+  artBack?: Record<string, unknown>[];
+  artFront?: Record<string, unknown>[];
+  body?: PluginUiNode;
+  actionId?: string;
+  actionParams?: Record<string, unknown>;
+  modalTitle?: string;
+  modalBody?: PluginUiNode;
+}
+
 export interface ZuoyetiePluginManifest {
   schemaVersion: 1 | 2;
   id: string;
@@ -265,6 +327,7 @@ export interface ZuoyetiePluginManifest {
   dockPages?: PluginDockPageSpec[];
   dockButtons?: PluginDockButtonSpec[];
   dockCapsules?: PluginDockCapsuleSpec[];
+  boardCards?: PluginBoardCardSpec[];
   settings?: PluginSettingSpec[];
   runtimeScript?: string;
   defaultEnabled?: boolean;
@@ -323,6 +386,7 @@ export type PluginServiceEvent =
 export interface PluginServiceReply {
   ack?: number;
   storagePatches?: Record<string, unknown>;
+  boardCardUpdates?: Record<string, PluginBoardCardSpec | null>;
   notice?: string;
 }
 
@@ -338,6 +402,7 @@ export interface PluginActionResult {
   navigateDate?: string;
   pageBodyOverride?: PluginUiNode;
   overridePageKey?: string;
+  boardCardUpdates?: Record<string, PluginBoardCardSpec | null>;
 }
 
 export function definePlugin(
@@ -544,9 +609,68 @@ export const ui = {
   },
   text(
     text: string,
-    opts?: { size?: number; bold?: boolean; muted?: boolean },
+    opts?: {
+      size?: number;
+      bold?: boolean;
+      weight?: number | string;
+      muted?: boolean;
+      color?: string;
+      align?: 'left' | 'center' | 'right' | 'justify';
+      letterSpacing?: number;
+      height?: number;
+      italic?: boolean;
+      maxLines?: number;
+    },
   ): PluginUiNode {
     return { type: 'text', props: { text, ...opts } };
+  },
+  box(
+    props: Record<string, unknown>,
+    children: PluginUiNode[] = [],
+  ): PluginUiNode {
+    return { type: 'box', props, children };
+  },
+  hstack(
+    children: PluginUiNode[],
+    props: Record<string, unknown> = {},
+  ): PluginUiNode {
+    return { type: 'hstack', props, children };
+  },
+  vstack(
+    children: PluginUiNode[],
+    props: Record<string, unknown> = {},
+  ): PluginUiNode {
+    return { type: 'vstack', props, children };
+  },
+  stack(
+    children: PluginUiNode[],
+    props: Record<string, unknown> = {},
+  ): PluginUiNode {
+    return { type: 'stack', props, children };
+  },
+  art(
+    layers: Record<string, unknown>[],
+    props: { width?: number; height?: number; viewBox?: [number, number] } = {},
+  ): PluginUiNode {
+    return { type: 'art', props: { layers, ...props } };
+  },
+  icon(
+    icon: PluginIconName,
+    props: { size?: number; color?: string } = {},
+  ): PluginUiNode {
+    return { type: 'icon', props: { icon, ...props } };
+  },
+  image(
+    src: string,
+    props: {
+      width?: number;
+      height?: number;
+      radius?: number;
+      fit?: 'cover' | 'contain' | 'fill' | 'fitWidth' | 'fitHeight' | 'none';
+      opacity?: number;
+    } = {},
+  ): PluginUiNode {
+    return { type: 'image', props: { src, ...props } };
   },
 };
 

@@ -46,6 +46,18 @@ class RegisteredDockCapsule {
   final String capsuleKey;
 }
 
+class RegisteredBoardCard {
+  const RegisteredBoardCard({
+    required this.plugin,
+    required this.card,
+    required this.cardKey,
+  });
+
+  final ZuoyetiePluginManifest plugin;
+  final PluginBoardCardSpec card;
+  final String cardKey;
+}
+
 class PluginRegistryState {
   const PluginRegistryState({
     this.loaded = false,
@@ -54,6 +66,7 @@ class PluginRegistryState {
     this.settingsMap = const <String, Map<String, dynamic>>{},
     this.storageMap = const <String, Map<String, dynamic>>{},
     this.dynamicPageBodies = const <String, PluginUiNode>{},
+    this.dynamicBoardCards = const <String, PluginBoardCardSpec?>{},
     this.allowLocalPlugins = true,
     this.blockedPluginIds = const {},
     this.managedPluginIds = const <String>{},
@@ -67,6 +80,7 @@ class PluginRegistryState {
   final Map<String, Map<String, dynamic>> settingsMap;
   final Map<String, Map<String, dynamic>> storageMap;
   final Map<String, PluginUiNode> dynamicPageBodies;
+  final Map<String, PluginBoardCardSpec?> dynamicBoardCards;
   // M5: Runtime enforcement of Central Control `allowLocalPlugins` policy!
   final bool allowLocalPlugins;
   final Set<String> blockedPluginIds;
@@ -153,6 +167,42 @@ class PluginRegistryState {
           ),
   ];
 
+  List<RegisteredBoardCard> get boardCards {
+    final out = <RegisteredBoardCard>[];
+    for (final plugin in enabledPlugins) {
+      if (!plugin.hasPermission('board:widget')) continue;
+      final seen = <String>{};
+      var perPlugin = 0;
+      for (final card in plugin.boardCards) {
+        final key = plugin.fullBoardCardKey(card.id);
+        seen.add(key);
+        if (dynamicBoardCards.containsKey(key)) {
+          final override = dynamicBoardCards[key];
+          if (override == null || !override.visible) continue;
+          out.add(
+            RegisteredBoardCard(plugin: plugin, card: override, cardKey: key),
+          );
+          if (++perPlugin >= 8) break;
+        } else if (card.visible) {
+          out.add(RegisteredBoardCard(plugin: plugin, card: card, cardKey: key));
+          if (++perPlugin >= 8) break;
+        }
+      }
+      if (perPlugin >= 8) continue;
+      final prefix = '${plugin.id}::';
+      for (final entry in dynamicBoardCards.entries) {
+        if (!entry.key.startsWith(prefix) || seen.contains(entry.key)) continue;
+        final spec = entry.value;
+        if (spec == null || !spec.visible) continue;
+        out.add(
+          RegisteredBoardCard(plugin: plugin, card: spec, cardKey: entry.key),
+        );
+        if (++perPlugin >= 8) break;
+      }
+    }
+    return out;
+  }
+
   RegisteredDockPage? get activePage {
     final key = activePageKey;
     if (key == null) return null;
@@ -169,6 +219,7 @@ class PluginRegistryState {
     Map<String, Map<String, dynamic>>? settingsMap,
     Map<String, Map<String, dynamic>>? storageMap,
     Map<String, PluginUiNode>? dynamicPageBodies,
+    Map<String, PluginBoardCardSpec?>? dynamicBoardCards,
     bool? allowLocalPlugins,
     Set<String>? blockedPluginIds,
     Set<String>? managedPluginIds,
@@ -184,6 +235,7 @@ class PluginRegistryState {
       settingsMap: settingsMap ?? this.settingsMap,
       storageMap: storageMap ?? this.storageMap,
       dynamicPageBodies: dynamicPageBodies ?? this.dynamicPageBodies,
+      dynamicBoardCards: dynamicBoardCards ?? this.dynamicBoardCards,
       allowLocalPlugins: allowLocalPlugins ?? this.allowLocalPlugins,
       blockedPluginIds: blockedPluginIds ?? this.blockedPluginIds,
       managedPluginIds: managedPluginIds ?? this.managedPluginIds,
@@ -467,6 +519,24 @@ class PluginController extends Notifier<PluginRegistryState> {
     await _persist();
   }
 
+  void applyServiceBoardCards(
+    ZuoyetiePluginManifest plugin,
+    Map<String, dynamic> rawUpdates,
+  ) {
+    if (!state.plugins.contains(plugin) ||
+        !state.isEnabled(plugin) ||
+        !plugin.hasPermission('board:widget')) {
+      return;
+    }
+    final parsed = PluginActionResult.parseBoardCardUpdates(rawUpdates);
+    if (parsed.isEmpty) return;
+    final next = Map<String, PluginBoardCardSpec?>.from(state.dynamicBoardCards);
+    for (final e in parsed.entries) {
+      next[plugin.fullBoardCardKey(e.key)] = e.value;
+    }
+    state = state.copyWith(dynamicBoardCards: next);
+  }
+
   Future<void> updatePluginStorage(
     String pluginId,
     String key,
@@ -545,6 +615,12 @@ class PluginController extends Notifier<PluginRegistryState> {
         for (final e in state.storageMap.entries)
           if (e.key != pluginId) e.key: Map<String, dynamic>.from(e.value),
       };
+      final nextDynamicPages = Map<String, PluginUiNode>.from(
+        state.dynamicPageBodies,
+      )..removeWhere((k, _) => k.startsWith('$pluginId::'));
+      final nextDynamicCards = Map<String, PluginBoardCardSpec?>.from(
+        state.dynamicBoardCards,
+      )..removeWhere((k, _) => k.startsWith('$pluginId::'));
       final activeKey = state.activePageKey;
       final clearActive =
           activeKey != null && activeKey.startsWith('$pluginId::');
@@ -553,6 +629,8 @@ class PluginController extends Notifier<PluginRegistryState> {
         enabledMap: nextEnabled,
         settingsMap: nextSettings,
         storageMap: nextStorage,
+        dynamicPageBodies: nextDynamicPages,
+        dynamicBoardCards: nextDynamicCards,
         clearActivePage: clearActive,
       );
       await _persist();
@@ -943,7 +1021,9 @@ class PluginController extends Notifier<PluginRegistryState> {
             (!plugin.hasPermission('dock:page') ||
                 !result.openPageKey!.startsWith('${plugin.id}::'))) ||
         (result.pageBodyOverride != null &&
-            !plugin.hasPermission('dock:page'))) {
+            !plugin.hasPermission('dock:page')) ||
+        (result.boardCardUpdates.isNotEmpty &&
+            !plugin.hasPermission('board:widget'))) {
       return const PluginActionResult(isError: true, notice: '已拦截未授权的插件操作');
     }
     for (final e in result.settingPatches.entries) {
@@ -976,6 +1056,15 @@ class PluginController extends Notifier<PluginRegistryState> {
           },
         );
       }
+    }
+    if (result.boardCardUpdates.isNotEmpty) {
+      final next = Map<String, PluginBoardCardSpec?>.from(
+        state.dynamicBoardCards,
+      );
+      for (final e in result.boardCardUpdates.entries) {
+        next[plugin.fullBoardCardKey(e.key)] = e.value;
+      }
+      state = state.copyWith(dynamicBoardCards: next);
     }
     return result;
   }

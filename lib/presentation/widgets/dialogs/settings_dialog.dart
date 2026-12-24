@@ -473,6 +473,15 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
           ),
         ),
         const Divider(),
+        SwitchListTile(
+          key: const ValueKey('settings-ai-order-toggle'),
+          contentPadding: EdgeInsets.zero,
+          secondary: Icon(Icons.auto_awesome_rounded, color: t.primary),
+          title: const Text('显示 AI 完成顺序建议'),
+          subtitle: const Text('在看板空余区域自动生成并展示推荐作业完成顺序卡片'),
+          value: db.prefs.showAiOrder,
+          onChanged: (v) => unawaited(ctrl.setShowAiOrder(v)),
+        ),
         if (!kIsWeb)
           SwitchListTile(
             contentPadding: EdgeInsets.zero,

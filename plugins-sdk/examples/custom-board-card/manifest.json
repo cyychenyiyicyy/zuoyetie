@@ -1,0 +1,173 @@
+{
+  "schemaVersion": 2,
+  "id": "community.custom-board-card",
+  "name": "自定义看板卡片示例",
+  "version": "1.0.0",
+  "author": "Zuoyetie Community",
+  "description": "演示插件通过 boardCards 与自由样式原语（渐变、矢量艺术层、任意排版）在作业看板上创建自定义卡片。",
+  "icon": "palette",
+  "permissions": [
+    "board:widget",
+    "homework:read",
+    "settings:register",
+    "ui:modal"
+  ],
+  "settings": [
+    {
+      "key": "motto",
+      "type": "text",
+      "label": "今日班级寄语",
+      "defaultValue": "认真完成每一题，早点休息不熬夜"
+    },
+    {
+      "key": "tag",
+      "type": "text",
+      "label": "右上角角标",
+      "defaultValue": "每日提醒"
+    }
+  ],
+  "boardCards": [
+    {
+      "id": "daily-banner",
+      "placement": "lightest",
+      "weight": 5.5,
+      "showWhenEmpty": true,
+      "style": {
+        "gradient": {
+          "type": "linear",
+          "begin": "topLeft",
+          "end": "bottomRight",
+          "colors": ["#1E293B", "#0F766E"]
+        },
+        "borderColor": "rgba(255,255,255,0.22)",
+        "borderWidth": 1.2,
+        "radius": 24,
+        "padding": [18, 20],
+        "textColor": "#F8FAFC",
+        "accentColor": "#5EEAD4",
+        "shadow": {
+          "color": "rgba(15, 23, 42, 0.28)",
+          "blur": 18,
+          "dy": 6
+        }
+      },
+      "artViewBox": [400, 220],
+      "artBack": [
+        {
+          "type": "circle",
+          "cx": 360,
+          "cy": 32,
+          "r": 76,
+          "fill": "#5EEAD4",
+          "opacity": 0.14
+        },
+        {
+          "type": "circle",
+          "cx": 42,
+          "cy": 205,
+          "r": 58,
+          "fill": "#38BDF8",
+          "opacity": 0.12
+        }
+      ],
+      "body": {
+        "type": "vstack",
+        "props": { "gap": 10 },
+        "children": [
+          {
+            "type": "hstack",
+            "props": { "justify": "spaceBetween", "align": "center", "gap": 8 },
+            "children": [
+              {
+                "type": "hstack",
+                "props": { "gap": 8, "align": "center" },
+                "children": [
+                  {
+                    "type": "icon",
+                    "props": { "icon": "sparkle", "size": 20, "color": "#5EEAD4" }
+                  },
+                  {
+                    "type": "text",
+                    "props": {
+                      "text": "班级学习提示",
+                      "size": 17,
+                      "bold": true,
+                      "color": "#FFFFFF"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "badge",
+                "props": {
+                  "text": "{{settings.tag}}",
+                  "background": "rgba(94, 234, 212, 0.2)",
+                  "color": "#CCFBF1",
+                  "borderColor": "rgba(94, 234, 212, 0.45)",
+                  "borderWidth": 1
+                }
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "props": {
+              "text": "{{settings.motto}}",
+              "size": 15,
+              "color": "rgba(248, 250, 252, 0.92)",
+              "height": 1.45
+            }
+          },
+          {
+            "type": "box",
+            "props": {
+              "background": "rgba(15, 23, 42, 0.34)",
+              "radius": 14,
+              "padding": [10, 12],
+              "borderColor": "rgba(255, 255, 255, 0.12)",
+              "borderWidth": 1
+            },
+            "children": [
+              {
+                "type": "hstack",
+                "props": { "justify": "spaceBetween", "align": "center" },
+                "children": [
+                  {
+                    "type": "text",
+                    "props": {
+                      "text": "{{date.display}} · 共 {{homework.subjectCount}} 科",
+                      "size": 13,
+                      "color": "#CBD5E1"
+                    }
+                  },
+                  {
+                    "type": "text",
+                    "props": {
+                      "text": "{{homework.totalCount}} 项作业",
+                      "size": 14,
+                      "bold": true,
+                      "color": "#5EEAD4"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "modalTitle": "自定义卡片说明",
+      "modalBody": {
+        "type": "column",
+        "props": { "gap": 10 },
+        "children": [
+          {
+            "type": "text",
+            "props": {
+              "text": "该卡片完全由插件 manifest.json 中的 boardCards 与自由样式原语定义，可在插件设置中修改寄语与角标，或通过脚本动态更新外观与内容。"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

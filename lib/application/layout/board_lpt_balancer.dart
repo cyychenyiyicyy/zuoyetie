@@ -19,6 +19,16 @@ class BoardCardMetric {
   int get flexWeight => math.max(10, (estimatedWeight * 10).round());
 }
 
+class BoardExtraCardSpec {
+  const BoardExtraCardSpec({
+    required this.weight,
+    this.placement = 'lightest',
+  });
+
+  final double weight;
+  final String placement;
+}
+
 class BalancedBoardLayout {
   const BalancedBoardLayout({
     required this.columns,
@@ -26,6 +36,8 @@ class BalancedBoardLayout {
     this.sparseBoost = 1.0,
     this.maxContentWidth = double.infinity,
     this.isSparse = false,
+    this.aiOrderColumn,
+    this.extraCardColumns = const <int>[],
   });
 
   final List<List<BoardCardMetric>> columns;
@@ -41,6 +53,12 @@ class BalancedBoardLayout {
 
   /// Whether the board has <= 2 visual cards.
   final bool isSparse;
+
+  /// Column index assigned to the AI completion order card when included.
+  final int? aiOrderColumn;
+
+  /// Column index assigned to each entry in `extraCards` in matching order.
+  final List<int> extraCardColumns;
 }
 
 /// Pure-Dart LPT (Longest Processing Time first) 3-column balancer and analytical
@@ -81,6 +99,7 @@ class BoardLptBalancer {
     required double availableHeight,
     required double baseFontPx,
     bool includeAiOrderCard = false,
+    List<BoardExtraCardSpec> extraCards = const <BoardExtraCardSpec>[],
   }) {
     final metrics = <BoardCardMetric>[];
     var totalItems = 0;
@@ -111,7 +130,8 @@ class BoardLptBalancer {
 
     // Guard minimum card width (~340px) so columns never become cramped.
     final maxCols = viewportWidth < 740 ? 1 : (viewportWidth < 1100 ? 2 : 3);
-    final totalCards = metrics.length + (includeAiOrderCard ? 1 : 0);
+    final totalCards =
+        metrics.length + (includeAiOrderCard ? 1 : 0) + extraCards.length;
     final colCount = math.min(maxCols, totalCards);
 
     final columns = List<List<BoardCardMetric>>.generate(
@@ -120,22 +140,40 @@ class BoardLptBalancer {
     );
     final colLoads = List<double>.filled(colCount, 0.0);
 
-    for (final m in metrics) {
+    int lightestColumn() {
       var minIdx = 0;
       for (var i = 1; i < colCount; i++) {
         if (colLoads[i] < colLoads[minIdx]) minIdx = i;
       }
+      return minIdx;
+    }
+
+    for (final m in metrics) {
+      final minIdx = lightestColumn();
       columns[minIdx].add(m);
       colLoads[minIdx] += m.estimatedWeight + 0.8; // card gap
     }
 
     // Reserve space for AI order card in the lightest column
+    int? aiOrderColumn;
     if (includeAiOrderCard && colCount > 0) {
-      var minIdx = 0;
-      for (var i = 1; i < colCount; i++) {
-        if (colLoads[i] < colLoads[minIdx]) minIdx = i;
+      final minIdx = lightestColumn();
+      aiOrderColumn = minIdx;
+      colLoads[minIdx] += 5.5 + 0.8;
+    }
+
+    // Place plugin custom board cards according to their requested placement
+    final extraCardColumns = <int>[];
+    if (extraCards.isNotEmpty && colCount > 0) {
+      for (final card in extraCards) {
+        final target = switch (card.placement) {
+          'first' => 0,
+          'last' => colCount - 1,
+          _ => lightestColumn(),
+        };
+        extraCardColumns.add(target);
+        colLoads[target] += card.weight.clamp(2.0, 24.0) + 0.8;
       }
-      colLoads[minIdx] += 5.5;
     }
 
     // Analytical auto-fit solver (clamped strictly to [0.75, 1.0])
@@ -185,6 +223,8 @@ class BoardLptBalancer {
       sparseBoost: sparseBoost,
       maxContentWidth: maxContentWidth,
       isSparse: isSparse,
+      aiOrderColumn: aiOrderColumn,
+      extraCardColumns: extraCardColumns,
     );
   }
 }

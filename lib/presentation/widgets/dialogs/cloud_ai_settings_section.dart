@@ -758,12 +758,31 @@ class _CloudAiSettingsSectionState
         (db.control.aiStatus.enabled &&
             (db.control.aiStatus.llmReady || db.control.aiStatus.asrReady));
     if (db.control.isActive && centralAiManaged) {
-      return _buildCentralTakeoverCard(
+      final card = _buildCentralTakeoverCard(
         control: db.control,
         isAi: widget.aiOnly,
         hwState: hwState,
         ctrl: ctrl,
         t: t,
+      );
+      if (!widget.aiOnly) return card;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          card,
+          const SizedBox(height: 12),
+          _SectionBox(
+            title: 'AI 看板功能',
+            child: SwitchListTile(
+              key: const ValueKey('ai-settings-order-toggle'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('显示 AI 完成顺序建议'),
+              subtitle: const Text('在看板空余列展示 AI 推荐的作业完成顺序卡片'),
+              value: db.prefs.showAiOrder,
+              onChanged: (v) => unawaited(ctrl.setShowAiOrder(v)),
+            ),
+          ),
+        ],
       );
     }
 
@@ -1084,6 +1103,18 @@ class _CloudAiSettingsSectionState
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(_aiMsg, style: TextStyle(color: t.onSurfaceVariant)),
           ),
+        _SectionBox(
+          title: 'AI 看板功能',
+          child: SwitchListTile(
+            key: const ValueKey('ai-settings-order-toggle'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('显示 AI 完成顺序建议'),
+            subtitle: const Text('根据当日作业量自动推荐完成顺序并在看板展示，关闭后不再显示也不再触发生成'),
+            value: db.prefs.showAiOrder,
+            onChanged: (v) => unawaited(ctrl.setShowAiOrder(v)),
+          ),
+        ),
+        const SizedBox(height: 12),
         ExpansionTile(
           title: const Text('更多选项'),
           subtitle: const Text('输入框语音按钮、配置导入与导出'),

@@ -342,3 +342,28 @@ jobs:
             artifacts/Linux/"Zuoyetie-$ver-linux-x64.tar.gz"{,.sha256,.sig} \
             artifacts/Windows/"Zuoyetie-$ver-Setup-x64.exe"{,.sha256} \
             artifacts/Windows/"Zuoyetie-$ver-windows-x64.zip"{,.sha256,.sig}
+      - name: Mirror release tag and assets to Gitee
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_OWNER: x3678
+          GITEE_REPO: zuoyetie-flutter
+        run: |
+          set -euo pipefail
+          if [ -z "${GITEE_TOKEN:-}" ]; then
+            echo "GITEE_TOKEN secret not set; skipping automatic Gitee release sync."
+            exit 0
+          fi
+          tag="$GITHUB_REF_NAME"
+          ver="${tag#v}"
+          ui="Zuoyetie-$ver-ui-screenshots.zip"
+          remote="https://${GITEE_OWNER}:${GITEE_TOKEN}@gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
+          git push "$remote" "HEAD:refs/tags/$tag"
+          node tool/sync-gitee-release.cjs \
+            --tag "$tag" \
+            --name "作业帖 Zuoyetie $tag" \
+            --body-file RELEASE_NOTES.md \
+            "$ui" \
+            artifacts/Linux/"zuoyetie_${ver}_amd64.deb"{,.sha256} \
+            artifacts/Linux/"Zuoyetie-$ver-linux-x64.tar.gz"{,.sha256,.sig} \
+            artifacts/Windows/"Zuoyetie-$ver-Setup-x64.exe"{,.sha256} \
+            artifacts/Windows/"Zuoyetie-$ver-windows-x64.zip"{,.sha256,.sig}

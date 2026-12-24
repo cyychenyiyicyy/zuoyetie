@@ -62,9 +62,11 @@ class AppConstants {
   static const int tieCloudMaxAudioBytes = 8 * 1024 * 1024;
   static const int tieCloudMaxAudioSeconds = 120;
 
-  // GitHub Releases & built-in acceleration mirrors for in-app updates
+  // GitHub & Gitee Releases + built-in acceleration mirrors for in-app updates
   static const String githubOwner = 'cyychenyiyicyy';
   static const String githubRepo = 'zuoyetie';
+  static const String giteeOwner = 'x3678';
+  static const String giteeRepo = 'zuoyetie-flutter';
   static const List<String> updateAccelerationMirrors = <String>[
     'https://gh-proxy.com/',
     'https://ghfast.top/',

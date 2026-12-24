@@ -106,16 +106,26 @@ class UpdateReleaseAsset {
     required this.downloadUrl,
     this.size = 0,
     this.sha256Url = '',
+    this.sigUrl = '',
     this.expectedSha256 = '',
     this.serverDownloadUrl = '',
+    this.sourceLabel = '',
+    this.fallbackDownloadUrls = const <String>[],
+    this.fallbackSha256Urls = const <String>[],
+    this.fallbackSigUrls = const <String>[],
   });
 
   final String name;
   final String downloadUrl;
   final int size;
   final String sha256Url;
+  final String sigUrl;
   final String expectedSha256;
   final String serverDownloadUrl;
+  final String sourceLabel;
+  final List<String> fallbackDownloadUrls;
+  final List<String> fallbackSha256Urls;
+  final List<String> fallbackSigUrls;
 }
 
 class UpdateDownloadProgress {
@@ -157,6 +167,7 @@ class UpdateCheckResult {
     required this.latestVersion,
     required this.message,
     this.releaseUrl = '',
+    this.sourceLabel = '',
     this.hotAssetsUpdated = false,
     this.isPreRelease = false,
     this.tagName = '',
@@ -172,6 +183,7 @@ class UpdateCheckResult {
   final String latestVersion;
   final String message;
   final String releaseUrl;
+  final String sourceLabel;
   final bool hotAssetsUpdated;
   final bool isPreRelease;
   final String tagName;

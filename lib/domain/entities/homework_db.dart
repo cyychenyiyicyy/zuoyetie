@@ -20,6 +20,7 @@ class UserPrefs {
     this.startupWindow = StartupWindow.normal,
     this.autoStart = false,
     this.hideVoiceTip = false,
+    this.showAiOrder = true,
     this.scale = AppConstants.defaultScale,
     this.miniX,
     this.miniY,
@@ -30,6 +31,7 @@ class UserPrefs {
   final StartupWindow startupWindow;
   final bool autoStart; // H21: foreground OS login autostart
   final bool hideVoiceTip;
+  final bool showAiOrder;
   final String theme; // Built-in or locally installed theme ID.
   final double scale; // [0.8, 1.8]
   // U9: Persisted mini-window bounds across restarts
@@ -42,6 +44,7 @@ class UserPrefs {
     String? theme,
     double? scale,
     bool? hideVoiceTip,
+    bool? showAiOrder,
     StartupWindow? startupWindow,
     bool? autoStart,
     double? miniX,
@@ -54,6 +57,7 @@ class UserPrefs {
       startupWindow: startupWindow ?? this.startupWindow,
       autoStart: autoStart ?? this.autoStart,
       hideVoiceTip: hideVoiceTip ?? this.hideVoiceTip,
+      showAiOrder: showAiOrder ?? this.showAiOrder,
       scale: (scale ?? this.scale).clamp(
         AppConstants.minScale,
         AppConstants.maxScale,
@@ -68,6 +72,7 @@ class UserPrefs {
   Map<String, dynamic> toJson() => <String, dynamic>{
     'theme': theme,
     'hideVoiceTip': hideVoiceTip,
+    'showAiOrder': showAiOrder,
     'startupWindow': startupWindow.name,
     'autoStart': autoStart,
     'scale': double.parse(scale.toStringAsFixed(2)),
@@ -114,6 +119,9 @@ class UserPrefs {
       ),
       autoStart: raw['autoStart'] == true,
       hideVoiceTip: raw['hideVoiceTip'] == true,
+      showAiOrder: raw['showAiOrder'] == null
+          ? true
+          : (raw['showAiOrder'] == true || raw['showAiOrder'] == 1),
       scale: scaleVal.clamp(AppConstants.minScale, AppConstants.maxScale),
       miniX: mx,
       miniY: my,
@@ -733,21 +741,33 @@ class UpdatePrefs {
     this.checkPreview = false,
     this.useMirror = true,
     this.customMirror = '',
+    this.source = 'auto', // 'auto' | 'gitee' | 'github'
   });
 
   final bool checkPreview;
   final bool useMirror;
   final String customMirror;
+  final String source;
+
+  static String normalizeSource(dynamic raw) {
+    final v = (raw ?? 'auto').toString().trim().toLowerCase();
+    return switch (v) {
+      'gitee' || 'github' || 'auto' => v,
+      _ => 'auto',
+    };
+  }
 
   UpdatePrefs copyWith({
     bool? checkPreview,
     bool? useMirror,
     String? customMirror,
+    String? source,
   }) {
     return UpdatePrefs(
       checkPreview: checkPreview ?? this.checkPreview,
       useMirror: useMirror ?? this.useMirror,
       customMirror: customMirror ?? this.customMirror,
+      source: source != null ? normalizeSource(source) : this.source,
     );
   }
 
@@ -755,6 +775,7 @@ class UpdatePrefs {
     'checkPreview': checkPreview,
     'useMirror': useMirror,
     'customMirror': customMirror.trim(),
+    'source': source,
   };
 
   factory UpdatePrefs.fromJson(dynamic raw) {
@@ -765,6 +786,7 @@ class UpdatePrefs {
           ? true
           : (raw['useMirror'] == true || raw['useMirror'] == 1),
       customMirror: (raw['customMirror'] ?? '').toString().trim(),
+      source: normalizeSource(raw['source']),
     );
   }
 }

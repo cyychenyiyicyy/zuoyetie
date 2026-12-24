@@ -122,6 +122,7 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
               includePreRelease: false,
               useMirror: prefs.useMirror,
               customMirror: prefs.customMirror,
+              source: prefs.source,
             );
     if (!mounted) return;
     setState(() {
@@ -162,7 +163,9 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
         bytesPerSecond: 0,
         sourceLabel: control.isActive && asset.serverDownloadUrl.isNotEmpty
             ? '正在连接集控服务器高速通道...'
-            : (prefs.useMirror ? '正在连接加速节点...' : '正在连接 GitHub...'),
+            : (asset.sourceLabel == 'Gitee'
+                ? '正在连接 Gitee 国内源...'
+                : (prefs.useMirror ? '正在连接加速节点...' : '正在连接 GitHub...')),
       );
     });
 
@@ -417,12 +420,54 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
+                if (!control.isActive) ...<Widget>[
+                  Text(
+                    '更新源渠道',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: t.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: <Widget>[
+                      for (final opt in const <(String, String)>[
+                        ('auto', '自动（Gitee 优先）'),
+                        ('gitee', 'Gitee 国内源'),
+                        ('github', 'GitHub 官方源'),
+                      ])
+                        ChoiceChip(
+                          key: ValueKey<String>('update-source-${opt.$1}'),
+                          label: Text(
+                            opt.$2,
+                            style: const TextStyle(fontSize: 12.5),
+                          ),
+                          selected: prefs.source == opt.$1,
+                          onSelected: _downloading || _checking
+                              ? null
+                              : (selected) {
+                                  if (selected && prefs.source != opt.$1) {
+                                    ctrl.updateUpdatePrefs(
+                                      prefs.copyWith(source: opt.$1),
+                                    );
+                                  }
+                                },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                ],
                 SwitchListTile(
                   key: const ValueKey('update-mirror-switch'),
                   contentPadding: EdgeInsets.zero,
                   dense: true,
-                  title: const Text('开启加速下载'),
-                  subtitle: const Text('优先通过内置加速节点拉取版本与安装包，异常时自动回退 GitHub 直连'),
+                  title: const Text('开启 GitHub 加速下载'),
+                  subtitle: const Text(
+                    '使用或回退到 GitHub 下载时优先走内置加速节点，所有渠道均强制校验 SHA-256 与 Ed25519 签名',
+                  ),
                   value: prefs.useMirror,
                   onChanged: _downloading
                       ? null
@@ -495,6 +540,27 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
                                 ),
                               ),
                             ),
+                            if (res.sourceLabel.isNotEmpty) ...<Widget>[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: t.secondaryContainer,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  res.sourceLabel,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: t.onSecondaryContainer,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
                             if (res.tagName.isNotEmpty)
                               Container(
                                 padding: const EdgeInsets.symmetric(

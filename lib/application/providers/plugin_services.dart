@@ -285,7 +285,10 @@ class PluginServices extends Notifier<Map<String, String>> {
       _fail(i, '服务消息过于频繁');
       return;
     }
-    final p = i.plugin, patch = msg['storagePatches'], notice = msg['notice'];
+    final p = i.plugin,
+        patch = msg['storagePatches'],
+        cardUpdates = msg['boardCardUpdates'],
+        notice = msg['notice'];
     if (patch is Map<String, dynamic> &&
         patch.isNotEmpty &&
         p.hasPermission('storage:kv')) {
@@ -297,6 +300,13 @@ class PluginServices extends Notifier<Map<String, String>> {
               _fail(i, '服务存储失败');
             }),
       );
+    }
+    if (cardUpdates is Map<String, dynamic> &&
+        cardUpdates.isNotEmpty &&
+        p.hasPermission('board:widget')) {
+      ref
+          .read(pluginControllerProvider.notifier)
+          .applyServiceBoardCards(p, cardUpdates);
     }
     if (notice is String &&
         notice.isNotEmpty &&

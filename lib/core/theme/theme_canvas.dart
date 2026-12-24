@@ -24,6 +24,21 @@ class ThemeCanvas {
   bool get placesCards => slots.isNotEmpty;
   static const cardSize = Size(400, 200);
 
+  /// Safely compiles arbitrary declarative vector layers for plugin cards/widgets
+  /// while enforcing the same node/segment/depth caps as theme packs.
+  static List<ArtLayer> tryParseLayers(dynamic raw, {int maxCopies = 16}) {
+    if (raw is! List || raw.isEmpty) return const <ArtLayer>[];
+    try {
+      return _Compiler().layers(
+        <String, dynamic>{'layers': raw},
+        'layers',
+        copies: maxCopies.clamp(1, 16),
+      );
+    } catch (_) {
+      return const <ArtLayer>[];
+    }
+  }
+
   factory ThemeCanvas.parse(LayerFields data) {
     _keys(data, {
       'width',

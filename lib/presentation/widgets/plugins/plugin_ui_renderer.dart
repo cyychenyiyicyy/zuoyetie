@@ -3,18 +3,24 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../application/providers/plugin_controller.dart';
+import '../../../core/theme/theme_canvas.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
+import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/homework_db.dart';
 import '../../../domain/entities/plugin_models.dart';
+import '../board/theme_backdrop.dart';
+import 'plugin_style_utils.dart';
 
 typedef PluginActionCallback = void Function(
   String actionId,
   Map<String, dynamic> params,
 );
 
-/// Rich Material Design 3 declarative UI renderer supporting 28+ native components
-/// (layout grids, tabs, accordions, tables, timelines, live countdowns, bar charts,
-/// ring gauges, interactive checklists, form inputs, and homework/check-in bindings).
+/// Rich Material Design 3 + free-form custom declarative UI renderer supporting
+/// 35+ native components (free-styled boxes, hstack/vstack/stack layouts,
+/// inline vector ArtSurface canvases, custom icons & images, layout grids, tabs,
+/// accordions, tables, timelines, live countdowns, bar charts, ring gauges,
+/// interactive checklists, form inputs, and homework/check-in bindings).
 class PluginUiRenderer extends StatefulWidget {
   const PluginUiRenderer({
     super.key,
@@ -24,6 +30,9 @@ class PluginUiRenderer extends StatefulWidget {
     required this.db,
     required this.activeDate,
     required this.onAction,
+    this.defaultTextColor,
+    this.defaultAccentColor,
+    this.baseFontPx,
   });
 
   final PluginUiNode node;
@@ -32,6 +41,9 @@ class PluginUiRenderer extends StatefulWidget {
   final HomeworkDb db;
   final String activeDate;
   final PluginActionCallback onAction;
+  final Color? defaultTextColor;
+  final Color? defaultAccentColor;
+  final double? baseFontPx;
 
   @override
   State<PluginUiRenderer> createState() => _PluginUiRendererState();
@@ -85,13 +97,22 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
 
   Widget _renderNode(BuildContext context, PluginUiNode n, String path) {
     final t = ZuoyetieTokens.of(context);
+    final accent = widget.defaultAccentColor ?? t.primary;
     switch (n.type) {
       case 'column':
+      case 'vstack':
         final gap = (n.props['gap'] is num)
-            ? (n.props['gap'] as num).toDouble().clamp(0.0, 40.0)
+            ? (n.props['gap'] as num).toDouble().clamp(0.0, 48.0)
             : 12.0;
+        final mainAlign = PluginStyleUtils.parseMainAxisAlignment(
+          n.props['mainAxisAlignment'] ?? n.props['justify'],
+        );
+        final crossAlign = PluginStyleUtils.parseCrossAxisAlignment(
+          n.props['crossAxisAlignment'] ?? n.props['align'],
+        );
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisAlignment: mainAlign,
+          crossAxisAlignment: crossAlign,
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             for (var i = 0; i < n.children.length; i++) ...<Widget>[
@@ -101,14 +122,69 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
           ],
         );
 
+      case 'hstack':
+        final gap = (n.props['gap'] is num)
+            ? (n.props['gap'] as num).toDouble().clamp(0.0, 48.0)
+            : 10.0;
+        final mainAlign = PluginStyleUtils.parseMainAxisAlignment(
+          n.props['mainAxisAlignment'] ?? n.props['justify'],
+        );
+        final crossAlign = PluginStyleUtils.parseCrossAxisAlignment(
+          n.props['crossAxisAlignment'] ?? n.props['align'],
+          fallback: CrossAxisAlignment.center,
+        );
+        return Row(
+          mainAxisAlignment: mainAlign,
+          crossAxisAlignment: crossAlign,
+          children: <Widget>[
+            for (var i = 0; i < n.children.length; i++) ...<Widget>[
+              if (n.children[i].type == 'spacer' &&
+                  n.children[i].props['flex'] == null &&
+                  n.children[i].props['width'] == null &&
+                  n.children[i].props['height'] == null)
+                const Spacer()
+              else if (n.children[i].props['flex'] is num)
+                Expanded(
+                  flex: (n.children[i].props['flex'] as num)
+                      .toInt()
+                      .clamp(1, 20),
+                  child: _renderNode(context, n.children[i], '$path.h$i'),
+                )
+              else
+                _renderNode(context, n.children[i], '$path.h$i'),
+              if (i < n.children.length - 1 && gap > 0) SizedBox(width: gap),
+            ],
+          ],
+        );
+
+      case 'stack':
+        return _buildStack(context, n, path);
+
+      case 'box':
+      case 'container':
+        return _buildBox(context, t, n, path);
+
+      case 'art':
+      case 'canvas':
+        return _buildArtNode(n);
+
+      case 'icon':
+        return _buildIconNode(t, accent, n);
+
+      case 'image':
+        return _buildImageNode(n);
+
       case 'row':
       case 'wrap':
         final gap = (n.props['gap'] is num)
             ? (n.props['gap'] as num).toDouble().clamp(0.0, 32.0)
             : 10.0;
+        final runGap = (n.props['runGap'] is num)
+            ? (n.props['runGap'] as num).toDouble().clamp(0.0, 32.0)
+            : gap;
         return Wrap(
           spacing: gap,
-          runSpacing: gap,
+          runSpacing: runGap,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: <Widget>[
             for (var i = 0; i < n.children.length; i++)
@@ -204,9 +280,12 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
 
       case 'spacer':
         final h = n.props['height'] is num
-            ? (n.props['height'] as num).toDouble().clamp(4.0, 80.0)
+            ? (n.props['height'] as num).toDouble().clamp(0.0, 120.0)
             : 12.0;
-        return SizedBox(height: h);
+        final w = n.props['width'] is num
+            ? (n.props['width'] as num).toDouble().clamp(0.0, 120.0)
+            : 0.0;
+        return SizedBox(height: h, width: w > 0 ? w : null);
 
       case 'statCard':
         return _buildStatCard(t, n);
@@ -299,27 +378,55 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
           t,
           _txt(n.props['text'] ?? n.props['label']),
           tone: n.props['tone']?.toString(),
+          props: n.props,
         );
 
       case 'progress':
         final v = (n.props['value'] is num)
             ? (n.props['value'] as num).toDouble().clamp(0.0, 1.0)
             : (double.tryParse(_txt(n.props['value']))?.clamp(0.0, 1.0) ?? 0.5);
+        final barColor =
+            PluginStyleUtils.parseColor(n.props['color'], t) ?? accent;
+        final trackColor =
+            PluginStyleUtils.parseColor(n.props['background'], t) ??
+            t.surfaceContainerHighest;
+        final barHeight =
+            PluginStyleUtils.parseDouble(n.props['height'], min: 3, max: 32) ??
+            8.0;
+        final barRadius = PluginStyleUtils.parseBorderRadius(
+          n.props['radius'],
+          fallback: 999,
+        );
         return ClipRRect(
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: barRadius,
           child: LinearProgressIndicator(
             value: v,
-            minHeight: 8,
-            backgroundColor: t.surfaceContainerHighest,
-            valueColor: AlwaysStoppedAnimation<Color>(t.primary),
+            minHeight: barHeight,
+            backgroundColor: trackColor,
+            valueColor: AlwaysStoppedAnimation<Color>(barColor),
           ),
         );
 
       case 'divider':
-        return Divider(color: t.outlineVariant.withValues(alpha: 0.6));
+        final divColor =
+            PluginStyleUtils.parseColor(n.props['color'], t) ??
+            t.outlineVariant.withValues(alpha: 0.6);
+        final thickness =
+            PluginStyleUtils.parseDouble(
+              n.props['thickness'],
+              min: 0.5,
+              max: 8,
+            ) ??
+            1.0;
+        final height = PluginStyleUtils.parseDouble(
+          n.props['height'],
+          min: 1,
+          max: 48,
+        );
+        return Divider(color: divColor, thickness: thickness, height: height);
 
       case 'button':
-        return _buildButton(n);
+        return _buildButton(t, n);
 
       case 'textInput':
         return _buildTextInput(n, path);
@@ -344,21 +451,390 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
 
       case 'text':
       default:
-        final size = (n.props['size'] is num)
-            ? (n.props['size'] as num).toDouble().clamp(11.0, 32.0)
-            : 14.0;
-        final muted = n.props['muted'] == true;
-        final bold = n.props['bold'] == true;
-        return Text(
-          _txt(n.props['text']),
-          style: TextStyle(
-            fontSize: size,
-            fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
-            color: muted ? t.onSurfaceVariant : t.onSurface,
-            height: 1.45,
-          ),
-        );
+        return _buildTextNode(t, n);
     }
+  }
+
+  Widget _buildTextNode(ZuoyetieTokens t, PluginUiNode n) {
+    final defaultSize = widget.baseFontPx != null
+        ? (widget.baseFontPx! * 0.86).clamp(11.0, 26.0)
+        : 14.0;
+    final size =
+        PluginStyleUtils.parseDouble(n.props['size'], min: 8, max: 96) ??
+        defaultSize;
+    final muted = n.props['muted'] == true;
+    final bold = n.props['bold'] == true;
+    final weight = PluginStyleUtils.parseFontWeight(
+      n.props['weight'],
+      bold: bold,
+    );
+    final explicitColor = PluginStyleUtils.parseColor(n.props['color'], t);
+    final baseFg = widget.defaultTextColor ?? t.onSurface;
+    final color =
+        explicitColor ??
+        (muted
+            ? (widget.defaultTextColor != null
+                  ? widget.defaultTextColor!.withValues(alpha: 0.72)
+                  : t.onSurfaceVariant)
+            : baseFg);
+    final decoration = switch ((n.props['decoration'] ?? '').toString()) {
+      'underline' => TextDecoration.underline,
+      'lineThrough' => TextDecoration.lineThrough,
+      _ => TextDecoration.none,
+    };
+    final maxLines = n.props['maxLines'] is num
+        ? (n.props['maxLines'] as num).toInt().clamp(1, 50)
+        : null;
+    final textWidget = Text(
+      _txt(n.props['text']),
+      textAlign: PluginStyleUtils.parseTextAlign(n.props['align']),
+      maxLines: maxLines,
+      overflow: n.props['ellipsis'] == true || maxLines != null
+          ? TextOverflow.ellipsis
+          : null,
+      style: TextStyle(
+        fontSize: size,
+        fontWeight: weight,
+        fontStyle: n.props['italic'] == true
+            ? FontStyle.italic
+            : FontStyle.normal,
+        fontFamily: n.props['monospace'] == true
+            ? 'monospace'
+            : n.props['fontFamily']?.toString(),
+        letterSpacing: PluginStyleUtils.parseDouble(
+          n.props['letterSpacing'],
+          min: -4,
+          max: 16,
+        ),
+        color: color,
+        height:
+            PluginStyleUtils.parseDouble(
+              n.props['lineHeight'],
+              min: 0.9,
+              max: 3.0,
+            ) ??
+            1.42,
+        decoration: decoration,
+        fontFeatures: n.props['tabular'] == true
+            ? const <FontFeature>[FontFeature.tabularFigures()]
+            : null,
+      ),
+    );
+
+    final bg = PluginStyleUtils.parseColor(n.props['background'], t);
+    final pad = n.props['padding'] != null
+        ? PluginStyleUtils.parseEdgeInsets(n.props['padding'])
+        : null;
+    if (bg == null && pad == null) return textWidget;
+    return Container(
+      padding: pad ?? const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: PluginStyleUtils.parseBorderRadius(
+          n.props['radius'],
+          fallback: 8,
+        ),
+      ),
+      child: textWidget,
+    );
+  }
+
+  Widget _buildBox(
+    BuildContext context,
+    ZuoyetieTokens t,
+    PluginUiNode n,
+    String path,
+  ) {
+    final style = <String, dynamic>{
+      ...n.props,
+      if (n.props['style'] is Map)
+        ...Map<String, dynamic>.from(n.props['style'] as Map),
+    };
+    final decoration = PluginStyleUtils.buildBoxDecoration(
+      style,
+      t,
+      pluginSourceDir: widget.plugin.sourceDir,
+    );
+    final padding = PluginStyleUtils.parseEdgeInsets(style['padding']);
+    final margin = PluginStyleUtils.parseEdgeInsets(style['margin']);
+    final width = PluginStyleUtils.parseDouble(style['width'], min: 0, max: 2400);
+    final height = PluginStyleUtils.parseDouble(
+      style['height'],
+      min: 0,
+      max: 2400,
+    );
+    final minWidth =
+        PluginStyleUtils.parseDouble(style['minWidth'], min: 0, max: 2400) ?? 0;
+    final minHeight =
+        PluginStyleUtils.parseDouble(style['minHeight'], min: 0, max: 2400) ?? 0;
+    final maxWidth =
+        PluginStyleUtils.parseDouble(style['maxWidth'], min: 0, max: 2400) ??
+        double.infinity;
+    final maxHeight =
+        PluginStyleUtils.parseDouble(style['maxHeight'], min: 0, max: 2400) ??
+        double.infinity;
+    final alignment = style['alignment'] != null
+        ? PluginStyleUtils.parseAlignment(style['alignment'])
+        : null;
+    final gap = PluginStyleUtils.parseDouble(style['gap'], min: 0, max: 48) ?? 8;
+
+    Widget? child;
+    if (n.children.length == 1) {
+      child = _renderNode(context, n.children.first, '$path.b0');
+    } else if (n.children.length > 1) {
+      if ((style['direction'] ?? '').toString() == 'row') {
+        child = Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: PluginStyleUtils.parseCrossAxisAlignment(
+            style['crossAxisAlignment'],
+            fallback: CrossAxisAlignment.center,
+          ),
+          children: <Widget>[
+            for (var i = 0; i < n.children.length; i++) ...<Widget>[
+              _renderNode(context, n.children[i], '$path.b$i'),
+              if (i < n.children.length - 1 && gap > 0) SizedBox(width: gap),
+            ],
+          ],
+        );
+      } else {
+        child = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: PluginStyleUtils.parseCrossAxisAlignment(
+            style['crossAxisAlignment'],
+          ),
+          children: <Widget>[
+            for (var i = 0; i < n.children.length; i++) ...<Widget>[
+              _renderNode(context, n.children[i], '$path.b$i'),
+              if (i < n.children.length - 1 && gap > 0) SizedBox(height: gap),
+            ],
+          ],
+        );
+      }
+    }
+
+    final radius = PluginStyleUtils.parseBorderRadius(
+      style['radius'] ?? style['borderRadius'],
+    );
+    Widget box = Container(
+      width: width,
+      height: height,
+      constraints: BoxConstraints(
+        minWidth: minWidth,
+        minHeight: minHeight,
+        maxWidth: maxWidth,
+        maxHeight: maxHeight,
+      ),
+      alignment: alignment,
+      margin: margin,
+      padding: padding,
+      decoration: decoration,
+      clipBehavior: style['clip'] == true ? Clip.antiAlias : Clip.none,
+      child: child,
+    );
+
+    final actionId = (n.props['actionId'] ?? '').toString().trim();
+    if (actionId.isNotEmpty) {
+      final rawParams = n.props['actionParams'];
+      final params = rawParams is Map
+          ? Map<String, dynamic>.from(rawParams)
+          : const <String, dynamic>{};
+      box = Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: () => _emitAction(actionId, params),
+          child: box,
+        ),
+      );
+    }
+
+    final opacity = PluginStyleUtils.parseDouble(
+      style['opacity'],
+      min: 0,
+      max: 1,
+    );
+    if (opacity != null && opacity < 1.0) {
+      box = Opacity(opacity: opacity, child: box);
+    }
+    return box;
+  }
+
+  Widget _buildStack(BuildContext context, PluginUiNode n, String path) {
+    final width = PluginStyleUtils.parseDouble(
+      n.props['width'],
+      min: 0,
+      max: 2400,
+    );
+    final height = PluginStyleUtils.parseDouble(
+      n.props['height'],
+      min: 0,
+      max: 2400,
+    );
+    final stack = Stack(
+      alignment: PluginStyleUtils.parseAlignment(
+        n.props['alignment'],
+        fallback: Alignment.topLeft,
+      ),
+      clipBehavior: n.props['clip'] == false ? Clip.none : Clip.hardEdge,
+      children: <Widget>[
+        for (var i = 0; i < n.children.length; i++)
+          _wrapStackChild(context, n.children[i], '$path.st$i'),
+      ],
+    );
+    if (width != null || height != null) {
+      return SizedBox(width: width, height: height, child: stack);
+    }
+    return stack;
+  }
+
+  Widget _wrapStackChild(BuildContext context, PluginUiNode child, String path) {
+    final top = PluginStyleUtils.parseDouble(child.props['top']);
+    final right = PluginStyleUtils.parseDouble(child.props['right']);
+    final bottom = PluginStyleUtils.parseDouble(child.props['bottom']);
+    final left = PluginStyleUtils.parseDouble(child.props['left']);
+    final rendered = _renderNode(context, child, path);
+    if (top != null || right != null || bottom != null || left != null) {
+      return Positioned(
+        top: top,
+        right: right,
+        bottom: bottom,
+        left: left,
+        child: rendered,
+      );
+    }
+    return rendered;
+  }
+
+  Widget _buildArtNode(PluginUiNode n) {
+    final rawLayers = n.props['layers'];
+    if (rawLayers is! List || rawLayers.isEmpty) return const SizedBox.shrink();
+    final interpolated = <Map<String, dynamic>>[];
+    Map<String, dynamic> walk(Map<String, dynamic> src) {
+      final out = <String, dynamic>{};
+      for (final e in src.entries) {
+        if (e.key == 'text' && e.value is String && (e.value as String).contains('{{')) {
+          out[e.key] = _txt(e.value);
+        } else if (e.key == 'children' && e.value is List) {
+          out[e.key] = [
+            for (final c in e.value as List)
+              if (c is Map) walk(Map<String, dynamic>.from(c)),
+          ];
+        } else {
+          out[e.key] = e.value;
+        }
+      }
+      return out;
+    }
+
+    for (final item in rawLayers) {
+      if (item is Map) interpolated.add(walk(Map<String, dynamic>.from(item)));
+    }
+    final layers = ThemeCanvas.tryParseLayers(interpolated);
+    if (layers.isEmpty) return const SizedBox.shrink();
+
+    final vb = n.props['viewBox'];
+    var vw = 400.0;
+    var vh = 200.0;
+    if (vb is List && vb.length >= 2) {
+      vw = PluginStyleUtils.parseDouble(vb[0], min: 16, max: 4096) ?? 400;
+      vh = PluginStyleUtils.parseDouble(vb[1], min: 16, max: 4096) ?? 200;
+    }
+    final width = PluginStyleUtils.parseDouble(
+      n.props['width'],
+      min: 16,
+      max: 2400,
+    );
+    final height =
+        PluginStyleUtils.parseDouble(n.props['height'], min: 16, max: 1200) ??
+        120.0;
+    final radius = PluginStyleUtils.parseBorderRadius(n.props['radius']);
+    final surface = SizedBox(
+      width: width,
+      height: height,
+      child: ArtSurface(
+        layers: layers,
+        view: Size(vw, vh),
+        bindings: <String, String>{
+          'date': ZuoyetieDateUtils.formatDisplay(widget.activeDate),
+          'subjects': widget.db.dayMap(widget.activeDate).length.toString(),
+          'total': widget.db.totalCountForDate(widget.activeDate).toString(),
+        },
+      ),
+    );
+    return radius == BorderRadius.zero
+        ? surface
+        : ClipRRect(borderRadius: radius, child: surface);
+  }
+
+  Widget _buildIconNode(ZuoyetieTokens t, Color accent, PluginUiNode n) {
+    final size =
+        PluginStyleUtils.parseDouble(n.props['size'], min: 10, max: 96) ?? 22.0;
+    final color = PluginStyleUtils.parseColor(n.props['color'], t) ?? accent;
+    final bg = PluginStyleUtils.parseColor(n.props['background'], t);
+    final pad = PluginStyleUtils.parseEdgeInsets(
+      n.props['padding'],
+      fallback: bg != null ? const EdgeInsets.all(6) : EdgeInsets.zero,
+    );
+    final radius = PluginStyleUtils.parseBorderRadius(
+      n.props['radius'],
+      fallback: 10,
+    );
+    Widget iconW = Icon(
+      resolvePluginIcon((n.props['icon'] ?? n.props['name'])?.toString()),
+      size: size,
+      color: color,
+    );
+    if (bg != null || pad != EdgeInsets.zero) {
+      iconW = Container(
+        padding: pad,
+        decoration: BoxDecoration(color: bg, borderRadius: radius),
+        child: iconW,
+      );
+    }
+    final actionId = (n.props['actionId'] ?? '').toString().trim();
+    if (actionId.isNotEmpty) {
+      final rawParams = n.props['actionParams'];
+      final params = rawParams is Map
+          ? Map<String, dynamic>.from(rawParams)
+          : const <String, dynamic>{};
+      iconW = InkWell(
+        borderRadius: radius,
+        onTap: () => _emitAction(actionId, params),
+        child: iconW,
+      );
+    }
+    return iconW;
+  }
+
+  Widget _buildImageNode(PluginUiNode n) {
+    final src = _txt(n.props['src'] ?? n.props['path']);
+    final provider = PluginStyleUtils.resolveImage(src, widget.plugin.sourceDir);
+    if (provider == null) return const SizedBox.shrink();
+    final width = PluginStyleUtils.parseDouble(
+      n.props['width'],
+      min: 8,
+      max: 2400,
+    );
+    final height = PluginStyleUtils.parseDouble(
+      n.props['height'],
+      min: 8,
+      max: 1600,
+    );
+    final opacity =
+        PluginStyleUtils.parseDouble(n.props['opacity'], min: 0, max: 1) ?? 1.0;
+    final radius = PluginStyleUtils.parseBorderRadius(n.props['radius']);
+    Widget img = Image(
+      image: provider,
+      width: width,
+      height: height,
+      fit: PluginStyleUtils.parseBoxFit(n.props['fit']),
+      opacity: AlwaysStoppedAnimation<double>(opacity),
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
+    if (radius != BorderRadius.zero) {
+      img = ClipRRect(borderRadius: radius, child: img);
+    }
+    return img;
   }
 
   Widget _buildCard(
@@ -368,32 +844,67 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
     String path,
   ) {
     final variant = (n.props['variant'] ?? 'filled').toString();
-    final bg = switch (variant) {
+    final defaultBg = switch (variant) {
       'outlined' => t.surfaceContainerLow,
       'primary' => t.primaryContainer.withValues(alpha: t.isDark ? 0.36 : 0.55),
       _ => t.surfaceContainer,
     };
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: variant == 'primary'
-              ? t.primary.withValues(alpha: 0.3)
-              : t.outlineVariant.withValues(alpha: 0.55),
-        ),
-      ),
+    final defaultBorder = variant == 'primary'
+        ? t.primary.withValues(alpha: 0.3)
+        : t.outlineVariant.withValues(alpha: 0.55);
+    final style = <String, dynamic>{
+      ...n.props,
+      if (n.props['style'] is Map)
+        ...Map<String, dynamic>.from(n.props['style'] as Map),
+    };
+    final decoration = PluginStyleUtils.buildBoxDecoration(
+      style,
+      t,
+      defaultBackground: defaultBg,
+      defaultBorderColor: defaultBorder,
+      defaultBorderWidth: 1.0,
+      defaultRadius: 20,
+      pluginSourceDir: widget.plugin.sourceDir,
+    );
+    final padding = PluginStyleUtils.parseEdgeInsets(
+      style['padding'],
+      fallback: const EdgeInsets.all(16),
+    );
+    final gap = PluginStyleUtils.parseDouble(style['gap'], min: 0, max: 40) ?? 10;
+    final radius = PluginStyleUtils.parseBorderRadius(
+      style['radius'] ?? style['borderRadius'],
+      fallback: 20,
+    );
+    Widget cardW = Container(
+      padding: padding,
+      decoration: decoration,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           for (var i = 0; i < n.children.length; i++) ...<Widget>[
             _renderNode(context, n.children[i], '$path.k$i'),
-            if (i < n.children.length - 1) const SizedBox(height: 10),
+            if (i < n.children.length - 1 && gap > 0) SizedBox(height: gap),
           ],
         ],
       ),
     );
+    final actionId = (n.props['actionId'] ?? '').toString().trim();
+    if (actionId.isNotEmpty) {
+      final rawParams = n.props['actionParams'];
+      final params = rawParams is Map
+          ? Map<String, dynamic>.from(rawParams)
+          : const <String, dynamic>{};
+      cardW = Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: () => _emitAction(actionId, params),
+          child: cardW,
+        ),
+      );
+    }
+    return cardW;
   }
 
   Widget _buildTabs(
@@ -1362,27 +1873,73 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
     );
   }
 
-  Widget _buildBadge(ZuoyetieTokens t, String label, {String? tone}) {
-    final (Color bg, Color fg) = switch (tone) {
+  Widget _buildBadge(
+    ZuoyetieTokens t,
+    String label, {
+    String? tone,
+    Map<String, dynamic> props = const <String, dynamic>{},
+  }) {
+    final (Color defaultBg, Color defaultFg) = switch (tone) {
       'primary' => (t.primaryContainer, t.onPrimaryContainer),
       'tertiary' => (t.tertiaryContainer, t.onTertiaryContainer),
       'error' => (t.errorContainer, t.onErrorContainer),
       _ => (t.secondaryContainer, t.onSecondaryContainer),
     };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    final bg = PluginStyleUtils.parseColor(props['background'], t) ?? defaultBg;
+    final fg = PluginStyleUtils.parseColor(props['color'], t) ?? defaultFg;
+    final borderColor = PluginStyleUtils.parseColor(props['borderColor'], t);
+    final radius = PluginStyleUtils.parseBorderRadius(
+      props['radius'],
+      fallback: 999,
+    );
+    final fontSize =
+        PluginStyleUtils.parseDouble(props['size'], min: 9, max: 32) ?? 12.0;
+    final pad = PluginStyleUtils.parseEdgeInsets(
+      props['padding'],
+      fallback: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    );
+    final iconName = props['icon']?.toString();
+    Widget pill = Container(
+      padding: pad,
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: radius,
+        border: borderColor != null ? Border.all(color: borderColor) : null,
       ),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: fg),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (iconName != null && iconName.isNotEmpty) ...<Widget>[
+            Icon(resolvePluginIcon(iconName), size: fontSize + 2, color: fg),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: fontSize,
+              fontWeight: FontWeight.w700,
+              color: fg,
+            ),
+          ),
+        ],
       ),
     );
+    final actionId = (props['actionId'] ?? '').toString().trim();
+    if (actionId.isNotEmpty) {
+      final rawParams = props['actionParams'];
+      final params = rawParams is Map
+          ? Map<String, dynamic>.from(rawParams)
+          : const <String, dynamic>{};
+      pill = InkWell(
+        borderRadius: radius,
+        onTap: () => _emitAction(actionId, params),
+        child: pill,
+      );
+    }
+    return pill;
   }
 
-  Widget _buildButton(PluginUiNode n) {
+  Widget _buildButton(ZuoyetieTokens t, PluginUiNode n) {
     final label = _txt(n.props['label']);
     final icon = n.props['icon'] != null
         ? Icon(resolvePluginIcon(n.props['icon']?.toString()), size: 18)
@@ -1393,30 +1950,80 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
         ? Map<String, dynamic>.from(rawParams)
         : const <String, dynamic>{};
     final variant = (n.props['variant'] ?? 'tonal').toString();
+    final customBg = PluginStyleUtils.parseColor(n.props['background'], t);
+    final customFg = PluginStyleUtils.parseColor(n.props['color'], t);
+    final customRadius = PluginStyleUtils.parseDouble(
+      n.props['radius'],
+      min: 0,
+      max: 999,
+    );
+    final shape = customRadius != null
+        ? RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(customRadius),
+          )
+        : null;
 
     void handle() => _emitAction(actionId, params);
 
-    if (variant == 'filled') {
+    if (variant == 'text') {
+      final style = TextButton.styleFrom(
+        foregroundColor: customFg,
+        backgroundColor: customBg,
+        shape: shape,
+      );
       return icon != null
-          ? FilledButton.icon(onPressed: handle, icon: icon, label: Text(label))
-          : FilledButton(onPressed: handle, child: Text(label));
-    }
-    if (variant == 'outlined') {
-      return icon != null
-          ? OutlinedButton.icon(
+          ? TextButton.icon(
+              style: style,
               onPressed: handle,
               icon: icon,
               label: Text(label),
             )
-          : OutlinedButton(onPressed: handle, child: Text(label));
+          : TextButton(style: style, onPressed: handle, child: Text(label));
     }
+    if (variant == 'filled') {
+      final style = FilledButton.styleFrom(
+        backgroundColor: customBg,
+        foregroundColor: customFg,
+        shape: shape,
+      );
+      return icon != null
+          ? FilledButton.icon(
+              style: style,
+              onPressed: handle,
+              icon: icon,
+              label: Text(label),
+            )
+          : FilledButton(style: style, onPressed: handle, child: Text(label));
+    }
+    if (variant == 'outlined') {
+      final style = OutlinedButton.styleFrom(
+        foregroundColor: customFg,
+        backgroundColor: customBg,
+        side: customFg != null ? BorderSide(color: customFg) : null,
+        shape: shape,
+      );
+      return icon != null
+          ? OutlinedButton.icon(
+              style: style,
+              onPressed: handle,
+              icon: icon,
+              label: Text(label),
+            )
+          : OutlinedButton(style: style, onPressed: handle, child: Text(label));
+    }
+    final style = FilledButton.styleFrom(
+      backgroundColor: customBg,
+      foregroundColor: customFg,
+      shape: shape,
+    );
     return icon != null
         ? FilledButton.tonalIcon(
+            style: style,
             onPressed: handle,
             icon: icon,
             label: Text(label),
           )
-        : FilledButton.tonal(onPressed: handle, child: Text(label));
+        : FilledButton.tonal(style: style, onPressed: handle, child: Text(label));
   }
 
   Widget _buildHomeworkSummary(ZuoyetieTokens t) {
