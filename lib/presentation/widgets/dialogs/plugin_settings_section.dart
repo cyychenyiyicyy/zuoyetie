@@ -81,6 +81,7 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
     }).toList();
 
     final enabledCount = state.enabledPlugins.length;
+    final boardCardCount = state.boardCards.length;
     final capsuleCount = state.dockCapsules.length;
     final pageCount = state.dockPages.length;
     final btnCount = state.dockButtons.length;
@@ -138,7 +139,7 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '插件可注册底栏信息胶囊（如天气/倒计时）、底栏切页、快捷按钮与统一风格设置项。',
+                            '插件可注册自定义看板卡片、底栏信息胶囊（如天气/倒计时）、底栏切页与快捷按钮。',
                             style: TextStyle(
                               fontSize: 13,
                               color: cs.onSurfaceVariant,
@@ -183,6 +184,13 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                       bg: cs.primaryContainer.withValues(alpha: 0.65),
                       fg: cs.onPrimaryContainer,
                     ),
+                    if (boardCardCount > 0)
+                      _MetricChip(
+                        icon: Icons.dashboard_customize_outlined,
+                        label: '看板卡片 $boardCardCount',
+                        bg: cs.primaryContainer.withValues(alpha: 0.5),
+                        fg: cs.onPrimaryContainer,
+                      ),
                     _MetricChip(
                       icon: Icons.wb_sunny_outlined,
                       label: '信息胶囊 $capsuleCount',

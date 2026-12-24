@@ -326,8 +326,9 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: t.surfaceContainer,
-        borderRadius: BorderRadius.circular(18),
+        color: t.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: t.outlineVariant.withValues(alpha: 0.55)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

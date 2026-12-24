@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,6 +11,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zuoyetie/application/layout/board_lpt_balancer.dart';
 import 'package:zuoyetie/application/providers/central_control_controller.dart';
+import 'package:zuoyetie/application/providers/device_usage.dart';
 import 'package:zuoyetie/application/providers/homework_controller.dart';
 import 'package:zuoyetie/application/providers/plugin_controller.dart';
 import 'package:zuoyetie/core/constants/subjects.dart';
@@ -18,7 +20,6 @@ import 'package:zuoyetie/core/theme/theme_canvas.dart';
 import 'package:zuoyetie/core/theme/theme_pack.dart';
 import 'package:zuoyetie/core/theme/zuoyetie_tokens.dart';
 import 'package:zuoyetie/core/utils/qr_code_encoder.dart';
-import 'package:zuoyetie/presentation/widgets/plugins/plugin_style_utils.dart';
 import 'package:zuoyetie/data/plugins/plugin_repository.dart';
 import 'package:zuoyetie/data/repositories/central_control_repository.dart';
 import 'package:zuoyetie/data/repositories/signed_update_repository.dart';
@@ -30,7 +31,9 @@ import 'package:zuoyetie/domain/entities/plugin_models.dart';
 import 'package:zuoyetie/domain/repositories/homework_repository.dart';
 import 'package:zuoyetie/presentation/widgets/board/homework_board.dart';
 import 'package:zuoyetie/presentation/widgets/dialogs/mobile_access_qr_dialog.dart';
+import 'package:zuoyetie/presentation/widgets/dialogs/settings_dialog.dart';
 import 'package:zuoyetie/presentation/widgets/dock/bottom_dock.dart';
+import 'package:zuoyetie/presentation/widgets/plugins/plugin_style_utils.dart';
 
 class _MemHomeworkRepo implements HomeworkRepository {
   _MemHomeworkRepo(this._db);
@@ -78,6 +81,34 @@ class _FakeCentralRepo extends CentralControlRepository {
   final List<String> requestedRoles = <String>[];
   final List<(String ticketId, bool revokeSession)> revokedTickets =
       <(String, bool)>[];
+
+  @override
+  Future<CentralDeviceStateSnapshot> fetchDeviceState(
+    CentralControlConfig config, {
+    String machineId = '',
+    String macAddress = '',
+  }) async {
+    return CentralDeviceStateSnapshot(
+      config: config,
+      pendingCommands: const <CentralCommand>[],
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> sendHeartbeat(
+    CentralControlConfig config,
+    Map<String, dynamic> telemetry, {
+    String machineId = '',
+    String macAddress = '',
+  }) async => <String, dynamic>{'ok': true};
+
+  @override
+  Stream<CentralSseEvent> openEventStream(
+    CentralControlConfig config,
+    http.Client streamClient,
+  ) {
+    return StreamController<CentralSseEvent>().stream;
+  }
 
   @override
   Future<MobileAccessQrInfo> createMobileAccessQr(
@@ -892,6 +923,155 @@ void main() {
           isFalse,
           reason: 'Gitee URLs must never be wrapped with GitHub proxies',
         );
+      },
+    );
+  });
+
+  group('Rebuilt 6-Pillar Settings Center', () {
+    Future<void> pumpSettings(
+      WidgetTester tester, {
+      HomeworkDb db = const HomeworkDb(),
+      int initialTab = 0,
+      Size size = const Size(1280, 820),
+    }) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            homeworkRepositoryProvider.overrideWithValue(_MemHomeworkRepo(db)),
+            pluginRepositoryProvider.overrideWithValue(
+              _MemPluginRepo(const <ZuoyetiePluginManifest>[]),
+            ),
+            centralControlRepositoryProvider.overrideWithValue(
+              _FakeCentralRepo(),
+            ),
+            deviceUsageProvider.overrideWithValue(
+              DeviceUsage.memory(finished: true),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.build('light'),
+            home: Scaffold(body: SettingsDialog(initialTab: initialTab)),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+    }
+
+    testWidgets(
+      'consolidates into 6 pillars, supports instant search jump, and renders cleanly at 900x600',
+      (tester) async {
+        await pumpSettings(tester, size: const Size(900, 600));
+
+        // Exactly 6 clean top-level navigation pillars
+        const navKeys = <String>[
+          'settings-nav-appearance',
+          'settings-nav-classroom',
+          'settings-nav-sync',
+          'settings-nav-ai',
+          'settings-nav-plugins',
+          'settings-nav-system',
+        ];
+        for (final k in navKeys) {
+          expect(find.byKey(ValueKey<String>(k)), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+
+        // Tap through every pillar at minimum 900x600 window with zero overflow
+        for (final k in navKeys) {
+          await tester.tap(find.byKey(ValueKey<String>(k)));
+          await tester.pump(const Duration(milliseconds: 120));
+          expect(tester.takeException(), isNull, reason: 'No overflow on $k');
+        }
+
+        // Instant search filters and jumps straight to target section + sub-tab
+        await tester.enterText(
+          find.byKey(const ValueKey('settings-search-input')),
+          '座位',
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text('班级座位与缺交登记'), findsOneWidget);
+        await tester.tap(find.text('班级座位与缺交登记'));
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(find.byKey(const ValueKey('seat-count-input')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'preserves backward-compatible initialTab mapping (0..10)',
+      (tester) async {
+        final expectedMarkers = <int, Finder>{
+          0: find.byKey(const ValueKey('settings-ai-order-toggle')),
+          1: find.text('新增科目'),
+          2: find.textContaining('WebDAV'),
+          3: find.text('导出全部作业（JSON 备份）'),
+          4: find.byKey(const ValueKey('toggle-multi-subject-style')),
+          5: find.text('重新打开使用引导'),
+          6: find.byKey(const ValueKey('update-source-auto')),
+          7: find.byKey(const ValueKey('ai-settings-order-toggle')),
+          8: find.byKey(const ValueKey('seat-count-input')),
+          9: find.text('TypeScript 插件扩展中心'),
+          10: find.text('加入学校 / 组织集控中心'),
+        };
+
+        for (final entry in expectedMarkers.entries) {
+          await pumpSettings(tester, initialTab: entry.key);
+          expect(
+            entry.value,
+            findsAtLeastNWidgets(1),
+            reason: 'initialTab=${entry.key} must open expected view',
+          );
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+        }
+      },
+    );
+
+    testWidgets(
+      'enforces Central Control lockSettings while keeping Central Control & About readable',
+      (tester) async {
+        const lockedDb = HomeworkDb(
+          control: CentralControlConfig(
+            enrolled: true,
+            serverUrl: 'https://school.example.edu',
+            deviceId: 'dev_locked',
+            deviceToken: 'zt_tok',
+            orgName: '示例中学',
+            classId: 'cls_1',
+            className: '高一1班',
+            effectivePolicy: CentralPolicy(lockSettings: true),
+          ),
+        );
+
+        await pumpSettings(tester, db: lockedDb, initialTab: 0);
+        expect(find.text('本机设置已由集控锁定'), findsOneWidget);
+
+        // Central Control (sync subTab 0) stays readable
+        await tester.tap(find.byKey(const ValueKey('settings-nav-sync')));
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.text('本机设置已由集控锁定'), findsNothing);
+
+        // Switching to Independent Sync (sync subTab 1) is locked
+        await tester.tap(find.text('独立同步'));
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.text('本机设置已由集控锁定'), findsOneWidget);
+
+        // System -> About & Update (subTab 0) stays readable
+        await tester.tap(find.byKey(const ValueKey('settings-nav-system')));
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.text('本机设置已由集控锁定'), findsNothing);
+
+        // System -> Data Backup (subTab 1) is locked
+        await tester.tap(find.text('数据备份'));
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(find.text('本机设置已由集控锁定'), findsOneWidget);
       },
     );
   });

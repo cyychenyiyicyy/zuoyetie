@@ -633,7 +633,7 @@ void main() {
       );
       await click(find.text('设置').first);
       await _captureToFile(tester, settingsKey, '09-settings.png');
-      await click(find.text('科目与作业本').first);
+      await click(find.text('班级与科目').first);
       await _captureToFile(tester, settingsKey, '10-subjects.png');
       await click(find.text('新增科目').first);
       await _captureToFile(tester, settingsKey, '11-new-subject.png');
@@ -641,6 +641,7 @@ void main() {
       await click(find.text('作业本设置').at(1));
       await _captureToFile(tester, settingsKey, '12-books.png');
       await click(find.text('完成').last);
+      await click(find.text('外观与显示').first);
       await click(find.text('卡片样式').first);
       await click(find.text('设计卡片').at(1));
       await _captureToFile(tester, settingsKey, '13-card-studio.png');
@@ -695,17 +696,18 @@ void main() {
       await _captureToFile(tester, settingsKey, '18-ai-lab.png');
       await click(find.byIcon(Icons.close_rounded).last);
       await click(find.text('设置').first);
-      await click(find.text('作业同步').first);
+      await click(find.text('连接与同步').first);
+      await click(find.text('独立同步').first);
       await _captureToFile(tester, settingsKey, '19-cloud.png');
       expect(find.byKey(const ValueKey('ai-scheme-cloud')), findsNothing);
-      await click(find.text('AI 接入').first);
+      await click(find.text('AI 助手').first);
       await _captureToFile(tester, settingsKey, '37-ai-settings.png');
       await click(find.byKey(const ValueKey('ai-scheme-cloud')));
       await _captureToFile(tester, settingsKey, '34-cloud-selfhosted.png');
       await click(find.byKey(const ValueKey('ai-scheme-providers')));
-      await click(find.text('关于').first);
+      await click(find.text('系统与关于').first);
       await _captureToFile(tester, settingsKey, '36-about.png');
-      await click(find.text('数据管理').first);
+      await click(find.text('数据备份').first);
       await _captureToFile(tester, settingsKey, '20-data.png');
       await click(find.text('预览导出').first);
       await _captureToFile(tester, settingsKey, '21-share.png');
@@ -824,6 +826,7 @@ void main() {
 
       await click(find.text('座位设置').first);
       await _captureToFile(tester, k8, '39-checkin-settings.png');
+      await click(find.text('外观与显示').first);
       await click(find.text('卡片样式').first);
       await click(find.byKey(const ValueKey('toggle-multi-subject-style')));
       await click(find.text('语文').last);
@@ -874,7 +877,7 @@ void main() {
       }
 
       await press('设置');
-      await press('科目与作业本');
+      await press('班级与科目');
       await press('新增科目');
       await enter('美术');
       await press('保存科目');
@@ -914,7 +917,7 @@ void main() {
       expect(item.detail, 'P7-9');
       expect(item.due, '明天交');
       await press('设置');
-      await press('科目与作业本');
+      await press('班级与科目');
       await click(find.byTooltip('删除科目').last);
       await press('删除');
       expect(repo._db.subjects.length, 10);
@@ -1178,6 +1181,7 @@ void main() {
       expect(item.due, '明天交');
       expect(device.count(UsageEvent.manual), 1);
       await press('设置');
+      await press('系统与关于');
       await press('引导与隐私');
       await shot('30-local-usage');
       await press('查看日志');
@@ -1350,7 +1354,7 @@ void main() {
         '37-v21-board-dark-plugin-card.png',
       );
 
-      // 5. Settings -> Display tab (scrolled to AI 完成顺序建议 toggle)
+      // 5. Rebuilt Settings -> Appearance & Display (Light 1440x900)
       final kSettingsDisplay = await mountScene(
         sceneId: '39-v21-settings-display',
         size: const Size(1440, 900),
@@ -1358,19 +1362,76 @@ void main() {
         home: const Scaffold(
           body: Center(child: SettingsDialog(initialTab: 0)),
         ),
+        plugins: <ZuoyetiePluginManifest>[customCardPlugin],
       );
-      final aiSwitch = find.byKey(const ValueKey('settings-show-ai-order'));
-      if (aiSwitch.evaluate().isNotEmpty) {
-        await tester.ensureVisible(aiSwitch);
-        await tester.pump(const Duration(milliseconds: 200));
-      }
+      expect(
+        find.byKey(const ValueKey('settings-ai-order-toggle')),
+        findsOneWidget,
+      );
       await _captureToFile(
         tester,
         kSettingsDisplay,
         '39-v21-settings-display.png',
       );
 
-      // 6. Settings -> About & Update tab (standalone mode showing Gitee / GitHub update source selector)
+      // 5b. Instant Search Bar in Settings (search 'AI')
+      await tester.enterText(
+        find.byKey(const ValueKey('settings-search-input')),
+        'AI',
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.textContaining('匹配结果'), findsOneWidget);
+      await _captureToFile(
+        tester,
+        kSettingsDisplay,
+        '39b-v21-settings-search.png',
+      );
+
+      // Clear search & switch to Classroom -> Seats & Check-in
+      await tester.tap(find.byKey(const ValueKey('settings-nav-classroom')));
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.tap(find.text('座位与登记').first);
+      await tester.pump(const Duration(milliseconds: 450));
+      await _captureToFile(
+        tester,
+        kSettingsDisplay,
+        '39c-v21-settings-classroom.png',
+      );
+
+      // 5d. Dark Theme Rebuilt Settings (1440x900)
+      final kSettingsDark = await mountScene(
+        sceneId: '39d-v21-settings-dark',
+        size: const Size(1440, 900),
+        db: darkConnectedDb,
+        home: const Scaffold(
+          body: Center(child: SettingsDialog(initialTab: 0)),
+        ),
+        plugins: <ZuoyetiePluginManifest>[customCardPlugin],
+      );
+      await _captureToFile(
+        tester,
+        kSettingsDark,
+        '39d-v21-settings-dark.png',
+      );
+
+      // 5e. Compact 900x600 Rebuilt Settings (zero overflow check)
+      final kSettingsCompact = await mountScene(
+        sceneId: '39e-v21-settings-compact',
+        size: const Size(900, 600),
+        db: lightConnectedDb,
+        home: const Scaffold(
+          body: Center(child: SettingsDialog(initialTab: 0)),
+        ),
+        plugins: <ZuoyetiePluginManifest>[customCardPlugin],
+      );
+      expect(tester.takeException(), isNull);
+      await _captureToFile(
+        tester,
+        kSettingsCompact,
+        '39e-v21-settings-compact.png',
+      );
+
+      // 6. Settings -> System & About (Update source Gitee / GitHub + Data Backup + Privacy)
       final kSettingsAbout = await mountScene(
         sceneId: '40-v21-settings-about',
         size: const Size(1440, 900),
@@ -1386,6 +1447,24 @@ void main() {
         tester,
         kSettingsAbout,
         '40-v21-settings-about-gitee.png',
+      );
+
+      // 6b. System -> Data Backup grouped cards
+      await tester.tap(find.text('数据备份').first);
+      await tester.pump(const Duration(milliseconds: 450));
+      await _captureToFile(
+        tester,
+        kSettingsAbout,
+        '40b-v21-settings-data.png',
+      );
+
+      // 6c. System -> Setup & Privacy grouped cards
+      await tester.tap(find.text('引导与隐私').first);
+      await tester.pump(const Duration(milliseconds: 450));
+      await _captureToFile(
+        tester,
+        kSettingsAbout,
+        '40c-v21-settings-privacy.png',
       );
 
       await tester.pumpWidget(const SizedBox.shrink());

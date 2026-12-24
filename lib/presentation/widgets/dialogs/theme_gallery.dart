@@ -12,9 +12,15 @@ import 'theme_preview.dart';
 import 'theme_studio.dart';
 
 class ThemeGallery extends ConsumerStatefulWidget {
-  const ThemeGallery({super.key, required this.locked, required this.active});
+  const ThemeGallery({
+    super.key,
+    required this.locked,
+    required this.active,
+    this.showTitle = true,
+  });
   final bool locked;
   final String active;
+  final bool showTitle;
   @override
   ConsumerState<ThemeGallery> createState() => _ThemeGalleryState();
 }
@@ -172,11 +178,22 @@ class _ThemeGalleryState extends ConsumerState<ThemeGallery> {
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
           children: [
-            Text(
-              widget.locked ? '界面主题（已由集控锁定）' : '界面主题',
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
+            if (widget.showTitle)
+              Text(
+                widget.locked ? '界面主题（已由集控锁定）' : '界面主题',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              )
+            else
+              Text(
+                widget.locked ? '由学校集控统一指定配色' : '点选卡片即刻切换，也支持设计与导入主题包',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: ZuoyetieTokens.of(context).onSurfaceVariant,
+                ),
+              ),
             if (!kIsWeb)
               Wrap(
                 crossAxisAlignment: WrapCrossAlignment.center,

@@ -769,8 +769,6 @@ class _CloudAiSettingsSectionState
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          card,
-          const SizedBox(height: 12),
           _SectionBox(
             title: 'AI 看板功能',
             child: SwitchListTile(
@@ -782,6 +780,8 @@ class _CloudAiSettingsSectionState
               onChanged: (v) => unawaited(ctrl.setShowAiOrder(v)),
             ),
           ),
+          const SizedBox(height: 12),
+          card,
         ],
       );
     }
@@ -1062,6 +1062,19 @@ class _CloudAiSettingsSectionState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        _SectionBox(
+          title: 'AI 看板功能',
+          child: SwitchListTile(
+            key: const ValueKey('ai-settings-order-toggle'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('显示 AI 完成顺序建议'),
+            subtitle: const Text('根据当日作业量自动推荐完成顺序，关闭后不再显示也不再生成'),
+            value: db.prefs.showAiOrder,
+            onChanged: (v) => unawaited(ctrl.setShowAiOrder(v)),
+          ),
+        ),
+        const SizedBox(height: 12),
+
         // Two-Scheme Selector Cards
         Row(
           children: <Widget>[
@@ -1103,18 +1116,6 @@ class _CloudAiSettingsSectionState
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(_aiMsg, style: TextStyle(color: t.onSurfaceVariant)),
           ),
-        _SectionBox(
-          title: 'AI 看板功能',
-          child: SwitchListTile(
-            key: const ValueKey('ai-settings-order-toggle'),
-            contentPadding: EdgeInsets.zero,
-            title: const Text('显示 AI 完成顺序建议'),
-            subtitle: const Text('根据当日作业量自动推荐完成顺序并在看板展示，关闭后不再显示也不再触发生成'),
-            value: db.prefs.showAiOrder,
-            onChanged: (v) => unawaited(ctrl.setShowAiOrder(v)),
-          ),
-        ),
-        const SizedBox(height: 12),
         ExpansionTile(
           title: const Text('更多选项'),
           subtitle: const Text('输入框语音按钮、配置导入与导出'),

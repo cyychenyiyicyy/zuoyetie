@@ -578,7 +578,7 @@ class _SetupWizardState extends ConsumerState<SetupWizard> {
         ],
         const SizedBox(height: 14),
         Text(
-          '稍后可在「设置 → 科目与作业本」中调整顺序。',
+          '稍后可在「设置 → 班级与科目」中调整顺序。',
           style: TextStyle(color: t.onSurfaceVariant, fontSize: 13),
         ),
       ],
@@ -687,96 +687,170 @@ class UsageSettings extends ConsumerWidget {
       builder: (context, _) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Card(
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(
+              '初次使用引导',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: t.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Material(
+            color: t.surfaceContainerLow,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: BorderSide(color: t.outlineVariant.withValues(alpha: 0.55)),
+            ),
+            clipBehavior: Clip.antiAlias,
             child: ListTile(
-              leading: Image.asset('assets/icons/icon64.png', width: 40),
-              title: const Text('重新打开使用引导'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 6,
+              ),
+              leading: Image.asset('assets/icons/icon64.png', width: 38),
+              title: const Text(
+                '重新打开使用引导',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+              ),
               subtitle: const Text('调整常用科目、作业本、常用词和显示设置'),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => openSetup(context),
             ),
           ),
           const SizedBox(height: 16),
-          UsageChoice(
-            value: device.enabled,
-            onChanged: (v) => device.configure(enabled: v),
-          ),
-          if (device.writeError)
-            Text('无法保存本机设置，请检查数据目录。', style: TextStyle(color: t.error)),
-          if (device.enabled) ...[
-            const Divider(height: 24),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '最近 ${device.total} 条记录',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: () => showZuoyetieDialog<void>(
-                    context: context,
-                    builder: (_) => UsageLogDialog(device.events),
-                  ),
-                  icon: const Icon(Icons.receipt_long_outlined),
-                  label: const Text('查看日志'),
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                const Text(
-                  '日志分析',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: device.total == 0
-                      ? null
-                      : () async {
-                          if (await confirmAction(
-                            context,
-                            '清空本机使用日志？',
-                            '不会删除作业或更改设置。',
-                            '清空日志',
-                          )) {
-                            await device.clear();
-                          }
-                        },
-                  child: const Text('清空日志'),
-                ),
-              ],
-            ),
-            for (final e in UsageEvent.values)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  children: [
-                    SizedBox(width: 115, child: Text(e.label)),
-                    Expanded(
-                      child: LinearProgressIndicator(
-                        value: device.total == 0
-                            ? 0
-                            : device.count(e) / device.total,
-                        minHeight: 7,
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 60,
-                      child: Text(
-                        '${device.count(e)}',
-                        textAlign: TextAlign.right,
-                      ),
-                    ),
-                  ],
-                ),
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(
+              '本机隐私与诊断日志',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: t.onSurfaceVariant,
               ),
-          ],
-          const SizedBox(height: 14),
-          Text(
-            '日志仅保存在此电脑的当前用户目录，不随作业导出或云同步。',
-            style: TextStyle(color: t.onSurfaceVariant),
+            ),
+          ),
+          Material(
+            color: t.surfaceContainerLow,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: BorderSide(color: t.outlineVariant.withValues(alpha: 0.55)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  UsageChoice(
+                    value: device.enabled,
+                    onChanged: (v) => device.configure(enabled: v),
+                  ),
+                  if (device.writeError)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        '无法保存本机设置，请检查数据目录。',
+                        style: TextStyle(color: t.error),
+                      ),
+                    ),
+                  if (device.enabled) ...[
+                    Divider(
+                      height: 24,
+                      color: t.outlineVariant.withValues(alpha: 0.4),
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '最近 ${device.total} 条记录',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        FilledButton.tonalIcon(
+                          onPressed: () => showZuoyetieDialog<void>(
+                            context: context,
+                            builder: (_) => UsageLogDialog(device.events),
+                          ),
+                          icon: const Icon(
+                            Icons.receipt_long_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('查看日志'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        const Text(
+                          '日志分析',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const Spacer(),
+                        TextButton(
+                          onPressed: device.total == 0
+                              ? null
+                              : () async {
+                                  if (await confirmAction(
+                                    context,
+                                    '清空本机使用日志？',
+                                    '不会删除作业或更改设置。',
+                                    '清空日志',
+                                  )) {
+                                    await device.clear();
+                                  }
+                                },
+                          child: const Text('清空日志'),
+                        ),
+                      ],
+                    ),
+                    for (final e in UsageEvent.values)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 115,
+                              child: Text(
+                                e.label,
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                            ),
+                            Expanded(
+                              child: LinearProgressIndicator(
+                                value: device.total == 0
+                                    ? 0
+                                    : device.count(e) / device.total,
+                                minHeight: 7,
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 56,
+                              child: Text(
+                                '${device.count(e)}',
+                                textAlign: TextAlign.right,
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                  const SizedBox(height: 10),
+                  Text(
+                    '日志仅保存在此电脑的当前用户目录，不随作业导出或云同步。',
+                    style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
           ),
         ],
       ),

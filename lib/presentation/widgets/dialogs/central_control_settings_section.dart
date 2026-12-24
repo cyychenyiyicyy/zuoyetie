@@ -810,7 +810,7 @@ class _CentralControlSettingsSectionState
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '连接集控后将自动显示学校/服务名称、自动接管班级云同步与 AI 服务，并支持远程策略下发、顶部滚动公告、即时弹窗、远程插件安装与局域网高速强制更新。未加入集控时仍可在「作业同步 / AI 接入」自由配置 WebDAV 或个人接口。',
+                        '连接集控后将自动显示学校/服务名称、自动接管班级云同步与 AI 服务，并支持远程策略下发、顶部滚动公告、即时弹窗、远程插件安装与局域网高速强制更新。未加入集控时仍可在「独立同步 / AI 助手」自由配置 WebDAV 或个人接口。',
                         style: TextStyle(
                           fontSize: 12.5,
                           color: cs.onSurfaceVariant,
