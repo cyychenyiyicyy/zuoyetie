@@ -1210,6 +1210,14 @@ void main() {
             .readAsStringSync(),
       ) as Map<String, dynamic>;
       final customCardPlugin = ZuoyetiePluginManifest.fromJson(rawManifest)!;
+      final clockDir = Directory('plugins-sdk/examples/study-clock').absolute;
+      final clockManifest = jsonDecode(
+        File('${clockDir.path}/manifest.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final studyClockPlugin = ZuoyetiePluginManifest.fromJson(
+        clockManifest,
+        sourceDir: clockDir.path,
+      )!;
 
       const enrolledControl = CentralControlConfig(
         enrolled: true,
@@ -1465,6 +1473,32 @@ void main() {
         tester,
         kSettingsAbout,
         '40c-v21-settings-privacy.png',
+      );
+
+      // 6d. Plugin Custom Settings Page in Left Sidebar (study-clock under 插件页面)
+      final kSettingsPluginPage = await mountScene(
+        sceneId: '40d-v21-settings-plugin-page',
+        size: const Size(1440, 900),
+        db: lightConnectedDb,
+        home: const Scaffold(
+          body: Center(child: SettingsDialog(initialTab: 0)),
+        ),
+        plugins: <ZuoyetiePluginManifest>[customCardPlugin, studyClockPlugin],
+      );
+      final pluginNavFinder = find.byKey(
+        const ValueKey<String>(
+          'settings-nav-plugin-community.study-clock::focus',
+        ),
+      );
+      expect(find.text('插件页面'), findsOneWidget);
+      expect(pluginNavFinder, findsOneWidget);
+      await tester.tap(pluginNavFinder);
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(find.text('发送测试提醒'), findsOneWidget);
+      await _captureToFile(
+        tester,
+        kSettingsPluginPage,
+        '40d-v21-settings-plugin-page.png',
       );
 
       await tester.pumpWidget(const SizedBox.shrink());

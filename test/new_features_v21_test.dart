@@ -31,6 +31,7 @@ import 'package:zuoyetie/domain/entities/plugin_models.dart';
 import 'package:zuoyetie/domain/repositories/homework_repository.dart';
 import 'package:zuoyetie/presentation/widgets/board/homework_board.dart';
 import 'package:zuoyetie/presentation/widgets/dialogs/mobile_access_qr_dialog.dart';
+import 'package:zuoyetie/presentation/widgets/dialogs/plugin_settings_section.dart';
 import 'package:zuoyetie/presentation/widgets/dialogs/settings_dialog.dart';
 import 'package:zuoyetie/presentation/widgets/dock/bottom_dock.dart';
 import 'package:zuoyetie/presentation/widgets/plugins/plugin_style_utils.dart';
@@ -1072,6 +1073,168 @@ void main() {
         await tester.tap(find.text('数据备份'));
         await tester.pump(const Duration(milliseconds: 120));
         expect(find.text('本机设置已由集控锁定'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'plugin custom settings pages live cleanly in left rail without conflict, support search & lockSettings',
+      (tester) async {
+        final pluginA = ZuoyetiePluginManifest.fromJson(<String, dynamic>{
+          'schemaVersion': 2,
+          'id': 'test.alpha-tool',
+          'name': '甲工具插件',
+          'version': '1.0.0',
+          'permissions': <String>['settings:register'],
+          'settings': <dynamic>[
+            <String, dynamic>{
+              'key': 'enabledFlag',
+              'type': 'toggle',
+              'label': '启用甲功能',
+              'defaultValue': true,
+            },
+          ],
+          'settingsPages': <dynamic>[
+            <String, dynamic>{
+              'id': 'panel',
+              'label': '同名独立页',
+              'title': '甲插件独立设置',
+              'subtitle': '来自甲工具插件的专属配置',
+              'icon': 'timer',
+              'settingKeys': <String>['enabledFlag'],
+              'body': <String, dynamic>{
+                'type': 'text',
+                'props': <String, dynamic>{'text': '这是甲插件页面正文'},
+              },
+            },
+          ],
+        })!;
+
+        final pluginB = ZuoyetiePluginManifest.fromJson(<String, dynamic>{
+          'schemaVersion': 2,
+          'id': 'test.beta-tool',
+          'name': '乙工具插件',
+          'version': '1.0.0',
+          'permissions': <String>['settings:register'],
+          'settingsPages': <dynamic>[
+            <String, dynamic>{
+              'id': 'panel',
+              'label': '同名独立页',
+              'title': '乙插件独立设置',
+              'subtitle': '来自乙工具插件的专属配置',
+              'icon': 'star',
+              'body': <String, dynamic>{
+                'type': 'text',
+                'props': <String, dynamic>{'text': '这是乙插件页面正文'},
+              },
+            },
+          ],
+        })!;
+
+        tester.view.physicalSize = const Size(900, 600);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final container = ProviderContainer(
+          overrides: [
+            homeworkRepositoryProvider.overrideWithValue(
+              _MemHomeworkRepo(const HomeworkDb()),
+            ),
+            pluginRepositoryProvider.overrideWithValue(
+              _MemPluginRepo(<ZuoyetiePluginManifest>[pluginA, pluginB]),
+            ),
+            centralControlRepositoryProvider.overrideWithValue(
+              _FakeCentralRepo(),
+            ),
+            deviceUsageProvider.overrideWithValue(
+              DeviceUsage.memory(finished: true),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await container.read(pluginControllerProvider.notifier).reload();
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: AppTheme.build('light'),
+              // Open on default tab 0 (外观与显示) — plugin pages MUST be visible in left rail immediately!
+              home: const Scaffold(body: SettingsDialog(initialTab: 0)),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('插件页面'), findsOneWidget);
+        const keyA = ValueKey<String>(
+          'settings-nav-plugin-test.alpha-tool::panel',
+        );
+        const keyB = ValueKey<String>(
+          'settings-nav-plugin-test.beta-tool::panel',
+        );
+        expect(find.byKey(keyA), findsOneWidget);
+        expect(find.byKey(keyB), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Tap plugin A page -> opens plugin A without colliding with plugin B or core tabs
+        await tester.ensureVisible(find.byKey(keyA));
+        await tester.tap(find.byKey(keyA));
+        await tester.pumpAndSettle();
+        expect(find.byType(PluginSettingsPage), findsOneWidget);
+        expect(find.text('甲插件独立设置'), findsOneWidget);
+        expect(find.text('这是甲插件页面正文'), findsOneWidget);
+        // Subtitle shown once in dialog header, NOT duplicated inside PluginSettingsPage
+        expect(find.text('来自甲工具插件的专属配置'), findsOneWidget);
+
+        // Tap plugin B page with identical label & page id -> switches cleanly to plugin B
+        await tester.ensureVisible(find.byKey(keyB));
+        await tester.tap(find.byKey(keyB));
+        await tester.pumpAndSettle();
+        expect(find.text('乙插件独立设置'), findsOneWidget);
+        expect(find.text('这是乙插件页面正文'), findsOneWidget);
+
+        // Instant search finds plugin custom settings page and jumps straight to it
+        await tester.enterText(
+          find.byKey(const ValueKey('settings-search-input')),
+          '甲工具',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(
+            const ValueKey<String>(
+              'settings-search-plugin-test.alpha-tool::panel',
+            ),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(
+            const ValueKey<String>(
+              'settings-search-plugin-test.alpha-tool::panel',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('这是甲插件页面正文'), findsOneWidget);
+
+        // Enforce Central Control lockSettings on plugin settings pages too
+        await container
+            .read(homeworkControllerProvider.notifier)
+            .updateCentralControlConfig(
+              const CentralControlConfig(
+                enrolled: true,
+                serverUrl: 'https://school.example.edu',
+                deviceId: 'dev_lock_plug',
+                deviceToken: 'zt_tok',
+                orgName: '示例中学',
+                effectivePolicy: CentralPolicy(lockSettings: true),
+              ),
+            );
+        await tester.pumpAndSettle();
+        expect(find.text('本机设置已由集控锁定'), findsOneWidget);
+        expect(find.byType(PluginSettingsPage), findsNothing);
       },
     );
   });

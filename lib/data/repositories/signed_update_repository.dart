@@ -708,6 +708,8 @@ class SignedUpdateRepository implements UpdateRepository {
       final size = (a['size'] as num?)?.toInt() ?? 0;
       if (name.isEmpty ||
           url.isEmpty ||
+          url.contains('/archive/refs/tags/') ||
+          url.contains('/repository/archive/') ||
           name.endsWith('.sha256') ||
           name.endsWith('.sig')) {
         continue;

@@ -339,15 +339,29 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     });
   }
 
+  void _selectPluginPage(String pageKey) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _section = SettingsSection.plugins;
+      _subTab = 0;
+      _pluginPageKey = pageKey;
+      if (_searchQuery.isNotEmpty) {
+        _searchQuery = '';
+        _searchCtrl.clear();
+      }
+    });
+  }
+
   _SectionMeta _metaFor(SettingsSection sec) =>
       _kSectionMetas.firstWhere((m) => m.section == sec);
 
-  bool _isLockedCurrentView(HomeworkDb db) {
+  bool _isLockedCurrentView(HomeworkDb db, {bool viewingPluginPage = false}) {
     if (!db.control.isActive ||
         !db.control.effectivePolicy.lockSettings ||
         _settingsPinUnlocked) {
       return false;
     }
+    if (viewingPluginPage) return true;
     // Always allow viewing Central Control status (sync subTab 0) & About/Update (system subTab 0)
     if (_section == SettingsSection.sync && _subTab == 0) return false;
     if (_section == SettingsSection.system && _subTab == 0) return false;
@@ -477,8 +491,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     final safeSubTab = subTabs.isEmpty ? 0 : _subTab.clamp(0, subTabs.length - 1);
 
     final pluginPages = pluginState.settingsPages;
-    final activePluginPage =
-        activeSection == SettingsSection.plugins && _pluginPageKey != null
+    final activePluginPage = _pluginPageKey != null
         ? pluginPages.where((p) => p.pageKey == _pluginPageKey).firstOrNull
         : null;
 
@@ -626,7 +639,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                   ),
                   const SizedBox(height: 14),
 
-                  // 6 Top-Level Categories
+                  // 6 Top-Level Categories + Optional Plugin Custom Settings Pages
                   Expanded(
                     child: ListView(
                       padding: EdgeInsets.zero,
@@ -637,7 +650,9 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                             icon: item.icon,
                             label: item.label,
                             selected:
-                                !isSearching && activeSection == item.section,
+                                !isSearching &&
+                                activePluginPage == null &&
+                                activeSection == item.section,
                             statusDotColor: switch (item.section) {
                               SettingsSection.sync when syncActive =>
                                 const Color(0xFF2E9E5B),
@@ -659,6 +674,48 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                                   : 0,
                             ),
                           ),
+                        if (pluginPages.isNotEmpty) ...<Widget>[
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 10, 8, 6),
+                            child: Row(
+                              children: <Widget>[
+                                Text(
+                                  '插件页面',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: t.onSurfaceVariant,
+                                    letterSpacing: 0.3,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Divider(
+                                    height: 1,
+                                    color: t.outlineVariant.withValues(
+                                      alpha: 0.45,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          for (final entry in pluginPages)
+                            Tooltip(
+                              message: '插件 · ${entry.plugin.name}',
+                              child: _RailNavItem(
+                                key: ValueKey<String>(
+                                  'settings-nav-plugin-${entry.pageKey}',
+                                ),
+                                icon: resolvePluginIcon(entry.page.icon),
+                                label: entry.page.label,
+                                selected:
+                                    !isSearching &&
+                                    activePluginPage?.pageKey == entry.pageKey,
+                                onTap: () => _selectPluginPage(entry.pageKey),
+                              ),
+                            ),
+                        ],
                       ],
                     ),
                   ),
@@ -742,8 +799,14 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                                   Text(
                                     isSearching
                                         ? '搜索「${_searchQuery.trim()}」'
-                                        : (activePluginPage?.page.title ??
-                                              meta.label),
+                                        : activePluginPage != null
+                                        ? (activePluginPage
+                                                  .page
+                                                  .title
+                                                  .isNotEmpty
+                                              ? activePluginPage.page.title
+                                              : activePluginPage.page.label)
+                                        : meta.label,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -756,9 +819,14 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                                   Text(
                                     isSearching
                                         ? '点击任意结果即可快速跳转至对应设置位置'
-                                        : (activePluginPage != null
-                                              ? '由插件「${activePluginPage.plugin.name}」提供的专属配置页'
-                                              : meta.subtitle),
+                                        : activePluginPage != null
+                                        ? (activePluginPage
+                                                  .page
+                                                  .subtitle
+                                                  .isNotEmpty
+                                              ? activePluginPage.page.subtitle
+                                              : '由插件「${activePluginPage.plugin.name}」提供的专属配置页')
+                                        : meta.subtitle,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -778,7 +846,9 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                         ),
 
                         // Segmented Sub-Tab Bar (2–3 clean segments)
-                        if (!isSearching && subTabs.length > 1) ...<Widget>[
+                        if (!isSearching &&
+                            activePluginPage == null &&
+                            subTabs.length > 1) ...<Widget>[
                           const SizedBox(height: 12),
                           Align(
                             alignment: Alignment.centerLeft,
@@ -812,40 +882,6 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                             ),
                           ),
                         ],
-
-                        // Plugin-Registered Settings Page Switcher (kept out of left rail!)
-                        if (!isSearching &&
-                            activeSection == SettingsSection.plugins &&
-                            pluginPages.isNotEmpty) ...<Widget>[
-                          const SizedBox(height: 10),
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              children: <Widget>[
-                                ChoiceChip(
-                                  label: const Text('插件管理'),
-                                  selected: _pluginPageKey == null,
-                                  onSelected: (_) =>
-                                      setState(() => _pluginPageKey = null),
-                                ),
-                                for (final p in pluginPages) ...<Widget>[
-                                  const SizedBox(width: 8),
-                                  ChoiceChip(
-                                    avatar: Icon(
-                                      resolvePluginIcon(p.page.icon),
-                                      size: 16,
-                                    ),
-                                    label: Text(p.page.label),
-                                    selected: _pluginPageKey == p.pageKey,
-                                    onSelected: (_) => setState(
-                                      () => _pluginPageKey = p.pageKey,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
                       ],
                     ),
                   ),
@@ -859,8 +895,11 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
                       child: isSearching
-                          ? _buildSearchResults(t)
-                          : _isLockedCurrentView(db)
+                          ? _buildSearchResults(t, pluginPages)
+                          : _isLockedCurrentView(
+                              db,
+                              viewingPluginPage: activePluginPage != null,
+                            )
                           ? _buildSettingsLockedGate(db, t)
                           : _buildActiveContent(
                               hwState: hwState,
@@ -880,13 +919,27 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     );
   }
 
-  Widget _buildSearchResults(ZuoyetieTokens t) {
+  Widget _buildSearchResults(
+    ZuoyetieTokens t,
+    List<RegisteredDockPage> pluginPages,
+  ) {
     final query = _searchQuery.trim();
+    final qLower = query.toLowerCase();
     final hits = _kSettingsSearchIndex
         .where((item) => (!kIsWeb || !item.desktopOnly) && item.matches(query))
         .toList();
+    final pluginHits = pluginPages
+        .where(
+          (entry) =>
+              entry.page.label.toLowerCase().contains(qLower) ||
+              entry.page.title.toLowerCase().contains(qLower) ||
+              entry.page.subtitle.toLowerCase().contains(qLower) ||
+              entry.plugin.name.toLowerCase().contains(qLower),
+        )
+        .toList();
+    final totalHits = hits.length + pluginHits.length;
 
-    if (hits.isEmpty) {
+    if (totalHits == 0) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -925,7 +978,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
 
     return SingleChildScrollView(
       child: _SettingsGroupCard(
-        title: '匹配结果（${hits.length}）',
+        title: '匹配结果（$totalHits）',
         children: <Widget>[
           for (final item in hits)
             ListTile(
@@ -990,6 +1043,74 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
               ),
               onTap: () => _selectSection(item.section, subTab: item.subTab),
             ),
+          for (final entry in pluginHits)
+            ListTile(
+              key: ValueKey<String>('settings-search-plugin-${entry.pageKey}'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 4,
+              ),
+              leading: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: t.primaryContainer.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(
+                  resolvePluginIcon(entry.page.icon),
+                  size: 19,
+                  color: t.onPrimaryContainer,
+                ),
+              ),
+              title: Text(
+                entry.page.title.isNotEmpty
+                    ? entry.page.title
+                    : entry.page.label,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              subtitle: Text(
+                entry.page.subtitle.isNotEmpty
+                    ? entry.page.subtitle
+                    : '由插件「${entry.plugin.name}」注册的独立设置页',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: t.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '插件页面 · ${entry.plugin.name}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: t.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: t.onSurfaceVariant,
+                  ),
+                ],
+              ),
+              onTap: () => _selectPluginPage(entry.pageKey),
+            ),
         ],
       ),
     );
@@ -1037,7 +1158,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         ),
         SettingsSection.plugins =>
           activePluginPage != null
-              ? PluginSettingsPage(entry: activePluginPage)
+              ? PluginSettingsPage(
+                  entry: activePluginPage,
+                  showSubtitle: false,
+                )
               : const PluginSettingsSection(),
         SettingsSection.system => switch (subTab) {
           1 => _buildDataBackupTab(hwState, t),

@@ -82,6 +82,7 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
 
     final enabledCount = state.enabledPlugins.length;
     final boardCardCount = state.boardCards.length;
+    final settingsPageCount = state.settingsPages.length;
     final capsuleCount = state.dockCapsules.length;
     final pageCount = state.dockPages.length;
     final btnCount = state.dockButtons.length;
@@ -190,6 +191,13 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                         label: '看板卡片 $boardCardCount',
                         bg: cs.primaryContainer.withValues(alpha: 0.5),
                         fg: cs.onPrimaryContainer,
+                      ),
+                    if (settingsPageCount > 0)
+                      _MetricChip(
+                        icon: Icons.tune_rounded,
+                        label: '侧栏设置页 $settingsPageCount',
+                        bg: cs.secondaryContainer.withValues(alpha: 0.65),
+                        fg: cs.onSecondaryContainer,
                       ),
                     _MetricChip(
                       icon: Icons.wb_sunny_outlined,
@@ -530,6 +538,18 @@ class _Md3PluginCard extends StatelessWidget {
                                 label: '官方内置',
                                 bg: cs.surfaceContainerHighest,
                                 fg: cs.onSurfaceVariant,
+                              ),
+                            if (plugin.boardCards.isNotEmpty)
+                              _CapabilityPill(
+                                label: '${plugin.boardCards.length} 看板卡片',
+                                bg: cs.primaryContainer.withValues(alpha: 0.75),
+                                fg: cs.onPrimaryContainer,
+                              ),
+                            if (plugin.settingsPages.isNotEmpty)
+                              _CapabilityPill(
+                                label: '${plugin.settingsPages.length} 独立设置页',
+                                bg: cs.secondaryContainer,
+                                fg: cs.onSecondaryContainer,
                               ),
                             if (plugin.dockCapsules.isNotEmpty)
                               _CapabilityPill(
@@ -1050,8 +1070,13 @@ class _InlineTextSettingFieldState extends State<_InlineTextSettingField> {
 /// Full settings destinations share the same rendering engine and preferences
 /// as dock pages, while remaining behind the host settings lock.
 class PluginSettingsPage extends ConsumerWidget {
-  const PluginSettingsPage({super.key, required this.entry});
+  const PluginSettingsPage({
+    super.key,
+    required this.entry,
+    this.showSubtitle = true,
+  });
   final RegisteredDockPage entry;
+  final bool showSubtitle;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1117,12 +1142,30 @@ class PluginSettingsPage extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          '插件 · ${p.name}   v${p.version}',
-          style: Theme.of(context).textTheme.labelMedium
-              ?.copyWith(color: Theme.of(context).colorScheme.primary),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: Theme.of(
+                  context,
+                ).colorScheme.primaryContainer.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                '插件 · ${p.name}   v${p.version}',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onPrimaryContainer,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
         ),
-        if (page.subtitle.isNotEmpty)
+        if (showSubtitle && page.subtitle.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(page.subtitle),

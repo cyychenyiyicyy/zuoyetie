@@ -237,9 +237,34 @@ async function main() {
         }
       );
       if (!created.ok || !created.data?.id) {
-        throw new Error(`Failed to create Gitee release (${created.status}): ${JSON.stringify(created.data)}`);
+        // Handle race if a concurrent workflow created the same Gitee release simultaneously
+        const retry = await giteeRequest(
+          'GET',
+          `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/tags/${encodeURIComponent(tag)}`,
+          { token }
+        );
+        if (retry.ok && retry.data?.id) {
+          releaseId = retry.data.id;
+          console.log(`Found concurrently created Gitee release #${releaseId} for ${tag}, updating...`);
+          await giteeRequest(
+            'PATCH',
+            `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/${releaseId}`,
+            {
+              token,
+              json: {
+                tag_name: tag,
+                name: releaseName,
+                body: releaseBody,
+                prerelease,
+              },
+            }
+          );
+        } else {
+          throw new Error(`Failed to create Gitee release (${created.status}): ${JSON.stringify(created.data)}`);
+        }
+      } else {
+        releaseId = created.data.id;
       }
-      releaseId = created.data.id;
     }
 
     // List existing attach_files on this release so uploads are idempotent
