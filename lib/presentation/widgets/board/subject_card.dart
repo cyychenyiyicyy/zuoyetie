@@ -55,21 +55,30 @@ class SubjectCard extends StatelessWidget {
     return PluginOverrideHost(
       target: 'subjectCard',
       slotVars: slotVars,
-      fallback: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          PluginSlotHost(
+      fallback: LayoutBuilder(
+        builder: (context, constraints) {
+          final header = PluginSlotHost(
             slot: 'subjectCard.header',
             slotVars: slotVars,
             padding: const EdgeInsets.only(bottom: 4),
-          ),
-          Expanded(child: builtIn),
-          PluginSlotHost(
+          );
+          final footer = PluginSlotHost(
             slot: 'subjectCard.footer',
             slotVars: slotVars,
             padding: const EdgeInsets.only(top: 4),
-          ),
-        ],
+          );
+          if (constraints.hasBoundedHeight) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[header, Expanded(child: builtIn), footer],
+            );
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[header, builtIn, footer],
+          );
+        },
       ),
     );
   }
