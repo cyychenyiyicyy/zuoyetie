@@ -425,9 +425,18 @@ void main() {
         final hookData = capturedPayload!['params']['data'] as Map<String, dynamic>;
         expect(hookData['fileName'], 'custom-bg.png');
         expect((hookData['base64Preview'] as String).isNotEmpty, isTrue);
-        expect(find.byKey(const ValueKey('plugin-hook-rejection-dialog')), findsOneWidget);
+        final rejectDialog = find.byKey(
+          const ValueKey('plugin-hook-rejection-dialog'),
+        );
+        expect(rejectDialog, findsOneWidget);
         expect(find.text('图片审查未通过'), findsOneWidget);
-        expect(find.textContaining('外部审核 API 返回不合规'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: rejectDialog,
+            matching: find.textContaining('外部审核 API 返回不合规'),
+          ),
+          findsOneWidget,
+        );
 
         // Dismiss dialog, then allow image through and verify no rejection pops up
         await tester.tap(find.text('知道了'));
