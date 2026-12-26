@@ -1,0 +1,43 @@
+name: Zuoyetie Unified Flutter Web CI
+
+on:
+  push:
+    branches: [main, 'feature/central-v3-unified', 'fix/web-startup']
+  pull_request:
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+  DASH__SUPPRESS_ANALYTICS: 'true'
+
+jobs:
+  build-web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: Install fonttools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-fonttools curl
+      - name: Set up Flutter ${{ env.FLUTTER_VERSION }}
+        run: |
+          git -c advice.detachedHead=false clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Build Unified Zero-CDN Flutter Web
+        run: bash tool/build_web.sh
+      - name: Verify Zero External CDN References & Output Structure
+        run: |
+          test -f build/web/flutter_bootstrap.js
+          test -f build/web/canvaskit/canvaskit.wasm
+          test -f build/web/fonts/core.otf
+          test -f build/web/fonts/shards/index.json
+          test -f build/web/favicon.svg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zuoyetie-unified-web
+          path: build/web
+          retention-days: 14

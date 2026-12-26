@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -193,6 +194,7 @@ class CentralControlRepository {
     String skippedUpdateVersion = '',
     int previousServerTime = 0,
     Map<String, String> installedManagedPluginShas = const <String, String>{},
+    Map<String, String> installedManagedThemeShas = const <String, String>{},
   }) async {
     final signed = raw['signedState'] as String? ?? '';
     final key = pinnedSigningPublicKey.isNotEmpty
@@ -230,6 +232,7 @@ class CentralControlRepository {
         : const <String, dynamic>{};
     final rawAnns = raw['announcements'];
     final rawPlugs = raw['plugins'];
+    final rawThemes = raw['themes'];
     final rawCmds = raw['pendingCommands'];
     final incomingPubKey = (raw['signingPublicKey'] ?? '').toString().trim();
     // F3 TOFU: Preserve already-pinned server public key; only learn on first enrollment!
@@ -275,6 +278,7 @@ class CentralControlRepository {
       lastSyncedAt: nowMs,
       skippedUpdateVersion: skippedUpdateVersion,
       installedManagedPluginShas: installedManagedPluginShas,
+      installedManagedThemeShas: installedManagedThemeShas,
       effectivePolicy: CentralPolicy.fromJson(raw['policy']),
       announcements: rawAnns is List<dynamic>
           ? rawAnns
@@ -288,6 +292,12 @@ class CentralControlRepository {
                 .where((p) => p.id.isNotEmpty)
                 .toList()
           : const <ManagedPluginDirective>[],
+      managedThemes: rawThemes is List<dynamic>
+          ? rawThemes
+                .map(ManagedThemeDirective.fromJson)
+                .where((t) => t.id.isNotEmpty)
+                .toList()
+          : const <ManagedThemeDirective>[],
       updateDirective: CentralUpdateDirective.fromJson(raw['update']),
       aiStatus: CentralAiStatus.fromJson(raw['ai']),
     );
@@ -322,6 +332,20 @@ class CentralControlRepository {
       }
     }
     cfg = cfg.copyWith(managedPlugins: accepted);
+    final acceptedThemes = <ManagedThemeDirective>[];
+    for (final theme in cfg.managedThemes) {
+      if (!RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(theme.sha256) ||
+          !await verifyEd25519Signature(
+            publicKeyBase64: key,
+            payload: theme.canonicalSignPayload(),
+            signatureBase64: theme.signature,
+          )) {
+        rejected.add('主题包 ${theme.id} 签名或摘要无效');
+      } else {
+        acceptedThemes.add(theme);
+      }
+    }
+    cfg = cfg.copyWith(managedThemes: acceptedThemes);
     final cmds = rawCmds is List<dynamic>
         ? rawCmds
               .map(CentralCommand.fromJson)
@@ -682,6 +706,7 @@ class CentralControlRepository {
           ? config.lastSyncedAt + config.serverClockOffsetMs
           : 0,
       installedManagedPluginShas: config.installedManagedPluginShas,
+      installedManagedThemeShas: config.installedManagedThemeShas,
       raw: body,
     );
   }
@@ -893,6 +918,38 @@ class CentralControlRepository {
       throw Exception('下载远程插件包失败（HTTP ${res.statusCode}）');
     }
     return _decodeJsonMap(res.bodyBytes);
+  }
+
+  Future<Uint8List> downloadThemePackBytes(
+    CentralControlConfig config,
+    String downloadUrl,
+  ) async {
+    final uri =
+        downloadUrl.startsWith('http://') || downloadUrl.startsWith('https://')
+        ? Uri.parse(downloadUrl)
+        : Uri.parse('${config.normalizedServerUrl}$downloadUrl');
+    final base = Uri.parse(config.normalizedServerUrl);
+    final prefix = '${base.path}/api/v1/device/themes/';
+    if (uri.origin != base.origin ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        !uri.path.startsWith(prefix) ||
+        !RegExp(r'^[a-z][a-z0-9_-]{0,47}/pack$')
+            .hasMatch(uri.path.substring(prefix.length))) {
+      throw Exception('主题包下载地址不属于当前集控服务器');
+    }
+    final request = http.Request('GET', uri)
+      ..followRedirects = false
+      ..headers.addAll(_deviceHeaders(config));
+    final res = await _client
+        .send(request)
+        .then(http.Response.fromStream)
+        .timeout(const Duration(seconds: 20));
+    if (res.statusCode != 200) {
+      throw Exception('下载远程主题包失败（HTTP ${res.statusCode}）');
+    }
+    return res.bodyBytes;
   }
 
   /// Opens a real-time Server-Sent Events stream using a dedicated [http.Client]

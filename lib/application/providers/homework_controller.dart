@@ -115,6 +115,32 @@ class ThemeLibrary extends Notifier<List<ThemePack>> {
   ];
   bool _busy = false;
 
+  Future<void> syncManagedPack(ThemePack pack) async {
+    if (pack.builtIn) return;
+    final store = ref.read(themeStoreProvider);
+    final others = state
+        .where((item) => !item.builtIn && item.id != pack.id)
+        .toList();
+    if (store != null) {
+      await store.save(pack);
+    }
+    others.add(pack);
+    others.sort((a, b) => a.id.compareTo(b.id));
+    state = [...ThemePack.builtIns, ...others];
+  }
+
+  Future<void> removeManagedPackById(String id) async {
+    final idx = state.indexWhere((item) => !item.builtIn && item.id == id);
+    if (idx < 0) return;
+    final target = state[idx];
+    final store = ref.read(themeStoreProvider);
+    if (store != null) {
+      await store.remove(target);
+    }
+    final next = state.where((item) => item.id != id).toList();
+    state = next;
+  }
+
   Future<void> _update(ThemePack pack, {required bool remove}) async {
     if (_busy || pack.builtIn) throw StateError('主题库不可修改');
     final store = ref.read(themeStoreProvider);
@@ -180,6 +206,22 @@ final updateRepositoryProvider = Provider<UpdateRepository>((ref) {
   );
 });
 
+class ExternalBoardSyncHook {
+  const ExternalBoardSyncHook({
+    required this.isReadOnly,
+    required this.onBoardEdited,
+    this.onRequestAccess,
+  });
+
+  final bool Function() isReadOnly;
+  final void Function(HomeworkDb nextDb) onBoardEdited;
+  final Future<void> Function(Object context)? onRequestAccess;
+}
+
+final externalSyncHookProvider = Provider<ExternalBoardSyncHook?>(
+  (ref) => null,
+);
+
 final homeworkControllerProvider =
     NotifierProvider<HomeworkController, HomeworkState>(HomeworkController.new);
 
@@ -197,10 +239,30 @@ class HomeworkController extends Notifier<HomeworkState> {
   http.Client? _feed;
   String get _webRoot =>
       Uri.base.resolve('.').toString().replaceFirst(RegExp(r'/$'), '');
-  bool get readOnly =>
-      (kIsWeb && !state.db.sync.enabled) ||
-      (state.db.control.isActive &&
-          state.db.control.effectivePolicy.readOnlyMode);
+  bool get readOnly {
+    final ext = ref.read(externalSyncHookProvider);
+    if (ext != null) return ext.isReadOnly();
+    return (kIsWeb && !state.db.sync.enabled) ||
+        (state.db.control.isActive &&
+            state.db.control.effectivePolicy.readOnlyMode);
+  }
+
+  /// Used by unified Web & Android Central Control v2 class sessions to apply
+  /// remote board + policy + announcement snapshots without breaking local prefs.
+  void applyExternalSnapshot({
+    required HomeworkDb db,
+    SyncIndicatorStatus? syncStatus,
+    String? syncStatusText,
+    bool clearUndo = false,
+  }) {
+    state = state.copyWith(
+      db: db,
+      loaded: true,
+      syncStatus: syncStatus ?? state.syncStatus,
+      syncStatusText: syncStatusText ?? state.syncStatusText,
+      clearUndo: clearUndo,
+    );
+  }
 
   Future<void> setStartupWindow(
     StartupWindow mode, {
@@ -483,7 +545,12 @@ class HomeworkController extends Notifier<HomeworkState> {
     }
 
     if (triggerSync) {
-      _scheduleAutoSync();
+      final ext = ref.read(externalSyncHookProvider);
+      if (ext != null) {
+        ext.onBoardEdited(nextDb);
+      } else {
+        _scheduleAutoSync();
+      }
       _scheduleAiOrderRefresh();
     }
   }
@@ -1010,8 +1077,12 @@ class HomeworkController extends Notifier<HomeworkState> {
     final initial =
         !state.db.control.isActive ||
         state.db.control.deviceToken != db.control.deviceToken;
+    final availableThemeIds = {
+      ...ThemePack.builtInIds,
+      ...ref.read(themeLibraryProvider).map((p) => p.id),
+    };
     if ((initial || policy.lockTheme || policy.theme != before.theme) &&
-        ThemePack.builtInIds.contains(policy.theme)) {
+        availableThemeIds.contains(policy.theme)) {
       prefs = prefs.copyWith(theme: policy.theme);
     }
     if (policy.scale != null &&
@@ -1262,6 +1333,7 @@ class HomeworkController extends Notifier<HomeworkState> {
     _pollTimer?.cancel();
     _feed?.close();
     _feed = null;
+    if (ref.read(externalSyncHookProvider) != null) return;
     final control = state.db.control;
     if (kIsWeb ||
         (!control.isActive &&

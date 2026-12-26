@@ -41,6 +41,11 @@ import 'mini_window_view.dart';
 import '../../application/providers/device_usage.dart';
 import '../widgets/dialogs/setup_wizard.dart';
 
+/// Optional top-bar override used by unified Web & Android builds to embed
+/// the class switcher, live sync status, and access controls directly inside
+/// the exact same desktop title bar slot.
+final unifiedTopBarOverrideProvider = Provider<WidgetBuilder?>((ref) => null);
+
 /// Root screen switching seamlessly between Full Board Mode & Compact Mini Mode.
 class MainBoardScreen extends ConsumerStatefulWidget {
   const MainBoardScreen({super.key});
@@ -80,6 +85,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
 
   bool get _locked => ref.read(homeworkControllerProvider.notifier).readOnly;
   Future<void> _access() async {
+    final ext = ref.read(externalSyncHookProvider);
+    if (ext?.onRequestAccess != null) {
+      await ext!.onRequestAccess!(context);
+      return;
+    }
     final ctrl = ref.read(homeworkControllerProvider.notifier);
     if (!_locked) {
       if (ref.read(aiLabControllerProvider).isRunning) {
@@ -563,7 +573,10 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
               )
               .toList()
         : const <CentralAnnouncement>[];
+    final topInset = MediaQuery.paddingOf(context).top;
+    final topBarOverride = ref.watch(unifiedTopBarOverrideProvider);
     final boardTopOffset =
+        topInset +
         AppConstants.titleBarHeight +
         (activeAnnouncements.isNotEmpty ? 44.0 : 0.0);
 
@@ -679,18 +692,23 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
 
             // Custom Frameless Top Window Bar (drag region + top-right minimize/maximize/close)
             Positioned(
-              top: 0,
+              top: topInset,
               left: 0,
               right: 0,
               child: RepaintBoundary(
                 child: PluginOverrideHost(
                   target: 'titleBar',
-                  fallback: kIsWeb
+                  fallback: topBarOverride != null
+                      ? SizedBox(
+                          height: AppConstants.titleBarHeight,
+                          child: topBarOverride(context),
+                        )
+                      : kIsWeb
                       ? SizedBox(
                           height: AppConstants.titleBarHeight,
                           child: Row(
                             children: [
-                              const SizedBox(width: 20),
+                              const SizedBox(width: 14),
                               Image.asset('assets/icons/icon64.png', width: 22),
                               const SizedBox(width: 8),
                               const Text(
@@ -713,15 +731,55 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                                 ),
                                 label: Text(_locked ? '输入授权码' : '退出编辑'),
                               ),
-                              const SizedBox(width: 16),
+                              const SizedBox(width: 12),
                             ],
                           ),
                         )
                       : !shellState.isDesktopSupported
-                      ? const SizedBox(
+                      ? SizedBox(
                           height: AppConstants.titleBarHeight,
-                          child: Center(
-                            child: Text('作业帖 · 兼容模式（系统窗口，关闭即退出）'),
+                          child: Row(
+                            children: [
+                              const SizedBox(width: 14),
+                              Image.asset('assets/icons/icon64.png', width: 22),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  centralCfg.isActive
+                                      ? centralCfg.displayServiceTitle
+                                      : AppConstants.appName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              if (centralCfg.isActive &&
+                                  centralCfg
+                                      .effectivePolicy
+                                      .customTitleBadge
+                                      .isNotEmpty)
+                                Container(
+                                  margin: const EdgeInsets.only(right: 12),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: t.primaryContainer,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    centralCfg.effectivePolicy.customTitleBadge,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: t.onPrimaryContainer,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         )
                       : WindowTitleBar(
@@ -745,7 +803,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
             // Top Central Control Announcement Marquee Bar
             if (activeAnnouncements.isNotEmpty)
               Positioned(
-                top: AppConstants.titleBarHeight,
+                top: topInset + AppConstants.titleBarHeight,
                 left: 0,
                 right: 0,
                 child: CentralAnnouncementMarqueeBar(

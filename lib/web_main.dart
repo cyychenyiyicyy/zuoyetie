@@ -1,0 +1,276 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart' show FontLoader;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/browser_client.dart';
+import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
+import 'package:web/web.dart' as web;
+
+import 'app.dart';
+import 'application/providers/homework_controller.dart';
+import 'application/providers/unified_class_session.dart';
+import 'data/repositories/local_homework_repository.dart';
+import 'domain/entities/homework_db.dart';
+import 'presentation/screens/main_board_screen.dart';
+
+class _BrowserMemoryRepository extends LocalHomeworkRepository {
+  @override
+  Future<HomeworkDb> load() async => HomeworkDb.blank();
+  @override
+  Future<void> save(HomeworkDb db) async {}
+  @override
+  Future<String> getDataDirectoryPath() async => '';
+}
+
+http.Client _createBrowserHttpClient() => BrowserClient()..withCredentials = true;
+
+/// Resolves the origin + base path cleanly even when opened at `/`, `/c/:slug`, or `/m/`.
+String _resolveServerBaseUrl() {
+  final baseEl = web.document.querySelector('base');
+  final baseHref = baseEl?.getAttribute('href') ?? '/';
+  final resolved = Uri.base.resolve(baseHref);
+  final path = resolved.path.replaceAll(RegExp(r'/+$'), '');
+  return '${resolved.origin}$path';
+}
+
+/// Extracts optional initial class slug/id from `/c/:slug` or `?class=...`.
+String _extractInitialClassRef() {
+  final qClass = Uri.base.queryParameters['class']?.trim() ?? '';
+  if (qClass.isNotEmpty) return qClass;
+  final segs = Uri.base.pathSegments;
+  final cIdx = segs.indexOf('c');
+  if (cIdx >= 0 && cIdx + 1 < segs.length && segs[cIdx + 1].trim().isNotEmpty) {
+    return Uri.decodeComponent(segs[cIdx + 1].trim());
+  }
+  return '';
+}
+
+/// Extracts `#qr=zt_qr_...` single-use ticket and immediately clears it from the URL fragment.
+String _consumeQrTicketFromHash() {
+  final rawFrag = Uri.base.fragment;
+  if (rawFrag.isEmpty) return '';
+  final params = Uri.splitQueryString(rawFrag);
+  final ticket = (params['qr'] ?? '').trim();
+  if (ticket.isEmpty) return '';
+  params.remove('qr');
+  final nextFrag = params.isEmpty
+      ? ''
+      : '#${Uri(queryParameters: params).query}';
+  final cleanPath =
+      '${Uri.base.path}${Uri.base.hasQuery ? '?${Uri.base.query}' : ''}$nextFrag';
+  try {
+    web.window.history.replaceState(null, '', cleanPath);
+  } catch (_) {}
+  return ticket;
+}
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(
+    ProviderScope(
+      overrides: [
+        homeworkRepositoryProvider.overrideWithValue(_BrowserMemoryRepository()),
+        unifiedHttpClientFactoryProvider.overrideWithValue(
+          _createBrowserHttpClient,
+        ),
+        externalSyncHookProvider.overrideWith((ref) {
+          return ExternalBoardSyncHook(
+            isReadOnly: () => !ref.read(unifiedClassSessionProvider).editable,
+            onBoardEdited: (nextDb) => ref
+                .read(unifiedClassSessionProvider.notifier)
+                .schedulePushBoard(nextDb),
+            onRequestAccess: (ctx) =>
+                showUnifiedUnlockDialog(ctx as BuildContext),
+          );
+        }),
+        unifiedTopBarOverrideProvider.overrideWithValue(
+          (context) => const UnifiedClassTopBar(),
+        ),
+      ],
+      child: const _UnifiedWebRoot(),
+    ),
+  );
+}
+
+class _UnifiedWebRoot extends ConsumerStatefulWidget {
+  const _UnifiedWebRoot();
+
+  @override
+  ConsumerState<_UnifiedWebRoot> createState() => _UnifiedWebRootState();
+}
+
+class _UnifiedWebRootState extends ConsumerState<_UnifiedWebRoot> {
+  static final Set<int> _coreGlyphs =
+      const String.fromEnvironment('BOARD_COMMON').runes.toSet();
+
+  Map<int, int>? _shardIndex;
+  bool _loadingIndex = false;
+  final Set<int> _loadedShards = <int>{};
+  final Set<int> _loadingShards = <int>{};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final serverBase = _resolveServerBaseUrl();
+      final preferredClass = _extractInitialClassRef();
+      final qrTicket = _consumeQrTicketFromHash();
+      unawaited(
+        ref
+            .read(unifiedClassSessionProvider.notifier)
+            .connect(
+              serverUrl: serverBase,
+              preferredClass: preferredClass,
+              qrTicket: qrTicket,
+            ),
+      );
+    });
+  }
+
+  /// Lazily loads ONLY the tiny ~120KB font shard(s) containing rare CJK glyphs
+  /// not already embedded in `core.otf` — never fetching a 16MB full font or external CDN!
+  Future<void> _ensureRareGlyphShards(HomeworkState hwState) async {
+    if (_coreGlyphs.isEmpty) return;
+    final sample = jsonEncode(<dynamic>[
+      ...hwState.db.profiles.values.map((s) => s.name),
+      ...hwState.db.control.announcements.map((a) => a.text),
+      ...hwState.activeDayMap.values
+          .expand((items) => items)
+          .map((item) => item.toJson()),
+    ]);
+
+    final missing = <int>{};
+    for (final rune in sample.runes) {
+      if (rune >= 0x3400 && rune <= 0x9FFF && !_coreGlyphs.contains(rune)) {
+        missing.add(rune);
+      }
+    }
+    if (missing.isEmpty) return;
+
+    if (_shardIndex == null) {
+      if (_loadingIndex) return;
+      _loadingIndex = true;
+      try {
+        final base = _resolveServerBaseUrl();
+        final raw = await http.read(
+          Uri.parse('$base/fonts/shards/index.json'),
+        );
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) {
+          final parsed = <int, int>{};
+          for (final entry in decoded.entries) {
+            final shardId = int.tryParse(entry.key);
+            if (shardId == null || entry.value is! String) continue;
+            for (final cp in (entry.value as String).runes) {
+              parsed[cp] = shardId;
+            }
+          }
+          _shardIndex = parsed;
+        }
+      } catch (_) {
+        _shardIndex = const <int, int>{};
+      } finally {
+        _loadingIndex = false;
+      }
+    }
+
+    final idx = _shardIndex;
+    if (idx == null || idx.isEmpty) return;
+    final neededShards = <int>{};
+    for (final rune in missing) {
+      final shard = idx[rune];
+      if (shard != null &&
+          !_loadedShards.contains(shard) &&
+          !_loadingShards.contains(shard)) {
+        neededShards.add(shard);
+      }
+    }
+    for (final shard in neededShards) {
+      _loadingShards.add(shard);
+      unawaited(_loadSingleShard(shard));
+    }
+  }
+
+  Future<void> _loadSingleShard(int shard) async {
+    try {
+      final base = _resolveServerBaseUrl();
+      final bytes = await http.readBytes(
+        Uri.parse('$base/fonts/shards/s$shard.otf'),
+      );
+      final loader = FontLoader('Noto Sans CJK SC')
+        ..addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
+      await loader.load();
+      _loadedShards.add(shard);
+      if (mounted) setState(() {});
+    } catch (_) {
+      // Non-fatal: can retry on next update
+    } finally {
+      _loadingShards.remove(shard);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<HomeworkState>(homeworkControllerProvider, (prev, next) {
+      if (prev?.activeDate != next.activeDate ||
+          prev?.db.days != next.db.days ||
+          prev?.db.profiles != next.db.profiles ||
+          prev?.db.control.announcements != next.db.control.announcements) {
+        unawaited(_ensureRareGlyphShards(next));
+      }
+    });
+
+    final sess = ref.watch(unifiedClassSessionProvider);
+    return ZuoyetieApp(
+      enableSplash: false,
+      overlayBuilder: (sess.needsAuth && !sess.loading)
+          ? (ctx) => Material(
+              color: const Color(0xD8111A15),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 380),
+                  child: Card(
+                    margin: const EdgeInsets.all(20),
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Image.asset('assets/icons/icon128.png', width: 56),
+                          const SizedBox(height: 12),
+                          Text(
+                            sess.orgName,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            sess.error.isNotEmpty
+                                ? sess.error
+                                : '请输入班级通行码解锁作业看板',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 13.5),
+                          ),
+                          const SizedBox(height: 18),
+                          FilledButton.icon(
+                            onPressed: () => showUnifiedUnlockDialog(ctx),
+                            icon: const Icon(Icons.lock_open_rounded),
+                            label: const Text('输入班级码解锁'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : null,
+    );
+  }
+}

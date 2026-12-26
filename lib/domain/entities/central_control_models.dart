@@ -298,6 +298,64 @@ class CentralCommand {
   }
 }
 
+class ManagedThemeDirective {
+  const ManagedThemeDirective({
+    required this.id,
+    required this.name,
+    required this.version,
+    required this.base,
+    required this.sha256,
+    required this.mode,
+    required this.downloadUrl,
+    this.signature = '',
+  });
+
+  final String id;
+  final String name;
+  final String version;
+  final String base;
+  final String sha256;
+  final String mode; // 'install' | 'apply' | 'lock'
+  final String downloadUrl;
+  final String signature;
+
+  String canonicalSignPayload() =>
+      'theme:v2:${jsonEncode(<String, dynamic>{
+        'id': id,
+        'name': name,
+        'version': version,
+        'base': base,
+        'sha256': sha256,
+        'mode': mode,
+        'downloadUrl': downloadUrl,
+      })}';
+
+  factory ManagedThemeDirective.fromJson(dynamic raw) {
+    final m = raw is Map ? raw : const <String, dynamic>{};
+    return ManagedThemeDirective(
+      id: (m['id'] ?? '').toString().trim(),
+      name: (m['name'] ?? '').toString().trim(),
+      version: (m['version'] ?? '1.0.0').toString().trim(),
+      base: (m['base'] ?? 'light').toString().trim(),
+      sha256: (m['sha256'] ?? '').toString().trim(),
+      mode: (m['mode'] ?? 'install').toString().trim(),
+      downloadUrl: (m['downloadUrl'] ?? '').toString().trim(),
+      signature: (m['signature'] ?? '').toString().trim(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'name': name,
+    'version': version,
+    'base': base,
+    'sha256': sha256,
+    'mode': mode,
+    'downloadUrl': downloadUrl,
+    if (signature.isNotEmpty) 'signature': signature,
+  };
+}
+
 class ManagedPluginDirective {
   const ManagedPluginDirective({
     required this.id,
@@ -622,9 +680,11 @@ class CentralControlConfig {
     this.lastSyncedAt = 0,
     this.skippedUpdateVersion = '',
     this.installedManagedPluginShas = const <String, String>{},
+    this.installedManagedThemeShas = const <String, String>{},
     this.effectivePolicy = const CentralPolicy(),
     this.announcements = const <CentralAnnouncement>[],
     this.managedPlugins = const <ManagedPluginDirective>[],
+    this.managedThemes = const <ManagedThemeDirective>[],
     this.updateDirective = const CentralUpdateDirective(),
     this.aiStatus = const CentralAiStatus(),
   });
@@ -648,9 +708,12 @@ class CentralControlConfig {
   skippedUpdateVersion; // F1: user-chosen skipped version when allowSkip=true
   final Map<String, String>
   installedManagedPluginShas; // M3: persisted pluginId -> sha256
+  final Map<String, String>
+  installedManagedThemeShas; // persisted themeId -> sha256
   final CentralPolicy effectivePolicy;
   final List<CentralAnnouncement> announcements;
   final List<ManagedPluginDirective> managedPlugins;
+  final List<ManagedThemeDirective> managedThemes;
   final CentralUpdateDirective updateDirective;
   final CentralAiStatus aiStatus;
 
@@ -693,9 +756,11 @@ class CentralControlConfig {
     int? lastSyncedAt,
     String? skippedUpdateVersion,
     Map<String, String>? installedManagedPluginShas,
+    Map<String, String>? installedManagedThemeShas,
     CentralPolicy? effectivePolicy,
     List<CentralAnnouncement>? announcements,
     List<ManagedPluginDirective>? managedPlugins,
+    List<ManagedThemeDirective>? managedThemes,
     CentralUpdateDirective? updateDirective,
     CentralAiStatus? aiStatus,
   }) {
@@ -719,9 +784,12 @@ class CentralControlConfig {
       skippedUpdateVersion: skippedUpdateVersion ?? this.skippedUpdateVersion,
       installedManagedPluginShas:
           installedManagedPluginShas ?? this.installedManagedPluginShas,
+      installedManagedThemeShas:
+          installedManagedThemeShas ?? this.installedManagedThemeShas,
       effectivePolicy: effectivePolicy ?? this.effectivePolicy,
       announcements: announcements ?? this.announcements,
       managedPlugins: managedPlugins ?? this.managedPlugins,
+      managedThemes: managedThemes ?? this.managedThemes,
       updateDirective: updateDirective ?? this.updateDirective,
       aiStatus: aiStatus ?? this.aiStatus,
     );
@@ -731,13 +799,23 @@ class CentralControlConfig {
     if (raw is! Map) return const CentralControlConfig();
     final rawAnns = raw['announcements'];
     final rawPlugs = raw['managedPlugins'];
+    final rawThemes = raw['managedThemes'];
     final rawShas = raw['installedManagedPluginShas'];
+    final rawThemeShas = raw['installedManagedThemeShas'];
     final shas = <String, String>{};
     if (rawShas is Map) {
       for (final e in rawShas.entries) {
         final k = e.key.toString().trim();
         final v = e.value?.toString().trim() ?? '';
         if (k.isNotEmpty && v.isNotEmpty) shas[k] = v;
+      }
+    }
+    final themeShas = <String, String>{};
+    if (rawThemeShas is Map) {
+      for (final e in rawThemeShas.entries) {
+        final k = e.key.toString().trim();
+        final v = e.value?.toString().trim() ?? '';
+        if (k.isNotEmpty && v.isNotEmpty) themeShas[k] = v;
       }
     }
     return CentralControlConfig(
@@ -771,6 +849,7 @@ class CentralControlConfig {
           .toString()
           .trim(),
       installedManagedPluginShas: shas,
+      installedManagedThemeShas: themeShas,
       effectivePolicy: CentralPolicy.fromJson(raw['effectivePolicy']),
       announcements: rawAnns is List
           ? rawAnns
@@ -784,6 +863,12 @@ class CentralControlConfig {
                 .where((p) => p.id.isNotEmpty)
                 .toList()
           : const <ManagedPluginDirective>[],
+      managedThemes: rawThemes is List
+          ? rawThemes
+                .map(ManagedThemeDirective.fromJson)
+                .where((t) => t.id.isNotEmpty)
+                .toList()
+          : const <ManagedThemeDirective>[],
       updateDirective: CentralUpdateDirective.fromJson(raw['updateDirective']),
       aiStatus: CentralAiStatus.fromJson(raw['aiStatus']),
     );
@@ -810,9 +895,13 @@ class CentralControlConfig {
       'skippedUpdateVersion': skippedUpdateVersion,
     if (installedManagedPluginShas.isNotEmpty)
       'installedManagedPluginShas': installedManagedPluginShas,
+    if (installedManagedThemeShas.isNotEmpty)
+      'installedManagedThemeShas': installedManagedThemeShas,
     'effectivePolicy': effectivePolicy.toJson(),
     'announcements': announcements.map((a) => a.toJson()).toList(),
     'managedPlugins': managedPlugins.map((p) => p.toJson()).toList(),
+    if (managedThemes.isNotEmpty)
+      'managedThemes': managedThemes.map((t) => t.toJson()).toList(),
     'updateDirective': updateDirective.toJson(),
     'aiStatus': aiStatus.toJson(),
   };

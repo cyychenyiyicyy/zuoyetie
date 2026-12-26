@@ -27,7 +27,11 @@ import 'package:zuoyetie/domain/entities/update_manifest.dart';
 import 'package:zuoyetie/presentation/common/zuoyetie_snackbar.dart';
 import 'package:zuoyetie/presentation/widgets/board/central_overlays.dart';
 import 'package:zuoyetie/presentation/widgets/plugins/plugin_ui_renderer.dart';
+import 'package:zuoyetie/presentation/widgets/board/homework_board.dart';
+import 'package:zuoyetie/presentation/widgets/dock/bottom_dock.dart';
 import 'package:zuoyetie/presentation/widgets/splash/zuoyetie_splash_overlay.dart';
+import 'package:zuoyetie/domain/entities/ai_lab_models.dart';
+import 'package:zuoyetie/application/providers/homework_controller.dart';
 
 class _MemPluginRepo extends PluginRepository {
   _MemPluginRepo() : super(pluginsDirProvider: () async => '/tmp/zyt-p-test');
@@ -1019,6 +1023,148 @@ void main() {
         await tester.pump(const Duration(milliseconds: 140));
         await tester.pump();
         expect(finished, isTrue);
+      },
+    );
+
+    test('Central v3: ManagedThemeDirective canonical Ed25519 signature & config round-trip', () async {
+      final ed = Ed25519();
+      final kp = await ed.newKeyPair();
+      final pub = await kp.extractPublicKey();
+      final pubB64 = base64Encode(pub.bytes);
+
+      const directive = ManagedThemeDirective(
+        id: 'campus-emerald',
+        name: '青青校园',
+        version: '1.0.0',
+        base: 'light',
+        sha256:
+            'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        mode: 'apply',
+        downloadUrl: '/api/v1/device/themes/campus-emerald/pack',
+      );
+      final sig = await ed.sign(
+        utf8.encode(directive.canonicalSignPayload()),
+        keyPair: kp,
+      );
+      final signed = ManagedThemeDirective.fromJson(<String, dynamic>{
+        ...directive.toJson(),
+        'signature': base64Encode(sig.bytes),
+      });
+      expect(
+        await CentralControlRepository.verifyEd25519Signature(
+          publicKeyBase64: pubB64,
+          payload: signed.canonicalSignPayload(),
+          signatureBase64: signed.signature,
+        ),
+        isTrue,
+      );
+
+      final cfg = CentralControlConfig(
+        enrolled: true,
+        serverUrl: 'https://school.example',
+        deviceToken: 'zt_dev_1',
+        installedManagedThemeShas: const <String, String>{
+          'campus-emerald':
+              'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        },
+        managedThemes: <ManagedThemeDirective>[signed],
+      );
+      final roundTrip = CentralControlConfig.fromJson(cfg.toJson());
+      expect(roundTrip.managedThemes.length, 1);
+      expect(roundTrip.managedThemes.first.id, 'campus-emerald');
+      expect(
+        roundTrip.installedManagedThemeShas['campus-emerald'],
+        directive.sha256,
+      );
+    });
+
+    testWidgets(
+      'Unified Mobile & Desktop Flutter layout renders cleanly at 390x844 with zero overflow',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final fabKey = GlobalKey();
+        const db = HomeworkDb(
+          days: <String, Map<String, List<HomeworkItem>>>{
+            date: <String, List<HomeworkItem>>{
+              'chinese': <HomeworkItem>[
+                HomeworkItem(id: 'c1', book: '默写', detail: '岳阳楼记', ts: 1),
+              ],
+              'math': <HomeworkItem>[
+                HomeworkItem(id: 'm1', book: '导学案', detail: 'P42-44', ts: 2),
+              ],
+              'english': <HomeworkItem>[
+                HomeworkItem(id: 'e1', book: '阳光课堂', detail: 'Unit 4', ts: 3),
+              ],
+            },
+          },
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.build('light'),
+            home: Scaffold(
+              body: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  HomeworkBoard(
+                    db: db,
+                    activeDate: date,
+                    previewScale: 1.0,
+                    onOpenSubject: (_) {},
+                    onOpenRingPicker: () {},
+                    onCopyYesterday: () {},
+                    onOpenOverview: () {},
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: BottomDock(
+                      fabKey: fabKey,
+                      activeDate: date,
+                      themeId: 'light',
+                      zoomPreviewScale: 1.0,
+                      syncStatus: SyncIndicatorStatus.ok,
+                      syncStatusText: '已同步',
+                      dockNotice: '',
+                      aiLabPhase: AiLabPhase.off,
+                      ringOpen: false,
+                      zoomPopoverOpen: false,
+                      isFullScreen: false,
+                      onChangeMode: (_) {},
+                      onPrevDay: () {},
+                      onTodayOrCal: () {},
+                      onNextDay: () {},
+                      onOpenCalendar: () {},
+                      onOpenSyncSettings: () {},
+                      onOpenAiLab: () {},
+                      onCopyYesterday: () {},
+                      onClearDay: () {},
+                      onToggleZoomPopover: () {},
+                      onZoomPreviewChanged: (_) {},
+                      onZoomCommitted: (_) {},
+                      onCycleTheme: () {},
+                      onOpenSettings: () {},
+                      onToggleFullScreen: () {},
+                      onOpenOverview: () {},
+                      onToggleMiniMode: () {},
+                      onOpenAiSettings: () {},
+                      onToggleRing: () {},
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('语文'), findsOneWidget);
+        expect(find.text('数学'), findsOneWidget);
+        expect(find.byKey(const ValueKey('dock-mode-board')), findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
   });

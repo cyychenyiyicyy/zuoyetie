@@ -2,17 +2,18 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/constants/app_constants.dart';
 
 String get installType =>
-    Platform.isLinux && Platform.resolvedExecutable.startsWith('/opt/')
+    !kIsWeb && Platform.isLinux && Platform.resolvedExecutable.startsWith('/opt/')
     ? 'deb → 用户目录'
     : '用户目录';
 bool get startedByUpdater =>
-    (Platform.environment['ZUOYETIE_HEALTH'] ?? '').isNotEmpty;
+    !kIsWeb && (Platform.environment['ZUOYETIE_HEALTH'] ?? '').isNotEmpty;
 Stopwatch? _lastInput;
 void recordBoardInput() => _lastInput = Stopwatch()..start();
 bool get boardInUse => _lastInput != null && _lastInput!.elapsed.inMinutes < 5;
@@ -31,6 +32,7 @@ Future<void> markBoardHealthy() async {
 
 bool _handingOff = false;
 Future<bool> hasPreviousVersion(String version) async {
+  if (kIsWeb) return false;
   final previous = Platform.isLinux
       ? p.join(
           Platform.environment['HOME']!,
@@ -53,6 +55,7 @@ Future<void> prepareInstaller(
   required String version,
   bool rollback = false,
 }) async {
+  if (kIsWeb) throw UnsupportedError('Web 不支持本地安装器');
   if (_handingOff) throw StateError('已有更新正在进行');
   _handingOff = true;
   try {

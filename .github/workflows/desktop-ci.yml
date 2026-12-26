@@ -2,7 +2,7 @@ name: Zuoyetie Desktop CI (Linux & Windows)
 
 on:
   push:
-    branches: [main, 'feature/card-studio', 'codex/server-mobile-studio', 'fix/uos20-startup', 'feature/plugins-christmas', 'feature/central-control', 'feature/theme-packs']
+    branches: [main, 'feature/card-studio', 'codex/server-mobile-studio', 'fix/uos20-startup', 'feature/plugins-christmas', 'feature/central-control', 'feature/theme-packs', 'feature/central-v3-unified']
     tags: ['v*']
   pull_request:
   workflow_dispatch:

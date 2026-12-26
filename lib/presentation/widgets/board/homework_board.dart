@@ -271,6 +271,63 @@ class HomeworkBoard extends StatelessWidget {
         final gutter = ZuoyetieTokens.of(context).pack
             .number('board', 'gutter', 16);
 
+        // Mobile / narrow viewport: exact same SubjectCard & theme visual language,
+        // rendered in a natural-height scrollable single column so phones never clip!
+        if (width < 680) {
+          final mobileFontPx = (15.5 * previewScale).clamp(13.0, 26.0);
+          final bottomInset = MediaQuery.paddingOf(context).bottom;
+          final orderedSubjects = <BoardCardMetric>[
+            for (final col in layout.columns) ...col,
+          ];
+          final orderMap = <String, int>{
+            for (var i = 0; i < db.allSubjects.length; i++)
+              db.allSubjects[i].id: i,
+          };
+          orderedSubjects.sort(
+            (a, b) => (orderMap[a.subjectId] ?? 999).compareTo(
+              orderMap[b.subjectId] ?? 999,
+            ),
+          );
+          return ListView(
+            key: const ValueKey('board-content-frame'),
+            padding: EdgeInsets.fromLTRB(
+              12,
+              6,
+              12,
+              AppConstants.dockHeight + bottomInset + 28,
+            ),
+            children: <Widget>[
+              for (final metric in orderedSubjects) ...<Widget>[
+                SubjectCard(
+                  subject: db.subject(metric.subjectId)!,
+                  items: metric.items,
+                  fontPx: mobileFontPx,
+                  style: db.styles[metric.subjectId],
+                  bgConfig: db.cardBg[metric.subjectId],
+                  isHot: hotSubjectId == metric.subjectId,
+                  onTap: () => onOpenSubject(metric.subjectId),
+                ),
+                SizedBox(height: gutter * 0.8),
+              ],
+              if (canRenderAiOrder) ...<Widget>[
+                PluginOverrideHost(
+                  target: 'aiOrderCard',
+                  fallback: _AiOrderSuggestionCard(
+                    order: aiOrder,
+                    fontPx: mobileFontPx,
+                    compact: true,
+                  ),
+                ),
+                SizedBox(height: gutter * 0.8),
+              ],
+              for (final entry in activePluginCards) ...<Widget>[
+                _buildPluginCardWidget(entry, mobileFontPx),
+                SizedBox(height: gutter * 0.8),
+              ],
+            ],
+          );
+        }
+
         // Full-height ClassTool column-balance layout:
         // Every column stretches to fill 100% of the board height, and every card
         // receives Expanded(flex: flexWeight) proportional to its content weight.

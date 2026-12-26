@@ -24,6 +24,7 @@ dependencies:
   path_provider: ^2.1.5
   record: ^7.2.0
   tray_manager: ^0.9.1
+  web: ^1.1.1
   window_manager: ^0.7.1
 
 dev_dependencies:

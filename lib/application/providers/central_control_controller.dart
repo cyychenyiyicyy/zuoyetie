@@ -13,12 +13,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/constants/app_constants.dart';
+import '../../core/theme/theme_pack.dart';
 import '../../core/utils/date_utils.dart';
 import '../../data/repositories/central_control_repository.dart';
 import '../../data/repositories/signed_update_repository.dart';
 import '../../domain/entities/central_control_models.dart';
 import '../../domain/entities/update_manifest.dart';
-import 'central_platform_native.dart' as platform_impl;
+import 'central_platform_native.dart'
+    if (dart.library.js_interop) 'central_platform_web.dart'
+    as platform_impl;
 import 'desktop_shell_controller.dart';
 import 'homework_controller.dart';
 import 'plugin_controller.dart';
@@ -377,6 +380,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       case 'policy':
       case 'announcements':
       case 'plugins':
+      case 'themes':
       case 'update':
         await refreshState();
         break;
@@ -552,8 +556,21 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           'rejections': _rejectionList,
           'activeDate': hwState.activeDate,
           'theme': hwState.db.prefs.theme,
+          'themeName': ref
+              .read(themeLibraryProvider)
+              .firstWhere(
+                (t) => t.id == hwState.db.prefs.theme,
+                orElse: () => ThemePack.builtIns.first,
+              )
+              .name,
+          'mode': hwState.isCheckinMode ? 'checkin' : 'board',
           'scale': hwState.db.prefs.scale,
           'homeworkCount': hwState.activeTotalCount,
+          'installedThemes': <Map<String, dynamic>>[
+            for (final t in ref.read(themeLibraryProvider))
+              if (!t.builtIn)
+                <String, dynamic>{'id': t.id, 'version': t.version},
+          ],
           'installedPlugins': <Map<String, dynamic>>[
             for (final p in pluginState.plugins)
               <String, dynamic>{
@@ -631,6 +648,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         updateRejected: snap.rejections.any((r) => r.contains('更新指令签名无效')),
       );
       _bootCheck = false;
+      await _syncManagedThemes(snap.config);
       await _syncManagedPlugins(snap.config);
       _lastFullSync = DateTime.now();
       await _processCommands(snap.pendingCommands);
@@ -1094,6 +1112,101 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           ? '集控推送版本 v$targetVer${cachedOnServer ? '（集控服务器已缓存，高速直下）' : ''}'
           : '已与集控版本 v${AppConstants.appVersion} 同步',
     );
+  }
+
+  Future<void> _syncManagedThemes(CentralControlConfig cfg) async {
+    final themeLib = ref.read(themeLibraryProvider.notifier);
+    final persistedShas = Map<String, String>.from(
+      cfg.installedManagedThemeShas,
+    );
+    final activeIds = <String>{for (final d in cfg.managedThemes) d.id};
+    var shasChanged = false;
+    String? themeToActivate;
+
+    final removedIds = persistedShas.keys
+        .where((id) => !activeIds.contains(id))
+        .toList();
+    for (final id in removedIds) {
+      await themeLib.removeManagedPackById(id);
+      persistedShas.remove(id);
+      shasChanged = true;
+    }
+
+    for (final directive in cfg.managedThemes) {
+      if (cfg.serverSigningPublicKey.isEmpty || directive.sha256.isEmpty) {
+        continue;
+      }
+      final alreadyInstalled = ref
+          .read(themeLibraryProvider)
+          .any((t) => !t.builtIn && t.id == directive.id);
+      final shaMatched =
+          alreadyInstalled &&
+          persistedShas[directive.id] == directive.sha256;
+
+      if (!shaMatched) {
+        try {
+          final sigOk = await CentralControlRepository.verifyEd25519Signature(
+            publicKeyBase64: cfg.serverSigningPublicKey,
+            payload: directive.canonicalSignPayload(),
+            signatureBase64: directive.signature,
+          );
+          if (!sigOk) {
+            _addRejection('主题包 ${directive.id} 签名校验失败');
+            continue;
+          }
+          final bytes = await _repo.downloadThemePackBytes(
+            cfg,
+            directive.downloadUrl,
+          );
+          final digest = await Sha256().hash(bytes);
+          final actualHex = digest.bytes
+              .map((b) => b.toRadixString(16).padLeft(2, '0'))
+              .join();
+          if (actualHex.toLowerCase() != directive.sha256.toLowerCase()) {
+            _addRejection('主题包 ${directive.id} 摘要校验失败');
+            continue;
+          }
+          final pack = await ThemePack.decode(bytes);
+          if (pack.id != directive.id) {
+            _addRejection('主题包 ${directive.id} 标识不匹配');
+            continue;
+          }
+          await themeLib.syncManagedPack(pack);
+          persistedShas[directive.id] = directive.sha256;
+          shasChanged = true;
+        } catch (e) {
+          _addRejection('主题包 ${directive.id} 安装失败：$e');
+          continue;
+        }
+      }
+
+      if (directive.mode == 'lock' || directive.mode == 'apply') {
+        themeToActivate = directive.id;
+      }
+    }
+
+    if (shasChanged && ref.mounted) {
+      final latestCfg = ref.read(homeworkControllerProvider).db.control;
+      await ref
+          .read(homeworkControllerProvider.notifier)
+          .updateCentralControlConfig(
+            latestCfg.copyWith(installedManagedThemeShas: persistedShas),
+          );
+    }
+
+    final desiredPolicyTheme = cfg.effectivePolicy.theme;
+    final targetTheme = desiredPolicyTheme.isNotEmpty
+        ? desiredPolicyTheme
+        : themeToActivate;
+    if (targetTheme != null &&
+        targetTheme.isNotEmpty &&
+        ref.mounted &&
+        ref.read(themeLibraryProvider).any((t) => t.id == targetTheme) &&
+        ref.read(homeworkControllerProvider).db.prefs.theme != targetTheme) {
+      await ref
+          .read(homeworkControllerProvider.notifier)
+          .setTheme(targetTheme, bypassLock: true);
+    }
   }
 
   /// M3 + F3 + Section 6:

@@ -138,15 +138,351 @@ class BottomDock extends StatelessWidget {
     final aiLabError = aiLabPhase == AiLabPhase.error;
 
     final viewportW = MediaQuery.sizeOf(context).width;
-    final showMetaPill = dockNotice.isNotEmpty || viewportW >= 1120;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final isCompact = viewportW < 760;
+    final showMetaPill =
+        !isCompact && (dockNotice.isNotEmpty || viewportW >= 1120);
     final showPluginCapsules = pluginCapsules.isNotEmpty && viewportW >= 1260;
     final compactMetaPill =
         dockNotice.isEmpty && showPluginCapsules && viewportW < 1580;
-    final maxModePillWidth = viewportW >= 1200 ? 420.0 : 240.0;
+    final maxModePillWidth = isCompact
+        ? 180.0
+        : viewportW >= 1200
+        ? 420.0
+        : 240.0;
+
+    final toolsPill = _DockPill(
+      padding: EdgeInsets.symmetric(horizontal: isCompact ? 6 : 10),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (!isCheckin && !readOnly)
+              _DockToolButton(
+                icon: Icons.content_copy_rounded,
+                label: '沿用昨天',
+                onTap: onCopyYesterday,
+              ),
+            if (!isCheckin && !readOnly)
+              _DockToolButton(
+                icon: Icons.delete_sweep_rounded,
+                label: '清空',
+                onTap: onClearDay,
+              ),
+            if (!isCheckin && !readOnly) const _DockSeparator(),
+            if (!isPluginPage)
+              _DockToolButton(
+                icon: Icons.format_size_rounded,
+                label: '${(zoomPreviewScale * 100).round()}%',
+                active: zoomPopoverOpen,
+                onTap: onToggleZoomPopover,
+              ),
+            _DockToolButton(
+              icon: switch (themeId) {
+                'dark' => Icons.dark_mode_rounded,
+                'light' => Icons.light_mode_rounded,
+                _ => Icons.palette_outlined,
+              },
+              label: switch (themeId) {
+                'dark' => '黑板',
+                'light' => '白板',
+                _ => t.pack.name.characters.take(3).toString(),
+              },
+              onTap: onCycleTheme,
+            ),
+            if (isCheckin && !readOnly && onOpenSeatSettings != null)
+              _DockToolButton(
+                icon: Icons.groups_rounded,
+                label: '座位设置',
+                onTap: onOpenSeatSettings!,
+              ),
+            if (isCheckin && onCopyCheckinSummary != null)
+              _DockToolButton(
+                icon: Icons.copy_rounded,
+                label: '复制汇总',
+                onTap: onCopyCheckinSummary!,
+              ),
+            if (!readOnly)
+              _DockToolButton(
+                icon: Icons.settings_rounded,
+                label: '设置',
+                onTap: onOpenSettings,
+              ),
+            if (showWindowTools && !isCompact)
+              _DockToolButton(
+                icon: isFullScreen
+                    ? Icons.fullscreen_exit_rounded
+                    : Icons.fullscreen_rounded,
+                label: isFullScreen ? '退出全屏' : '全屏',
+                onTap: onToggleFullScreen,
+              ),
+            if (!isCheckin)
+              _DockToolButton(
+                icon: Icons.bar_chart_rounded,
+                label: '本周总览',
+                onTap: onOpenOverview,
+              ),
+            if (!isCheckin && !kIsWeb && showWindowTools && !isCompact)
+              _DockToolButton(
+                icon: Icons.picture_in_picture_alt_rounded,
+                label: '小窗',
+                onTap: onToggleMiniMode,
+              ),
+            if (showMobileAccess && onOpenMobileAccess != null)
+              _DockToolButton(
+                key: const ValueKey('dock-mobile-access'),
+                icon: Icons.qr_code_2_rounded,
+                label: '手机访问',
+                onTap: onOpenMobileAccess!,
+              ),
+            if (!isCheckin && !readOnly) const _DockSeparator(),
+            if (!isCheckin && !readOnly)
+              _DockToolButton(
+                icon: aiLabError
+                    ? Icons.mic_off_rounded
+                    : Icons.graphic_eq_rounded,
+                label: 'AI 识别',
+                active: aiLabActive,
+                onTap: onOpenAiLab,
+              ),
+            if (pluginButtons.isNotEmpty) ...<Widget>[
+              const _DockSeparator(),
+              for (final bEntry in pluginButtons)
+                _DockToolButton(
+                  icon: resolvePluginIcon(bEntry.button.icon),
+                  label: bEntry.button.label,
+                  onTap: () => onTapPluginButton?.call(bEntry),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+
+    final leftSegments = <Widget>[
+      const PluginSlotHost(
+        slot: 'dock.leading',
+        axis: Axis.horizontal,
+        spacing: 6,
+        padding: EdgeInsets.only(right: 8),
+      ),
+      // Segment 1: Date controls
+      _DockPill(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            _DockIconOnlyBtn(
+              icon: Icons.chevron_left_rounded,
+              tooltip: '前一天 (←)',
+              onTap: onPrevDay,
+            ),
+            InkWell(
+              onTap: onTodayOrCal,
+              borderRadius: BorderRadius.circular(14),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: isCompact ? 6 : 10,
+                  vertical: 8,
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    Text(
+                      dateHeadline,
+                      style: TextStyle(
+                        fontSize: isCompact ? 13 : 14,
+                        fontWeight: FontWeight.w700,
+                        color: dateHighlighted ? t.primary : t.onSurface,
+                      ),
+                    ),
+                    Text(
+                      ZuoyetieDateUtils.formatDisplay(activeDate),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w400,
+                        color: t.onSurfaceVariant,
+                        fontFeatures: const <FontFeature>[
+                          FontFeature.tabularFigures(),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            _DockIconOnlyBtn(
+              icon: Icons.chevron_right_rounded,
+              tooltip: '后一天 (→)',
+              onTap: onNextDay,
+            ),
+            _DockIconOnlyBtn(
+              icon: Icons.calendar_month_rounded,
+              tooltip: '日历',
+              onTap: onOpenCalendar,
+            ),
+          ],
+        ),
+      ),
+      SizedBox(width: isCompact ? 6 : 10),
+
+      // Mode Switcher Capsule (看板模式 / 登记模式 / 插件注册页面)
+      _DockPill(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxModePillWidth),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                _ModeChipButton(
+                  key: const ValueKey('dock-mode-board'),
+                  icon: Icons.dashboard_rounded,
+                  label: '看板',
+                  active: !isCheckin && !isPluginPage,
+                  onTap: () {
+                    onSelectPluginPage?.call(null);
+                    onChangeMode(BoardMode.board);
+                  },
+                ),
+                const SizedBox(width: 4),
+                _ModeChipButton(
+                  key: const ValueKey('dock-mode-checkin'),
+                  icon: Icons.fact_check_rounded,
+                  label: '登记',
+                  active: isCheckin,
+                  onTap: () {
+                    onSelectPluginPage?.call(null);
+                    onChangeMode(BoardMode.checkin);
+                  },
+                ),
+                for (final pEntry in pluginPages) ...<Widget>[
+                  const SizedBox(width: 4),
+                  _ModeChipButton(
+                    key: ValueKey('dock-plugin-page-${pEntry.pageKey}'),
+                    icon: resolvePluginIcon(pEntry.page.icon),
+                    label: pEntry.page.label,
+                    active: activePluginPageKey == pEntry.pageKey,
+                    onTap: () => onSelectPluginPage?.call(pEntry.pageKey),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+      SizedBox(width: isCompact ? 6 : 10),
+
+      // Dynamic Island Meta capsule (auto-collapses on <1120px to keep tools roomy)
+      if (showMetaPill) ...<Widget>[
+        _DockPill(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              InkWell(
+                onTap: onOpenSyncSettings,
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 10,
+                  ),
+                  child: dockNotice.isNotEmpty
+                      ? Text(
+                          dockNotice,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: t.primary,
+                          ),
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Image.asset(
+                              'assets/icons/icon64.png',
+                              width: 25,
+                              height: 25,
+                            ),
+                            if (!compactMetaPill) ...<Widget>[
+                              const SizedBox(width: 7),
+                              Text(
+                                verText,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: t.onSurfaceVariant,
+                                ),
+                              ),
+                              Container(
+                                width: 1,
+                                height: 14,
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                color: t.outlineVariant,
+                              ),
+                            ] else
+                              const SizedBox(width: 7),
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: _syncDotColor(t, syncStatus),
+                              ),
+                            ),
+                            if (!compactMetaPill) ...<Widget>[
+                              const SizedBox(width: 6),
+                              Text(
+                                syncStatusText,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: t.onSurface,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+      ],
+
+      // Plugin Live Info Capsules (e.g. weather, countdown)
+      if (showPluginCapsules)
+        for (final cap in pluginCapsules) ...<Widget>[
+          _PluginInfoCapsulePill(
+            capsule: cap,
+            onTap: () => onTapPluginCapsule?.call(cap),
+          ),
+          const SizedBox(width: 10),
+        ],
+
+      // Segment 2: Scrollable flat tools (icon top, label bottom)
+      if (isCompact) toolsPill else Flexible(child: toolsPill),
+      const PluginSlotHost(
+        slot: 'dock.trailing',
+        axis: Axis.horizontal,
+        spacing: 6,
+        padding: EdgeInsets.only(left: 8),
+      ),
+    ];
 
     return RepaintBoundary(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+        padding: EdgeInsets.fromLTRB(
+          isCompact ? 10 : 20,
+          0,
+          isCompact ? 10 : 20,
+          12 + bottomInset,
+        ),
         child: SizedBox(
           height: AppConstants.dockHeight,
           child: Row(
@@ -158,403 +494,59 @@ class BottomDock extends StatelessWidget {
                   child: AnimatedOpacity(
                     opacity: ringOpen ? 0.0 : 1.0,
                     duration: const Duration(milliseconds: 180),
-                    child: Row(
-                      children: <Widget>[
-                        const PluginSlotHost(
-                          slot: 'dock.leading',
-                          axis: Axis.horizontal,
-                          spacing: 6,
-                          padding: EdgeInsets.only(right: 8),
-                        ),
-                        // Segment 1: Date controls
-                        _DockPill(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              _DockIconOnlyBtn(
-                                icon: Icons.chevron_left_rounded,
-                                tooltip: '前一天 (←)',
-
-                                onTap: onPrevDay,
-                              ),
-                              InkWell(
-                                onTap: onTodayOrCal,
-                                borderRadius: BorderRadius.circular(14),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 8,
-                                  ),
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: <Widget>[
-                                      Text(
-                                        dateHeadline,
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w700,
-                                          color: dateHighlighted
-                                              ? t.primary
-                                              : t.onSurface,
-                                        ),
-                                      ),
-                                      Text(
-                                        ZuoyetieDateUtils.formatDisplay(
-                                          activeDate,
-                                        ),
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w400,
-                                          color: t.onSurfaceVariant,
-                                          fontFeatures: const <FontFeature>[
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              _DockIconOnlyBtn(
-                                icon: Icons.chevron_right_rounded,
-                                tooltip: '后一天 (→)',
-
-                                onTap: onNextDay,
-                              ),
-                              _DockIconOnlyBtn(
-                                icon: Icons.calendar_month_rounded,
-                                tooltip: '日历',
-
-                                onTap: onOpenCalendar,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-
-                        // Mode Switcher Capsule (看板模式 / 登记模式 / 插件注册页面)
-                        _DockPill(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 6,
-                          ),
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: maxModePillWidth,
-                            ),
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  _ModeChipButton(
-                                    key: const ValueKey('dock-mode-board'),
-                                    icon: Icons.dashboard_rounded,
-                                    label: '看板',
-                                    active: !isCheckin && !isPluginPage,
-
-                                    onTap: () {
-                                      onSelectPluginPage?.call(null);
-                                      onChangeMode(BoardMode.board);
-                                    },
-                                  ),
-                                  const SizedBox(width: 4),
-                                  _ModeChipButton(
-                                    key: const ValueKey('dock-mode-checkin'),
-                                    icon: Icons.fact_check_rounded,
-                                    label: '登记',
-                                    active: isCheckin,
-
-                                    onTap: () {
-                                      onSelectPluginPage?.call(null);
-                                      onChangeMode(BoardMode.checkin);
-                                    },
-                                  ),
-                                  for (final pEntry in pluginPages) ...<Widget>[
-                                    const SizedBox(width: 4),
-                                    _ModeChipButton(
-                                      key: ValueKey(
-                                        'dock-plugin-page-${pEntry.pageKey}',
-                                      ),
-                                      icon: resolvePluginIcon(pEntry.page.icon),
-                                      label: pEntry.page.label,
-                                      active:
-                                          activePluginPageKey == pEntry.pageKey,
-
-                                      onTap: () => onSelectPluginPage?.call(
-                                        pEntry.pageKey,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-
-                        // Dynamic Island Meta capsule (auto-collapses on <1120px to keep tools roomy)
-                        if (showMetaPill) ...<Widget>[
-                          _DockPill(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: isCompact
+                        ? SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                InkWell(
-                                  onTap: onOpenSyncSettings,
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 10,
-                                    ),
-                                    child: dockNotice.isNotEmpty
-                                        ? Text(
-                                            dockNotice,
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                              color: t.primary,
-                                            ),
-                                          )
-                                        : Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: <Widget>[
-                                              Image.asset(
-                                                'assets/icons/icon64.png',
-                                                width: 25,
-                                                height: 25,
-                                              ),
-                                              if (!compactMetaPill) ...<Widget>[
-                                                const SizedBox(width: 7),
-                                                Text(
-                                                  verText,
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: t.onSurfaceVariant,
-                                                  ),
-                                                ),
-                                                Container(
-                                                  width: 1,
-                                                  height: 14,
-                                                  margin:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 8,
-                                                      ),
-                                                  color: t.outlineVariant,
-                                                ),
-                                              ] else
-                                                const SizedBox(width: 7),
-                                              Container(
-                                                width: 8,
-                                                height: 8,
-                                                decoration: BoxDecoration(
-                                                  shape: BoxShape.circle,
-                                                  color: _syncDotColor(
-                                                    t,
-                                                    syncStatus,
-                                                  ),
-                                                ),
-                                              ),
-                                              if (!compactMetaPill) ...<Widget>[
-                                                const SizedBox(width: 6),
-                                                Text(
-                                                  syncStatusText,
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: t.onSurface,
-                                                  ),
-                                                ),
-                                              ],
-                                            ],
-                                          ),
-                                  ),
-                                ),
-                              ],
+                              children: leftSegments,
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                        ],
-
-                        // Plugin Live Info Capsules (e.g. weather, countdown)
-                        if (showPluginCapsules)
-                          for (final cap in pluginCapsules) ...<Widget>[
-                            _PluginInfoCapsulePill(
-                              capsule: cap,
-                              onTap: () => onTapPluginCapsule?.call(cap),
-                            ),
-                            const SizedBox(width: 10),
-                          ],
-
-                        // Segment 2: Scrollable flat tools (icon top, label bottom)
-                        Flexible(
-                          child: _DockPill(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  if (!isCheckin && !readOnly)
-                                    _DockToolButton(
-                                      icon: Icons.content_copy_rounded,
-                                      label: '沿用昨天',
-
-                                      onTap: onCopyYesterday,
-                                    ),
-                                  if (!isCheckin && !readOnly)
-                                    _DockToolButton(
-                                      icon: Icons.delete_sweep_rounded,
-                                      label: '清空',
-
-                                      onTap: onClearDay,
-                                    ),
-                                  if (!isCheckin && !readOnly)
-                                    const _DockSeparator(),
-                                  if (!isPluginPage)
-                                    _DockToolButton(
-                                      icon: Icons.format_size_rounded,
-                                      label:
-                                          '${(zoomPreviewScale * 100).round()}%',
-                                      active: zoomPopoverOpen,
-
-                                      onTap: onToggleZoomPopover,
-                                    ),
-                                  _DockToolButton(
-                                    icon: switch (themeId) {
-                                      'dark' => Icons.dark_mode_rounded,
-
-                                      'light' => Icons.light_mode_rounded,
-                                      _ => Icons.palette_outlined,
-                                    },
-                                    label: switch (themeId) {
-                                      'dark' => '黑板',
-
-                                      'light' => '白板',
-                                      _ =>
-                                        t.pack.name.characters
-                                            .take(3)
-                                            .toString(),
-                                    },
-
-                                    onTap: onCycleTheme,
-                                  ),
-                                  if (isCheckin &&
-                                      !readOnly &&
-                                      onOpenSeatSettings != null)
-                                    _DockToolButton(
-                                      icon: Icons.groups_rounded,
-                                      label: '座位设置',
-
-                                      onTap: onOpenSeatSettings!,
-                                    ),
-                                  if (isCheckin && onCopyCheckinSummary != null)
-                                    _DockToolButton(
-                                      icon: Icons.copy_rounded,
-                                      label: '复制汇总',
-
-                                      onTap: onCopyCheckinSummary!,
-                                    ),
-                                  if (!readOnly)
-                                    _DockToolButton(
-                                      icon: Icons.settings_rounded,
-                                      label: '设置',
-
-                                      onTap: onOpenSettings,
-                                    ),
-                                  if (showWindowTools)
-                                    _DockToolButton(
-                                      icon: isFullScreen
-                                          ? Icons.fullscreen_exit_rounded
-                                          : Icons.fullscreen_rounded,
-                                      label: isFullScreen ? '退出全屏' : '全屏',
-
-                                      onTap: onToggleFullScreen,
-                                    ),
-                                  if (!isCheckin)
-                                    _DockToolButton(
-                                      icon: Icons.bar_chart_rounded,
-                                      label: '本周总览',
-
-                                      onTap: onOpenOverview,
-                                    ),
-                                  if (!isCheckin && !kIsWeb && showWindowTools)
-                                    _DockToolButton(
-                                      icon:
-                                          Icons.picture_in_picture_alt_rounded,
-                                      label: '小窗',
-
-                                      onTap: onToggleMiniMode,
-                                    ),
-                                  if (showMobileAccess &&
-                                      onOpenMobileAccess != null)
-                                    _DockToolButton(
-                                      key: const ValueKey('dock-mobile-access'),
-                                      icon: Icons.qr_code_2_rounded,
-                                      label: '手机访问',
-                                      onTap: onOpenMobileAccess!,
-                                    ),
-                                  if (!isCheckin && !readOnly)
-                                    const _DockSeparator(),
-                                  if (!isCheckin && !readOnly)
-                                    _DockToolButton(
-                                      icon: aiLabError
-                                          ? Icons.mic_off_rounded
-                                          : Icons.graphic_eq_rounded,
-                                      label: 'AI 识别',
-                                      active: aiLabActive,
-
-                                      onTap: onOpenAiLab,
-                                    ),
-                                  if (pluginButtons.isNotEmpty) ...<Widget>[
-                                    const _DockSeparator(),
-                                    for (final bEntry in pluginButtons)
-                                      _DockToolButton(
-                                        icon: resolvePluginIcon(
-                                          bEntry.button.icon,
-                                        ),
-                                        label: bEntry.button.label,
-
-                                        onTap: () =>
-                                            onTapPluginButton?.call(bEntry),
-                                      ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        const PluginSlotHost(
-                          slot: 'dock.trailing',
-                          axis: Axis.horizontal,
-                          spacing: 6,
-                          padding: EdgeInsets.only(left: 8),
-                        ),
-                      ],
-                    ),
+                          )
+                        : Row(children: leftSegments),
                   ),
                 ),
               ),
 
-              const SizedBox(width: 12),
+              SizedBox(width: isCompact ? 8 : 12),
 
               // Segment 3: Stationary Bottom-Right Action FAB (easiest reach on classroom screen!)
               SizedBox(
                 key: fabKey,
-                width: 152,
+                width: isCompact ? 114 : 152,
                 height: AppConstants.dockHeight,
                 child: readOnly
-                    ? (FilledButton.icon(
+                    ? FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isCompact ? 10 : 16,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
                         onPressed: onOpenSyncSettings,
-                        icon: const Icon(Icons.lock_open_rounded),
-                        label: const Text('授权编辑'),
-                      ))
+                        icon: Icon(
+                          Icons.lock_open_rounded,
+                          size: isCompact ? 18 : 20,
+                        ),
+                        label: Text(
+                          isCompact ? '解锁' : '授权编辑',
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.fade,
+                          style: TextStyle(
+                            fontSize: isCompact ? 14 : 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      )
                     : isCheckin
-                    ? (FilledButton.icon(
+                    ? FilledButton.icon(
                         key: const ValueKey('dock-checkin-action'),
                         style: FilledButton.styleFrom(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isCompact ? 10 : 16,
+                          ),
                           backgroundColor: checkinEditing
                               ? t.primaryContainer
                               : t.primary,
@@ -570,16 +562,20 @@ class BottomDock extends StatelessWidget {
                           checkinEditing
                               ? Icons.check_rounded
                               : Icons.edit_note_rounded,
-                          size: 22,
+                          size: isCompact ? 19 : 22,
                         ),
                         label: Text(
-                          checkinEditing ? '完成登记' : '开始登记',
-                          style: const TextStyle(
-                            fontSize: 15.5,
+                          checkinEditing
+                              ? (isCompact ? '完成' : '完成登记')
+                              : (isCompact ? '登记' : '开始登记'),
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: isCompact ? 14 : 15.5,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                      ))
+                      )
                     : VoiceAddButton(
                         ringOpen: ringOpen,
                         onTap: onToggleRing,

@@ -302,7 +302,9 @@ class _DualRingSubjectMenuState extends State<DualRingSubjectMenu>
         final center = widget.fabCenter == Offset.zero
             ? Offset(size.width - 96, size.height - 48)
             : widget.fabCenter;
-        final btnDiam = size.height < 700
+        final btnDiam = size.width < 520
+            ? 64.0
+            : size.height < 700
             ? 74.0
             : size.width >= 1600
             ? 92.0

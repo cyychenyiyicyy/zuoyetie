@@ -53,7 +53,7 @@ class AppTheme {
     final baseText =
         (t.isDark ? Typography.whiteMountainView : Typography.blackMountainView)
             .apply(
-              fontFamily: pack.font,
+              fontFamily: pack.font ?? (kIsWeb ? 'Noto Sans CJK SC' : null),
               fontFamilyFallback: ZuoyetieTokens.cjkFontFallback,
               bodyColor: t.onSurface,
               displayColor: t.onSurface,

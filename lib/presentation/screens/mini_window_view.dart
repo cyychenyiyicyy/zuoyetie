@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
-// ignore: deprecated_member_use
-import 'package:window_manager/legacy.dart' show DragToResizeArea;
+
+import 'resize_area_wrapper.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/constants/subjects.dart';
@@ -57,7 +57,7 @@ class MiniWindowView extends StatelessWidget {
       }
     }
 
-    return DragToResizeArea(
+    return PlatformResizeArea(
       resizeEdgeSize: 9,
       child: Scaffold(
         backgroundColor: const Color(0xFF0F1210),

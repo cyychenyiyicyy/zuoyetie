@@ -11,9 +11,14 @@ import 'presentation/widgets/splash/zuoyetie_splash_overlay.dart';
 /// localization, live theme switching, and the
 /// Zuoyetie 2.0 startup splash animation bound to real DB loading.
 class ZuoyetieApp extends ConsumerStatefulWidget {
-  const ZuoyetieApp({super.key, this.enableSplash = true});
+  const ZuoyetieApp({
+    super.key,
+    this.enableSplash = true,
+    this.overlayBuilder,
+  });
 
   final bool enableSplash;
+  final WidgetBuilder? overlayBuilder;
 
   @override
   ConsumerState<ZuoyetieApp> createState() => _ZuoyetieAppState();
@@ -52,21 +57,24 @@ class _ZuoyetieAppState extends ConsumerState<ZuoyetieApp> {
       theme: AppTheme.forPack(
         packs.firstWhere((p) => p.id == themeId, orElse: () => packs.first),
       ),
-      home: Stack(
-        fit: StackFit.expand,
-        children: <Widget>[
-          const MainBoardScreen(),
-          if (widget.enableSplash && !_splashDone)
-            ZuoyetieSplashOverlay(
-              isReady: loaded,
-              imageUrl: server.isEmpty
-                  ? ''
-                  : '${server.replaceFirst(RegExp(r'/+$'), '')}/api/v1/public/splash',
-              onFinished: () {
-                if (mounted) setState(() => _splashDone = true);
-              },
-            ),
-        ],
+      home: Builder(
+        builder: (homeCtx) => Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            const MainBoardScreen(),
+            if (widget.overlayBuilder != null) widget.overlayBuilder!(homeCtx),
+            if (widget.enableSplash && !_splashDone)
+              ZuoyetieSplashOverlay(
+                isReady: loaded,
+                imageUrl: server.isEmpty
+                    ? ''
+                    : '${server.replaceFirst(RegExp(r'/+$'), '')}/api/v1/public/splash',
+                onFinished: () {
+                  if (mounted) setState(() => _splashDone = true);
+                },
+              ),
+          ],
+        ),
       ),
     );
   }
