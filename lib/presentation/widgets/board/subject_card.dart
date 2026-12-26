@@ -5,6 +5,7 @@ import '../../../core/constants/subjects.dart';
 import '../../../domain/entities/card_style.dart';
 import '../../../domain/entities/homework_db.dart';
 import '../../../domain/entities/homework_item.dart';
+import '../plugins/plugin_extension_host.dart';
 import 'designed_card.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 
@@ -29,16 +30,47 @@ class SubjectCard extends StatelessWidget {
   final bool isHot;
 
   @override
-  Widget build(BuildContext context) => DesignedCard(
-    style: ZuoyetieTokens.of(context).pack
-        .styleFor(subject.id, style ?? CardStyle.defaultStyle),
-    subject: subject,
-    items: items,
-    font: fontPx,
-    theme: (bgConfig?.enabled ?? false)
-        ? kBubbleThemeMap[bgConfig!.theme]
-        : null,
-    onTap: onTap,
-    hot: isHot,
-  );
+  Widget build(BuildContext context) {
+    final slotVars = <String, String>{
+      'subjectId': subject.id,
+      'subjectName': subject.name,
+      'itemCount': '${items.length}',
+      'itemsText': items
+          .map((e) => '${e.book} ${e.detail}'.trim())
+          .where((s) => s.isNotEmpty)
+          .join('；'),
+    };
+    final builtIn = DesignedCard(
+      style: ZuoyetieTokens.of(context).pack
+          .styleFor(subject.id, style ?? CardStyle.defaultStyle),
+      subject: subject,
+      items: items,
+      font: fontPx,
+      theme: (bgConfig?.enabled ?? false)
+          ? kBubbleThemeMap[bgConfig!.theme]
+          : null,
+      onTap: onTap,
+      hot: isHot,
+    );
+    return PluginOverrideHost(
+      target: 'subjectCard',
+      slotVars: slotVars,
+      fallback: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          PluginSlotHost(
+            slot: 'subjectCard.header',
+            slotVars: slotVars,
+            padding: const EdgeInsets.only(bottom: 4),
+          ),
+          Expanded(child: builtIn),
+          PluginSlotHost(
+            slot: 'subjectCard.footer',
+            slotVars: slotVars,
+            padding: const EdgeInsets.only(top: 4),
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -1167,6 +1167,77 @@ class HomeworkController extends Notifier<HomeworkState> {
 
   Future<void> hideAiOrderToday() => setShowAiOrder(false);
 
+  Future<void> setNotePresets(List<String>? presets) async {
+    if (presets == null) {
+      await _commit(
+        state.db.copyWith(
+          prefs: state.db.prefs.copyWith(clearCustomNotePresets: true),
+        ),
+        triggerSync: false,
+      );
+      return;
+    }
+    final seen = <String>{};
+    final cleaned = <String>[];
+    for (final raw in presets) {
+      final s = raw.trim();
+      if (s.isNotEmpty && s.length <= 40 && seen.add(s)) {
+        cleaned.add(s);
+        if (cleaned.length >= 40) break;
+      }
+    }
+    await _commit(
+      state.db.copyWith(
+        prefs: state.db.prefs.copyWith(customNotePresets: cleaned),
+      ),
+      triggerSync: false,
+    );
+  }
+
+  /// Safely merges or replaces date buckets pulled by a custom plugin sync provider.
+  Future<int> applyPluginSyncedDays(
+    Map<String, dynamic> rawDays, {
+    bool replaceMatchedDates = true,
+  }) async {
+    final parsed = HomeworkDb.fromJson(<String, dynamic>{
+      'version': AppConstants.dbVersion,
+      'days': rawDays,
+    });
+    if (parsed.days.isEmpty) return 0;
+    final nextDays = _cloneDays(state.db.days);
+    var changedCount = 0;
+    for (final dEntry in parsed.days.entries) {
+      if (replaceMatchedDates) {
+        nextDays[dEntry.key] = <String, List<HomeworkItem>>{
+          for (final sEntry in dEntry.value.entries)
+            sEntry.key: List<HomeworkItem>.from(sEntry.value),
+        };
+        for (final list in dEntry.value.values) {
+          changedCount += list.length;
+        }
+      } else {
+        final dayMap = nextDays.putIfAbsent(
+          dEntry.key,
+          () => <String, List<HomeworkItem>>{},
+        );
+        for (final sEntry in dEntry.value.entries) {
+          final list = dayMap.putIfAbsent(sEntry.key, () => <HomeworkItem>[]);
+          for (final item in sEntry.value) {
+            final idx = list.indexWhere((e) => e.id == item.id);
+            if (idx >= 0) {
+              list[idx] = item;
+            } else {
+              list.add(item);
+            }
+            changedCount++;
+          }
+        }
+      }
+    }
+    await _commit(state.db.copyWith(days: nextDays), triggerSync: false);
+    return changedCount;
+  }
+
   void _startSync() {
     _autoSyncTimer?.cancel();
     _pollTimer?.cancel();

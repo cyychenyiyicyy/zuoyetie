@@ -9,6 +9,7 @@ import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/homework_db.dart';
 import '../plugins/plugin_board_card.dart';
+import '../plugins/plugin_extension_host.dart';
 import 'canvas_board.dart';
 import 'theme_backdrop.dart';
 
@@ -80,9 +81,12 @@ class HomeworkBoard extends StatelessWidget {
         'subjects': db.dayMap(activeDate).length.toString(),
         'total': db.totalCountForDate(activeDate).toString(),
       },
-      child: ZuoyetieTokens.of(context).pack.canvas?.placesCards == true
-          ? _canvas(context)
-          : _buildStandardBoard(context),
+      child: PluginOverrideHost(
+        target: 'boardView',
+        fallback: ZuoyetieTokens.of(context).pack.canvas?.placesCards == true
+            ? _canvas(context)
+            : _buildStandardBoard(context),
+      ),
     );
   }
 
@@ -203,20 +207,23 @@ class HomeworkBoard extends StatelessWidget {
       final emptyCards = activePluginCards
           .where((entry) => entry.card.showWhenEmpty)
           .toList();
-      return _EmptyBoardHero(
-        db: db,
-        activeDate: activeDate,
-        onOpenSubject: onOpenSubject,
-        onOpenRingPicker: onOpenRingPicker,
-        onCopyYesterday: onCopyYesterday,
-        onOpenOverview: onOpenOverview,
-        extraCards: <Widget>[
-          for (final entry in emptyCards)
-            _buildPluginCardWidget(
-              entry,
-              (16.0 * previewScale).clamp(13.0, 26.0),
-            ),
-        ],
+      return PluginOverrideHost(
+        target: 'boardEmpty',
+        fallback: _EmptyBoardHero(
+          db: db,
+          activeDate: activeDate,
+          onOpenSubject: onOpenSubject,
+          onOpenRingPicker: onOpenRingPicker,
+          onCopyYesterday: onCopyYesterday,
+          onOpenOverview: onOpenOverview,
+          extraCards: <Widget>[
+            for (final entry in emptyCards)
+              _buildPluginCardWidget(
+                entry,
+                (16.0 * previewScale).clamp(13.0, 26.0),
+              ),
+          ],
+        ),
       );
     }
 
@@ -340,10 +347,13 @@ class HomeworkBoard extends StatelessWidget {
       if (aiOrder != null)
         (
           flex: 55,
-          child: _AiOrderSuggestionCard(
-            order: aiOrder,
-            fontPx: effectiveFontPx,
-            compact: compactAiOrder,
+          child: PluginOverrideHost(
+            target: 'aiOrderCard',
+            fallback: _AiOrderSuggestionCard(
+              order: aiOrder,
+              fontPx: effectiveFontPx,
+              compact: compactAiOrder,
+            ),
           ),
         ),
       for (final entry in pluginCards)

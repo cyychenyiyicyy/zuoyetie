@@ -5,9 +5,10 @@
  *   node plugins-sdk/scripts/validate-plugin.mjs <plugin-dir> [more-dirs...] [--smoke]
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { validateManifest } from '../sdk/index.mjs';
+import { validateManifest, readZipBuffer } from '../sdk/index.mjs';
 
 const rawArgs = process.argv.slice(2);
 const smoke = rawArgs.includes('--smoke');
@@ -21,9 +22,29 @@ if (targets.length === 0) {
 let failures = 0;
 
 for (const target of targets) {
-  const dir = path.resolve(target);
+  const resolved = path.resolve(target);
+  let dir = resolved;
+  let tempExtract = '';
+  if (fs.existsSync(resolved) && fs.statSync(resolved).isFile() && /\.(ztp|zytplugin|zip)$/i.test(resolved)) {
+    tempExtract = fs.mkdtempSync(path.join(os.tmpdir(), 'zyt-ztp-val-'));
+    try {
+      const entries = readZipBuffer(fs.readFileSync(resolved));
+      for (const [rel, data] of Object.entries(entries)) {
+        const out = path.join(tempExtract, rel);
+        fs.mkdirSync(path.dirname(out), { recursive: true });
+        fs.writeFileSync(out, data);
+      }
+      dir = tempExtract;
+    } catch (err) {
+      console.error(`  FAIL  Invalid .ztp archive ${resolved}: ${err.message}`);
+      fs.rmSync(tempExtract, { recursive: true, force: true });
+      failures++;
+      continue;
+    }
+  }
+  try {
   const manifestPath = path.join(dir, 'manifest.json');
-  console.log(`\nValidating ${dir} ...`);
+  console.log(`\nValidating ${resolved} ...`);
   if (!fs.existsSync(manifestPath)) {
     console.error(`  FAIL  Missing manifest.json`);
     failures++;
@@ -132,6 +153,11 @@ for (const target of targets) {
     console.log(`  PASS  ${manifest.id} v${manifest.version} (${manifest.permissions?.length || 0} permissions)`);
   } else {
     failures++;
+  }
+  } finally {
+    if (tempExtract && fs.existsSync(tempExtract)) {
+      fs.rmSync(tempExtract, { recursive: true, force: true });
+    }
   }
 }
 

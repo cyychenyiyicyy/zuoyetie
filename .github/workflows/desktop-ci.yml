@@ -167,6 +167,7 @@ jobs:
           cp -r build/linux/x64/release/bundle/* "$PKG/opt/zuoyetie/"
           mv "$PKG/opt/zuoyetie/zuoyetie" "$PKG/opt/zuoyetie/zuoyetie.bin"
           install -m755 installer/launch-linux.sh "$PKG/opt/zuoyetie/zuoyetie"
+          printf '%s' "$VER" > "$PKG/opt/zuoyetie/.version"
           ln -s /opt/zuoyetie/zuoyetie "$PKG/usr/bin/zuoyetie"
           cp assets/icons/icon256.png "$PKG/usr/share/icons/hicolor/256x256/apps/zuoyetie.png"
           cat > "$PKG/usr/share/applications/zuoyetie.desktop" <<'EOF'
@@ -197,6 +198,61 @@ jobs:
           Maintainer: Zuoyetie Maintainers <zuoyetie@e1e.site>
           Description: 作业帖 — 跨平台原生教室大屏每日作业看板（Flutter + Skia）
           EOF
+          cat > "$PKG/DEBIAN/postinst" <<'POSTINST'
+          #!/bin/sh
+          set -e
+          if [ "$1" != "configure" ]; then exit 0; fi
+          deb_ver=""
+          [ -r /opt/zuoyetie/.version ] && deb_ver=$(tr -d ' \t\r\n' < /opt/zuoyetie/.version)
+          [ -n "$deb_ver" ] || exit 0
+          clean_home() {
+            home_dir="$1"
+            [ -n "$home_dir" ] && [ -d "$home_dir" ] && [ ! -L "$home_dir" ] || return 0
+            uapp="$home_dir/.local/share/zuoyetie/app"
+            ver_file="$uapp/.version"
+            [ -f "$ver_file" ] && [ ! -L "$ver_file" ] && [ ! -L "$uapp" ] || return 0
+            uver=$(tr -d ' \t\r\n' < "$ver_file" 2>/dev/null || true)
+            [ -n "$uver" ] || return 0
+            if dpkg --compare-versions "$uver" lt "$deb_ver" 2>/dev/null; then
+              rm -rf -- "$uapp" "$home_dir/.local/share/zuoyetie/app.prev" 2>/dev/null || true
+              bin_link="$home_dir/.local/bin/zuoyetie"
+              if [ -L "$bin_link" ]; then
+                target=$(readlink -f -- "$bin_link" 2>/dev/null || true)
+                [ "$target" != "$uapp/zuoyetie" ] || rm -f -- "$bin_link" 2>/dev/null || true
+              fi
+              app_entry="$home_dir/.local/share/applications/zuoyetie.desktop"
+              if [ -f "$app_entry" ] && [ ! -L "$app_entry" ] && grep -Fq "$uapp/zuoyetie" "$app_entry" 2>/dev/null; then
+                rm -f -- "$app_entry" 2>/dev/null || true
+              fi
+              for df in \
+                "$home_dir/Desktop/作业帖.desktop" \
+                "$home_dir/Desktop/zuoyetie.desktop" \
+                "$home_dir/桌面/作业帖.desktop" \
+                "$home_dir/桌面/zuoyetie.desktop" \
+                "$home_dir/.config/autostart/zuoyetie.desktop"; do
+                if [ -f "$df" ] && [ ! -L "$df" ] && grep -Fq "$uapp/zuoyetie" "$df" 2>/dev/null; then
+                  if [ -r /usr/share/applications/zuoyetie.desktop ]; then
+                    owner=$(stat -c '%u:%g' "$df" 2>/dev/null || true)
+                    cp -f /usr/share/applications/zuoyetie.desktop "$df" 2>/dev/null || true
+                    chmod +x "$df" 2>/dev/null || true
+                    [ -z "$owner" ] || chown "$owner" "$df" 2>/dev/null || true
+                  fi
+                fi
+              done
+            fi
+          }
+          if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+            sudo_home=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6 || true)
+            clean_home "$sudo_home"
+          fi
+          if command -v getent >/dev/null 2>&1; then
+            getent passwd | awk -F: '$3 >= 1000 && $3 < 65534 { print $6 }' | while IFS= read -r h; do
+              clean_home "$h"
+            done
+          fi
+          exit 0
+          POSTINST
+          chmod 755 "$PKG/DEBIAN/postinst"
           mkdir -p build/distribution
           OUT_VER="$VER"
           if [ "$GITHUB_REF" = refs/heads/feature/card-studio ]; then
@@ -242,6 +298,7 @@ jobs:
           dpkg-deb --extract "${deb[0]}" build/deb-test
           test -x build/deb-test/opt/zuoyetie/zuoyetie
           test -x build/deb-test/opt/zuoyetie/zuoyetie.bin
+          test -s build/deb-test/opt/zuoyetie/.version
           test -L build/deb-test/usr/bin/zuoyetie
           test -s build/deb-test/usr/share/applications/zuoyetie.desktop
           tgz=(build/distribution/*.tar.gz)

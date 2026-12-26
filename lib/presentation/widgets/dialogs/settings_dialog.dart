@@ -69,9 +69,9 @@ const List<_SectionMeta> _kSectionMetas = <_SectionMeta>[
     section: SettingsSection.classroom,
     icon: Icons.school_rounded,
     label: '班级与科目',
-    subtitle: '管理科目、作业本模板与缺交登记座位',
+    subtitle: '管理科目、作业本模板、备注快捷词与缺交登记座位',
     navKey: 'settings-nav-classroom',
-    subTabs: <String>['科目与作业本', '座位与登记'],
+    subTabs: <String>['科目与作业本', '座位与登记', '备注快捷词'],
   ),
   _SectionMeta(
     section: SettingsSection.sync,
@@ -192,6 +192,14 @@ const List<_SearchableSettingItem> _kSettingsSearchIndex =
         icon: Icons.fact_check_outlined,
         section: SettingsSection.classroom,
         subTab: 1,
+      ),
+      _SearchableSettingItem(
+        title: '备注快捷词管理',
+        subtitle: '自定义添加作业时一键点选的常用备注快捷词',
+        keywords: '备注 快捷词 常用词 作业 模板 题号 note preset',
+        icon: Icons.edit_note_rounded,
+        section: SettingsSection.classroom,
+        subTab: 2,
       ),
       _SearchableSettingItem(
         title: '学校 / 组织集控中心',
@@ -1140,10 +1148,11 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       ),
       child: switch (section) {
         SettingsSection.appearance => _buildAppearanceGeneral(hwState.db, t),
-        SettingsSection.classroom =>
-          subTab == 0
-              ? const SubjectSettings()
-              : const CheckinSettingsSection(),
+        SettingsSection.classroom => switch (subTab) {
+          1 => const CheckinSettingsSection(),
+          2 => const _NotePresetsSettingsSection(),
+          _ => const SubjectSettings(),
+        },
         SettingsSection.sync =>
           subTab == 0
               ? const CentralControlSettingsSection()
@@ -1955,6 +1964,156 @@ class _RailNavItem extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Customizable quick-note words editor under Classroom -> 备注快捷词.
+class _NotePresetsSettingsSection extends ConsumerStatefulWidget {
+  const _NotePresetsSettingsSection();
+
+  @override
+  ConsumerState<_NotePresetsSettingsSection> createState() =>
+      _NotePresetsSettingsSectionState();
+}
+
+class _NotePresetsSettingsSectionState
+    extends ConsumerState<_NotePresetsSettingsSection> {
+  final TextEditingController _inputCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _inputCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _addWord(List<String> current) async {
+    final word = _inputCtrl.text.trim();
+    if (word.isEmpty) return;
+    if (word.length > 40) {
+      showZuoyetieSnackBar(context, '备注快捷词长度不能超过 40 字', isError: true);
+      return;
+    }
+    if (current.contains(word)) {
+      showZuoyetieSnackBar(context, '「$word」已在快捷词列表中');
+      _inputCtrl.clear();
+      return;
+    }
+    if (current.length >= 40) {
+      showZuoyetieSnackBar(context, '最多支持 40 个备注快捷词', isError: true);
+      return;
+    }
+    await ref
+        .read(homeworkControllerProvider.notifier)
+        .setNotePresets(<String>[...current, word]);
+    _inputCtrl.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ZuoyetieTokens.of(context);
+    final hwState = ref.watch(homeworkControllerProvider);
+    final prefs = hwState.db.prefs;
+    final words = prefs.effectiveNotePresets;
+    final isCustom = prefs.customNotePresets != null;
+    final ctrl = ref.read(homeworkControllerProvider.notifier);
+
+    return Column(
+      key: const ValueKey('note-presets-settings-section'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _SettingsGroupCard(
+          title: '快捷备注词管理',
+          padding: const EdgeInsets.all(16),
+          children: <Widget>[
+            Text(
+              '这些快捷词会在「快捷添加作业 → 备注与题号」以及「自定义作业 → 备注要求」中作为一键点选标签显示。',
+              style: TextStyle(
+                fontSize: 13,
+                color: t.onSurfaceVariant,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('note-preset-add-input'),
+                    controller: _inputCtrl,
+                    maxLength: 40,
+                    decoration: InputDecoration(
+                      labelText: '新增备注快捷词',
+                      hintText: '例如：家长签字、拍照上传、明天早读抽查',
+                      counterText: '',
+                      isDense: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onSubmitted: (_) => unawaited(_addWord(words)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                FilledButton.icon(
+                  key: const ValueKey('note-preset-add-btn'),
+                  onPressed: () => unawaited(_addWord(words)),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('添加'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (words.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  '当前没有备注快捷词，请在上方添加或点击「恢复默认」。',
+                  style: TextStyle(fontSize: 13, color: t.onSurfaceVariant),
+                ),
+              )
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: <Widget>[
+                  for (var i = 0; i < words.length; i++)
+                    InputChip(
+                      key: ValueKey<String>('note-preset-chip-$i'),
+                      label: Text(words[i]),
+                      onDeleted: () {
+                        final next = List<String>.from(words)..removeAt(i);
+                        unawaited(ctrl.setNotePresets(next));
+                      },
+                    ),
+                ],
+              ),
+            const SizedBox(height: 14),
+            Row(
+              children: <Widget>[
+                Text(
+                  '当前共 ${words.length} 项${isCustom ? '（已自定义）' : '（系统默认）'}',
+                  style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
+                ),
+                const Spacer(),
+                TextButton.icon(
+                  key: const ValueKey('note-preset-reset-btn'),
+                  onPressed: isCustom
+                      ? () async {
+                          await ctrl.setNotePresets(null);
+                          if (context.mounted) {
+                            showZuoyetieSnackBar(context, '已恢复默认备注快捷词');
+                          }
+                        }
+                      : null,
+                  icon: const Icon(Icons.restore_rounded, size: 18),
+                  label: const Text('恢复默认'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

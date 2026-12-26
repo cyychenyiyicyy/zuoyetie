@@ -288,6 +288,8 @@ class PluginServices extends Notifier<Map<String, String>> {
     final p = i.plugin,
         patch = msg['storagePatches'],
         cardUpdates = msg['boardCardUpdates'],
+        slotUpdates = msg['uiSlotUpdates'],
+        overrideUpdates = msg['uiOverrideUpdates'],
         notice = msg['notice'];
     if (patch is Map<String, dynamic> &&
         patch.isNotEmpty &&
@@ -307,6 +309,20 @@ class PluginServices extends Notifier<Map<String, String>> {
       ref
           .read(pluginControllerProvider.notifier)
           .applyServiceBoardCards(p, cardUpdates);
+    }
+    if (slotUpdates is Map<String, dynamic> &&
+        slotUpdates.isNotEmpty &&
+        p.hasPermission('ui:slots')) {
+      ref
+          .read(pluginControllerProvider.notifier)
+          .applyServiceUiSlots(p, slotUpdates);
+    }
+    if (overrideUpdates is Map<String, dynamic> &&
+        overrideUpdates.isNotEmpty &&
+        p.hasPermission('ui:override')) {
+      ref
+          .read(pluginControllerProvider.notifier)
+          .applyServiceUiOverrides(p, overrideUpdates);
     }
     if (notice is String &&
         notice.isNotEmpty &&

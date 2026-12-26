@@ -7,6 +7,7 @@ import '../../core/utils/date_utils.dart';
 import '../../data/plugins/builtin_plugins.dart';
 import '../../data/plugins/plugin_repository.dart';
 import '../../domain/entities/homework_db.dart';
+import '../../domain/entities/homework_item.dart';
 import '../../domain/entities/plugin_models.dart';
 import 'homework_controller.dart';
 
@@ -58,6 +59,42 @@ class RegisteredBoardCard {
   final String cardKey;
 }
 
+class RegisteredUiSlot {
+  const RegisteredUiSlot({
+    required this.plugin,
+    required this.spec,
+    required this.slotKey,
+  });
+
+  final ZuoyetiePluginManifest plugin;
+  final PluginUiSlotSpec spec;
+  final String slotKey;
+}
+
+class RegisteredUiOverride {
+  const RegisteredUiOverride({
+    required this.plugin,
+    required this.spec,
+    required this.overrideKey,
+  });
+
+  final ZuoyetiePluginManifest plugin;
+  final PluginUiOverrideSpec spec;
+  final String overrideKey;
+}
+
+class RegisteredSyncProvider {
+  const RegisteredSyncProvider({
+    required this.plugin,
+    required this.spec,
+    required this.providerKey,
+  });
+
+  final ZuoyetiePluginManifest plugin;
+  final PluginSyncProviderSpec spec;
+  final String providerKey;
+}
+
 class PluginRegistryState {
   const PluginRegistryState({
     this.loaded = false,
@@ -67,6 +104,8 @@ class PluginRegistryState {
     this.storageMap = const <String, Map<String, dynamic>>{},
     this.dynamicPageBodies = const <String, PluginUiNode>{},
     this.dynamicBoardCards = const <String, PluginBoardCardSpec?>{},
+    this.dynamicUiSlots = const <String, PluginUiSlotSpec?>{},
+    this.dynamicUiOverrides = const <String, PluginUiOverrideSpec?>{},
     this.allowLocalPlugins = true,
     this.blockedPluginIds = const {},
     this.managedPluginIds = const <String>{},
@@ -81,12 +120,19 @@ class PluginRegistryState {
   final Map<String, Map<String, dynamic>> storageMap;
   final Map<String, PluginUiNode> dynamicPageBodies;
   final Map<String, PluginBoardCardSpec?> dynamicBoardCards;
+  final Map<String, PluginUiSlotSpec?> dynamicUiSlots;
+  final Map<String, PluginUiOverrideSpec?> dynamicUiOverrides;
   // M5: Runtime enforcement of Central Control `allowLocalPlugins` policy!
   final bool allowLocalPlugins;
   final Set<String> blockedPluginIds;
   final Set<String> managedPluginIds;
   final String? activePageKey;
   final String? lastError;
+
+  bool isPrivilegedApproved(ZuoyetiePluginManifest plugin) {
+    if (plugin.isBuiltin || !plugin.requiresPrivilegedConsent) return true;
+    return settingsMap[plugin.id]?['__hostPrivilegedVersion'] == plugin.version;
+  }
 
   bool isBlockedByPolicy(ZuoyetiePluginManifest plugin) =>
       blockedPluginIds.contains(plugin.id) ||
@@ -203,6 +249,90 @@ class PluginRegistryState {
     return out;
   }
 
+  List<RegisteredUiSlot> uiSlotsFor(String slotName) {
+    final out = <RegisteredUiSlot>[];
+    for (final plugin in enabledPlugins) {
+      if (!plugin.hasPermission('ui:slots')) continue;
+      final seen = <String>{};
+      for (final slot in plugin.uiSlots) {
+        final key = plugin.fullSlotKey(slot.id);
+        seen.add(key);
+        final resolved = dynamicUiSlots.containsKey(key)
+            ? dynamicUiSlots[key]
+            : slot;
+        if (resolved == null || !resolved.visible || resolved.slot != slotName) {
+          continue;
+        }
+        out.add(RegisteredUiSlot(plugin: plugin, spec: resolved, slotKey: key));
+      }
+      final prefix = '${plugin.id}::';
+      for (final entry in dynamicUiSlots.entries) {
+        if (!entry.key.startsWith(prefix) || seen.contains(entry.key)) continue;
+        final spec = entry.value;
+        if (spec == null || !spec.visible || spec.slot != slotName) continue;
+        out.add(
+          RegisteredUiSlot(plugin: plugin, spec: spec, slotKey: entry.key),
+        );
+      }
+    }
+    out.sort((a, b) => a.spec.order.compareTo(b.spec.order));
+    return out;
+  }
+
+  List<RegisteredUiOverride> get activeUiOverrides {
+    final byTarget = <String, RegisteredUiOverride>{};
+    for (final plugin in enabledPlugins) {
+      if (!plugin.hasPermission('ui:override') ||
+          !isPrivilegedApproved(plugin)) {
+        continue;
+      }
+      final seen = <String>{};
+      for (final ov in plugin.uiOverrides) {
+        final key = plugin.fullOverrideKey(ov.id);
+        seen.add(key);
+        final resolved = dynamicUiOverrides.containsKey(key)
+            ? dynamicUiOverrides[key]
+            : ov;
+        if (resolved == null || !resolved.visible) continue;
+        byTarget[resolved.target] = RegisteredUiOverride(
+          plugin: plugin,
+          spec: resolved,
+          overrideKey: key,
+        );
+      }
+      final prefix = '${plugin.id}::';
+      for (final entry in dynamicUiOverrides.entries) {
+        if (!entry.key.startsWith(prefix) || seen.contains(entry.key)) continue;
+        final spec = entry.value;
+        if (spec == null || !spec.visible) continue;
+        byTarget[spec.target] = RegisteredUiOverride(
+          plugin: plugin,
+          spec: spec,
+          overrideKey: entry.key,
+        );
+      }
+    }
+    return byTarget.values.toList();
+  }
+
+  RegisteredUiOverride? uiOverrideFor(String target) {
+    for (final item in activeUiOverrides) {
+      if (item.spec.target == target) return item;
+    }
+    return null;
+  }
+
+  List<RegisteredSyncProvider> get syncProviders => <RegisteredSyncProvider>[
+    for (final plugin in enabledPlugins)
+      if (plugin.hasPermission('sync:provider') && isPrivilegedApproved(plugin))
+        for (final sp in plugin.syncProviders)
+          RegisteredSyncProvider(
+            plugin: plugin,
+            spec: sp,
+            providerKey: plugin.fullSyncProviderKey(sp.id),
+          ),
+  ];
+
   RegisteredDockPage? get activePage {
     final key = activePageKey;
     if (key == null) return null;
@@ -220,6 +350,8 @@ class PluginRegistryState {
     Map<String, Map<String, dynamic>>? storageMap,
     Map<String, PluginUiNode>? dynamicPageBodies,
     Map<String, PluginBoardCardSpec?>? dynamicBoardCards,
+    Map<String, PluginUiSlotSpec?>? dynamicUiSlots,
+    Map<String, PluginUiOverrideSpec?>? dynamicUiOverrides,
     bool? allowLocalPlugins,
     Set<String>? blockedPluginIds,
     Set<String>? managedPluginIds,
@@ -236,6 +368,8 @@ class PluginRegistryState {
       storageMap: storageMap ?? this.storageMap,
       dynamicPageBodies: dynamicPageBodies ?? this.dynamicPageBodies,
       dynamicBoardCards: dynamicBoardCards ?? this.dynamicBoardCards,
+      dynamicUiSlots: dynamicUiSlots ?? this.dynamicUiSlots,
+      dynamicUiOverrides: dynamicUiOverrides ?? this.dynamicUiOverrides,
       allowLocalPlugins: allowLocalPlugins ?? this.allowLocalPlugins,
       blockedPluginIds: blockedPluginIds ?? this.blockedPluginIds,
       managedPluginIds: managedPluginIds ?? this.managedPluginIds,
@@ -469,6 +603,69 @@ class PluginController extends Notifier<PluginRegistryState> {
         allow ? plugin.version : null,
       );
 
+  /// Explicit per-version local consent for sensitive v3 capabilities
+  /// (data writes, interceptor hooks, UI component overrides, custom sync engines).
+  Future<void> approvePrivileged(ZuoyetiePluginManifest plugin, bool allow) =>
+      _writeSetting(
+        plugin.id,
+        '__hostPrivilegedVersion',
+        allow ? plugin.version : null,
+      );
+
+  bool isPrivilegedAllowed(ZuoyetiePluginManifest plugin, HomeworkDb db) {
+    if (plugin.isBuiltin || !plugin.requiresPrivilegedConsent) return true;
+    if (db.control.isActive) {
+      final managed = db.control.managedPlugins
+          .where((d) => d.id == plugin.id)
+          .firstOrNull;
+      return managed != null &&
+          managed.mode != 'blocked' &&
+          managed.version == plugin.version &&
+          plugin.permissions.every(managed.permissions.contains);
+    }
+    return state.isPrivilegedApproved(plugin);
+  }
+
+  void applyServiceUiSlots(
+    ZuoyetiePluginManifest plugin,
+    Map<String, dynamic> rawUpdates,
+  ) {
+    if (!state.plugins.contains(plugin) ||
+        !state.isEnabled(plugin) ||
+        !plugin.hasPermission('ui:slots')) {
+      return;
+    }
+    final parsed = PluginActionResult.parseUiSlotUpdates(rawUpdates);
+    if (parsed.isEmpty) return;
+    final next = Map<String, PluginUiSlotSpec?>.from(state.dynamicUiSlots);
+    for (final e in parsed.entries) {
+      next[plugin.fullSlotKey(e.key)] = e.value;
+    }
+    state = state.copyWith(dynamicUiSlots: next);
+  }
+
+  void applyServiceUiOverrides(
+    ZuoyetiePluginManifest plugin,
+    Map<String, dynamic> rawUpdates,
+  ) {
+    final hw = ref.read(homeworkControllerProvider);
+    if (!state.plugins.contains(plugin) ||
+        !state.isEnabled(plugin) ||
+        !plugin.hasPermission('ui:override') ||
+        !isPrivilegedAllowed(plugin, hw.db)) {
+      return;
+    }
+    final parsed = PluginActionResult.parseUiOverrideUpdates(rawUpdates);
+    if (parsed.isEmpty) return;
+    final next = Map<String, PluginUiOverrideSpec?>.from(
+      state.dynamicUiOverrides,
+    );
+    for (final e in parsed.entries) {
+      next[plugin.fullOverrideKey(e.key)] = e.value;
+    }
+    state = state.copyWith(dynamicUiOverrides: next);
+  }
+
   Future<void> updatePluginSetting(
     String pluginId,
     String key,
@@ -586,9 +783,19 @@ class PluginController extends Notifier<PluginRegistryState> {
     // A replacement with the same version still requires fresh local consent.
     await approveServices(imported, false);
     await approveNode(imported, false);
+    await approvePrivileged(imported, false);
     await reload();
     await setPluginEnabled(imported.id, true);
     return imported;
+  }
+
+  Future<bool> exportPluginToZtp(
+    ZuoyetiePluginManifest plugin,
+    String destPath,
+  ) async {
+    final dir = plugin.sourceDir;
+    if (dir == null || dir.isEmpty) return false;
+    return ref.read(pluginRepositoryProvider).exportToZtp(dir, destPath);
   }
 
   Future<bool> removePlugin(String pluginId) async {
@@ -621,6 +828,12 @@ class PluginController extends Notifier<PluginRegistryState> {
       final nextDynamicCards = Map<String, PluginBoardCardSpec?>.from(
         state.dynamicBoardCards,
       )..removeWhere((k, _) => k.startsWith('$pluginId::'));
+      final nextDynamicSlots = Map<String, PluginUiSlotSpec?>.from(
+        state.dynamicUiSlots,
+      )..removeWhere((k, _) => k.startsWith('$pluginId::'));
+      final nextDynamicOverrides = Map<String, PluginUiOverrideSpec?>.from(
+        state.dynamicUiOverrides,
+      )..removeWhere((k, _) => k.startsWith('$pluginId::'));
       final activeKey = state.activePageKey;
       final clearActive =
           activeKey != null && activeKey.startsWith('$pluginId::');
@@ -631,6 +844,8 @@ class PluginController extends Notifier<PluginRegistryState> {
         storageMap: nextStorage,
         dynamicPageBodies: nextDynamicPages,
         dynamicBoardCards: nextDynamicCards,
+        dynamicUiSlots: nextDynamicSlots,
+        dynamicUiOverrides: nextDynamicOverrides,
         clearActivePage: clearActive,
       );
       await _persist();
@@ -647,6 +862,7 @@ class PluginController extends Notifier<PluginRegistryState> {
     required ZuoyetiePluginManifest plugin,
     required HomeworkDb db,
     required String activeDate,
+    Map<String, String> slotVars = const <String, String>{},
   }) {
     if (!template.contains('{{')) return template;
     final settings = state.settingsFor(plugin);
@@ -692,6 +908,7 @@ class PluginController extends Notifier<PluginRegistryState> {
           'settings.${e.key}': '${e.value ?? ''}',
       if (canReadStorage)
         for (final e in storage.entries) 'storage.${e.key}': '${e.value ?? ''}',
+      for (final e in slotVars.entries) 'slot.${e.key}': e.value,
     };
     return template.replaceAllMapped(
       RegExp(r'\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}'),
@@ -810,7 +1027,188 @@ class PluginController extends Notifier<PluginRegistryState> {
           'className': db.control.className,
           'enrolled': db.control.isActive,
         },
+      if (plugin.hasPermission('settings:read'))
+        'hostPrefs': db.prefs.toJson(),
     };
+  }
+
+  /// Runs all registered `before` interceptor hooks for [event] in descending priority order.
+  /// Any enabled plugin with `hooks:intercept` and user consent may reject the action
+  /// (`allow: false`, with optional custom `rejectTitle`/`rejectMessage` or `modalBody`)
+  /// or return `modified` payload fields for the host to apply.
+  Future<PluginHookDecision> runBeforeHook({
+    required String event,
+    required Map<String, dynamic> payload,
+    required HomeworkDb db,
+    required String activeDate,
+  }) async {
+    final candidates = <({ZuoyetiePluginManifest plugin, PluginHookSpec hook})>[];
+    for (final plugin in state.enabledPlugins) {
+      if (state.isBlockedByPolicy(plugin)) continue;
+      if (!plugin.hasPermission('hooks:intercept')) continue;
+      if (!isPrivilegedAllowed(plugin, db)) continue;
+      for (final hook in plugin.hooks) {
+        if (hook.isBefore && hook.event == event) {
+          candidates.add((plugin: plugin, hook: hook));
+        }
+      }
+    }
+    if (candidates.isEmpty) return const PluginHookDecision(allow: true);
+    candidates.sort((a, b) => b.hook.priority.compareTo(a.hook.priority));
+
+    final repo = ref.read(pluginRepositoryProvider);
+    var currentPayload = Map<String, dynamic>.from(payload);
+    final mergedModified = <String, dynamic>{};
+
+    for (final entry in candidates) {
+      final plugin = entry.plugin;
+      final hook = entry.hook;
+      if (plugin.runtimeScript == null || plugin.runtimeScript!.isEmpty) {
+        continue;
+      }
+      if (nodeDenial(plugin, db) != null) continue;
+      final runtimePayload = runtimePayloadFor(
+        plugin,
+        db,
+        activeDate,
+        <String, dynamic>{
+          'hookId': hook.id,
+          'hookEvent': event,
+          'data': currentPayload,
+        },
+      );
+      final res = await repo.invokeExternalRuntime(
+        plugin: plugin,
+        actionId: 'hook:$event',
+        hookEvent: event,
+        payload: runtimePayload,
+        timeoutMs: hook.timeoutMs,
+      );
+      if (res == null) continue;
+      await _applyActionSideEffects(plugin, res, activeDate);
+      if (res.modified.isNotEmpty) {
+        mergedModified.addAll(res.modified);
+        currentPayload = <String, dynamic>{...currentPayload, ...res.modified};
+      }
+      if (res.allow == false) {
+        return PluginHookDecision(
+          allow: false,
+          plugin: plugin,
+          rejectTitle: res.rejectTitle ?? res.modalTitle ?? '${plugin.name} 已拦截此操作',
+          rejectMessage: res.rejectMessage ?? res.notice ?? '操作未通过插件校验',
+          modalTitle: res.modalTitle,
+          modalBody: res.modalBody,
+          notice: res.notice,
+          isError: true,
+          modified: mergedModified,
+        );
+      }
+    }
+
+    return PluginHookDecision(allow: true, modified: mergedModified);
+  }
+
+  /// Emits a fire-and-forget lifecycle event to all enabled plugins listening via `after` hooks.
+  Future<void> emitAfterHook({
+    required String event,
+    required Map<String, dynamic> payload,
+    required HomeworkDb db,
+    required String activeDate,
+  }) async {
+    final repo = ref.read(pluginRepositoryProvider);
+    for (final plugin in state.enabledPlugins) {
+      if (state.isBlockedByPolicy(plugin)) continue;
+      if (!plugin.hasPermission('hooks:listen') &&
+          !plugin.hasPermission('hooks:intercept')) {
+        continue;
+      }
+      final matching = plugin.hooks
+          .where((h) => !h.isBefore && h.event == event)
+          .toList();
+      if (matching.isEmpty) continue;
+      if (plugin.runtimeScript == null || plugin.runtimeScript!.isEmpty) {
+        continue;
+      }
+      if (nodeDenial(plugin, db) != null) continue;
+      for (final hook in matching) {
+        final runtimePayload = runtimePayloadFor(
+          plugin,
+          db,
+          activeDate,
+          <String, dynamic>{
+            'hookId': hook.id,
+            'hookEvent': event,
+            'data': payload,
+          },
+        );
+        final res = await repo.invokeExternalRuntime(
+          plugin: plugin,
+          actionId: 'hook:$event',
+          hookEvent: event,
+          payload: runtimePayload,
+          timeoutMs: hook.timeoutMs,
+        );
+        if (res != null) {
+          await _applyActionSideEffects(plugin, res, activeDate);
+        }
+      }
+    }
+  }
+
+  /// Executes a custom remote sync provider action (`test` | `push` | `pull`).
+  Future<PluginActionResult> runSyncProvider({
+    required RegisteredSyncProvider entry,
+    required String operation,
+    required HomeworkDb db,
+    required String activeDate,
+  }) async {
+    final plugin = entry.plugin;
+    if (!plugin.hasPermission('sync:provider') ||
+        !isPrivilegedAllowed(plugin, db)) {
+      return const PluginActionResult(
+        isError: true,
+        notice: '请先在插件设置中授予此插件自定义同步权限',
+      );
+    }
+    final actionId = switch (operation) {
+      'push' => entry.spec.pushAction,
+      'pull' => entry.spec.pullAction,
+      _ => entry.spec.testAction,
+    };
+    final params = <String, dynamic>{
+      'syncProviderId': entry.spec.id,
+      'operation': operation,
+      if (operation == 'push' && plugin.hasPermission('homework:read'))
+        'snapshot': db.toSafeExportJson(includeSyncMeta: true, withImages: false),
+    };
+    final res = await runAction(
+      plugin: plugin,
+      actionId: actionId,
+      params: params,
+      db: db,
+      activeDate: activeDate,
+    );
+    if (!res.isError &&
+        operation == 'pull' &&
+        res.syncResult != null &&
+        plugin.hasPermission('homework:write')) {
+      final rawDays = res.syncResult!['days'];
+      if (rawDays is Map) {
+        final count = await ref
+            .read(homeworkControllerProvider.notifier)
+            .applyPluginSyncedDays(
+              Map<String, dynamic>.from(rawDays),
+              replaceMatchedDates: res.syncResult!['replaceDates'] != false,
+            );
+        return PluginActionResult(
+          notice: res.notice ?? '已通过「${entry.spec.name}」同步拉取 $count 条作业',
+          isError: false,
+          storagePatches: res.storagePatches,
+          syncResult: res.syncResult,
+        );
+      }
+    }
+    return res;
   }
 
   PluginActionResult? nodeDenial(ZuoyetiePluginManifest plugin, HomeworkDb db) {
@@ -983,10 +1381,35 @@ class PluginController extends Notifier<PluginRegistryState> {
         await clearPluginStorage(plugin.id);
         return const PluginActionResult(notice: '已重置插件本地状态');
       case 'addHomework':
-        // Section 6: Homework write is intentionally disabled for all plugins.
-        return const PluginActionResult(
-          notice: '插件无权写入作业，作业帖 v2 仅向插件开放只读作业数据',
-          isError: true,
+        if (!plugin.hasPermission('homework:write') ||
+            !isPrivilegedAllowed(plugin, db)) {
+          return const PluginActionResult(
+            notice: '插件缺少 homework:write 权限或未获得本机高级授权',
+            isError: true,
+          );
+        }
+        final subjectId = (params['subjectId'] ?? '').toString().trim();
+        final book = (params['book'] ?? '').toString().trim();
+        if (subjectId.isEmpty || book.isEmpty) {
+          return const PluginActionResult(
+            notice: '添加作业参数缺少 subjectId 或 book',
+            isError: true,
+          );
+        }
+        await ref
+            .read(homeworkControllerProvider.notifier)
+            .addHomework(
+              subjectId: subjectId,
+              book: book,
+              detail: (params['detail'] ?? '').toString(),
+              due: (params['due'] ?? '').toString(),
+              note: (params['note'] ?? '').toString(),
+              lessonTitle: (params['lessonTitle'] ?? '').toString(),
+              dateKey: params['date']?.toString(),
+              manual: params['manual'] == true,
+            );
+        return PluginActionResult(
+          notice: params['notice']?.toString() ?? '已添加作业：$book',
         );
       case 'navigateDate':
         final target = (params['date'] ?? '').toString().trim();
@@ -1014,16 +1437,24 @@ class PluginController extends Notifier<PluginRegistryState> {
     PluginActionResult result,
     String activeDate,
   ) async {
+    final db = ref.read(homeworkControllerProvider).db;
+    final privOk = isPrivilegedAllowed(plugin, db);
     if ((result.copyText != null && !plugin.hasPermission('clipboard:write')) ||
         (result.modalBody != null && !plugin.hasPermission('ui:modal')) ||
-        (result.notice != null && !plugin.hasPermission('ui:notify')) ||
+        (result.notice != null &&
+            result.allow != false &&
+            !plugin.hasPermission('ui:notify')) ||
         (result.openPageKey != null &&
             (!plugin.hasPermission('dock:page') ||
                 !result.openPageKey!.startsWith('${plugin.id}::'))) ||
         (result.pageBodyOverride != null &&
             !plugin.hasPermission('dock:page')) ||
         (result.boardCardUpdates.isNotEmpty &&
-            !plugin.hasPermission('board:widget'))) {
+            !plugin.hasPermission('board:widget')) ||
+        (result.uiSlotUpdates.isNotEmpty &&
+            !plugin.hasPermission('ui:slots')) ||
+        (result.uiOverrideUpdates.isNotEmpty &&
+            (!plugin.hasPermission('ui:override') || !privOk))) {
       return const PluginActionResult(isError: true, notice: '已拦截未授权的插件操作');
     }
     for (final e in result.settingPatches.entries) {
@@ -1039,12 +1470,130 @@ class PluginController extends Notifier<PluginRegistryState> {
         await updatePluginStorage(plugin.id, e.key, e.value);
       }
     }
-    // Section 6: Ignore result.addHomework — homework write is disallowed for plugins.
+
+    // v3 Open Platform: Apply homework mutations when `homework:write` + privileged consent are granted.
+    final hwCtrl = ref.read(homeworkControllerProvider.notifier);
+    if (plugin.hasPermission('homework:write') && privOk) {
+      if (result.addHomework != null) {
+        final m = result.addHomework!;
+        final sid = (m['subjectId'] ?? '').toString().trim();
+        final book = (m['book'] ?? '').toString().trim();
+        if (sid.isNotEmpty && book.isNotEmpty) {
+          await hwCtrl.addHomework(
+            subjectId: sid,
+            book: book,
+            detail: (m['detail'] ?? '').toString(),
+            due: (m['due'] ?? '').toString(),
+            note: (m['note'] ?? '').toString(),
+            lessonTitle: (m['lessonTitle'] ?? '').toString(),
+            dateKey: m['date']?.toString(),
+            manual: m['manual'] == true,
+          );
+        }
+      }
+      for (final mut in result.homeworkMutations) {
+        final op = (mut['op'] ?? '').toString().trim();
+        final date = mut['date']?.toString();
+        final sid = (mut['subjectId'] ?? '').toString().trim();
+        switch (op) {
+          case 'add':
+            final book = (mut['book'] ?? '').toString().trim();
+            if (sid.isNotEmpty && book.isNotEmpty) {
+              await hwCtrl.addHomework(
+                subjectId: sid,
+                book: book,
+                detail: (mut['detail'] ?? '').toString(),
+                due: (mut['due'] ?? '').toString(),
+                note: (mut['note'] ?? '').toString(),
+                lessonTitle: (mut['lessonTitle'] ?? '').toString(),
+                dateKey: date,
+                manual: mut['manual'] == true,
+              );
+            }
+          case 'update':
+            final itemMap = mut['item'];
+            final parsedItem = HomeworkItem.fromJson(itemMap);
+            if (sid.isNotEmpty && parsedItem != null) {
+              await hwCtrl.updateHomework(
+                subjectId: sid,
+                updated: parsedItem,
+                dateKey: date,
+              );
+            }
+          case 'delete':
+            final itemId = (mut['itemId'] ?? '').toString().trim();
+            if (sid.isNotEmpty && itemId.isNotEmpty) {
+              await hwCtrl.deleteHomework(
+                subjectId: sid,
+                itemId: itemId,
+                dateKey: date,
+              );
+            }
+          case 'clearSubject':
+            if (sid.isNotEmpty) {
+              await hwCtrl.clearSubject(sid, dateKey: date);
+            }
+          case 'replaceDays':
+            final rawDays = mut['days'];
+            if (rawDays is Map) {
+              await hwCtrl.applyPluginSyncedDays(
+                Map<String, dynamic>.from(rawDays),
+                replaceMatchedDates: mut['replaceDates'] != false,
+              );
+            }
+        }
+      }
+    }
+
+    // v3 Open Platform: Apply check-in mutations when `checkin:write` + consent are granted.
+    if (result.checkinMutations.isNotEmpty &&
+        plugin.hasPermission('checkin:write') &&
+        privOk) {
+      for (final mut in result.checkinMutations) {
+        final op = (mut['op'] ?? '').toString().trim();
+        final dk = (mut['date'] ?? activeDate).toString().trim();
+        final itemId = (mut['itemId'] ?? '').toString().trim();
+        final seat = mut['seat'] is num ? (mut['seat'] as num).toInt() : 0;
+        switch (op) {
+          case 'register':
+            if (itemId.isNotEmpty) hwCtrl.registerCheckinItem(dk, itemId);
+          case 'unregister':
+            if (itemId.isNotEmpty) hwCtrl.unregisterCheckinItem(dk, itemId);
+          case 'toggleMissing':
+            if (itemId.isNotEmpty && seat > 0) {
+              hwCtrl.toggleMissingSeat(dk, itemId, seat);
+            }
+          case 'toggleLeave':
+            if (seat > 0) hwCtrl.toggleLeaveSeat(dk, seat);
+        }
+      }
+    }
+
+    // v3 Open Platform: Apply host preference patches (theme / scale / showAiOrder / notePresets).
+    if (result.prefsPatches.isNotEmpty && privOk) {
+      final pMap = result.prefsPatches;
+      if (pMap['theme'] is String && plugin.hasPermission('theme:write')) {
+        await hwCtrl.setTheme((pMap['theme'] as String).trim());
+      }
+      if (pMap['scale'] is num && plugin.hasPermission('theme:write')) {
+        await hwCtrl.setZoomScale((pMap['scale'] as num).toDouble());
+      }
+      if (pMap['showAiOrder'] is bool &&
+          plugin.hasPermission('settings:write')) {
+        await hwCtrl.setShowAiOrder(pMap['showAiOrder'] as bool);
+      }
+      if (pMap['notePresets'] is List &&
+          (plugin.hasPermission('subjects:write') ||
+              plugin.hasPermission('settings:write'))) {
+        await hwCtrl.setNotePresets(
+          (pMap['notePresets'] as List).map((e) => e.toString()).toList(),
+        );
+      }
+    }
+
     if (result.navigateDate != null &&
         ZuoyetieDateUtils.isValidDateKey(result.navigateDate)) {
-      ref
-          .read(homeworkControllerProvider.notifier)
-          .setDate(result.navigateDate!);
+      hwCtrl.setDate(result.navigateDate!);
     }
     if (result.pageBodyOverride != null) {
       final pageKey = result.overridePageKey ?? state.activePageKey;
@@ -1065,6 +1614,22 @@ class PluginController extends Notifier<PluginRegistryState> {
         next[plugin.fullBoardCardKey(e.key)] = e.value;
       }
       state = state.copyWith(dynamicBoardCards: next);
+    }
+    if (result.uiSlotUpdates.isNotEmpty) {
+      final next = Map<String, PluginUiSlotSpec?>.from(state.dynamicUiSlots);
+      for (final e in result.uiSlotUpdates.entries) {
+        next[plugin.fullSlotKey(e.key)] = e.value;
+      }
+      state = state.copyWith(dynamicUiSlots: next);
+    }
+    if (result.uiOverrideUpdates.isNotEmpty) {
+      final next = Map<String, PluginUiOverrideSpec?>.from(
+        state.dynamicUiOverrides,
+      );
+      for (final e in result.uiOverrideUpdates.entries) {
+        next[plugin.fullOverrideKey(e.key)] = e.value;
+      }
+      state = state.copyWith(dynamicUiOverrides: next);
     }
     return result;
   }

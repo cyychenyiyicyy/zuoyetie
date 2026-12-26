@@ -37,4 +37,29 @@ grep -Fx 'software 1 x11 0 --safe-mode' attempts
 ./zuoyetie fail && exit 1 || [[ $? == 134 ]]
 grep -Fx 'opengl 1 x11 1 fail' attempts
 [[ $(wc -l < attempts) == 10 && $(wc -l < notified) == 1 ]]
-echo 'PASS UOS detection, fallback limits, clean close, signals, log permissions and notification'
+
+# Verify version-aware handoff between system /opt (.deb) and user directory
+export HOME="$dir/home"
+user_app="$HOME/.local/share/zuoyetie/app"
+mkdir -p "$user_app" "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/Desktop"
+printf '2.0.3' > "$dir/.version"
+printf '2.0.2' > "$user_app/.version"
+cat > "$user_app/zuoyetie" <<'USTUB'
+#!/bin/bash
+echo "USER_APP_CALLED $*" >> "$HOME/handoff.log"
+USTUB
+chmod +x "$user_app/zuoyetie"
+ln -s "$user_app/zuoyetie" "$HOME/.local/bin/zuoyetie"
+printf '[Desktop Entry]\nExec="%s/zuoyetie" %%U\n' "$user_app" > "$HOME/.local/share/applications/zuoyetie.desktop"
+# Case 1: System /opt is newer (2.0.3 > 2.0.2) -> run system app, do NOT hijack to older user_app, and clean stale user entries
+./zuoyetie sys-newer
+[[ ! -e "$HOME/handoff.log" ]]
+grep -Fx 'auto 0 auto 0 sys-newer' attempts
+[[ ! -e "$HOME/.local/bin/zuoyetie" ]]
+[[ ! -e "$HOME/.local/share/applications/zuoyetie.desktop" ]]
+# Case 2: User app is newer (2.0.4 > 2.0.3) -> forward to user_app
+printf '2.0.4' > "$user_app/.version"
+./zuoyetie user-newer
+grep -Fx 'USER_APP_CALLED user-newer' "$HOME/handoff.log"
+
+echo 'PASS UOS detection, fallback limits, clean close, signals, log permissions, version-aware deb handoff and notification'

@@ -11,6 +11,7 @@ import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/date_utils.dart';
 import '../../../domain/entities/ai_lab_models.dart';
 import '../../../domain/entities/plugin_models.dart';
+import '../plugins/plugin_extension_host.dart';
 
 /// Fixed-px 68px Seewo-style 3-segment bottom dock aligned with original yitie.
 class BottomDock extends StatelessWidget {
@@ -159,6 +160,12 @@ class BottomDock extends StatelessWidget {
                     duration: const Duration(milliseconds: 180),
                     child: Row(
                       children: <Widget>[
+                        const PluginSlotHost(
+                          slot: 'dock.leading',
+                          axis: Axis.horizontal,
+                          spacing: 6,
+                          padding: EdgeInsets.only(right: 8),
+                        ),
                         // Segment 1: Date controls
                         _DockPill(
                           child: Row(
@@ -518,6 +525,12 @@ class BottomDock extends StatelessWidget {
                               ),
                             ),
                           ),
+                        ),
+                        const PluginSlotHost(
+                          slot: 'dock.trailing',
+                          axis: Axis.horizontal,
+                          spacing: 6,
+                          padding: EdgeInsets.only(left: 8),
                         ),
                       ],
                     ),

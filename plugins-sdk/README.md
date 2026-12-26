@@ -1,32 +1,28 @@
-# 作业帖（Zuoyetie）开源插件 SDK v2.0 & AI 开发 Skill
+# 作业帖（Zuoyetie）开源插件 SDK v3.0 & 单文件 `.ztp` 插件包
 
-> **`@zuoyetie/plugin-sdk` v2.0.0（MIT License · 零外部依赖）**
-> 既方便人类开发者用 TypeScript / JSON 快速构建原生 MD3 教室插件，也内建标准 **Agent Skill（`skill/SKILL.md`）**，方便 Antigravity / Claude Code / Codex / Cursor / DSH 等 AI 编程助手一次性生成、自检并打包可部署到全校集控服务器的插件。
+> **`@zuoyetie/plugin-sdk` v3.0.0（MIT License · 零外部依赖）**
+> 既方便人类开发者用 TypeScript / JSON 快速构建原生 MD3 教室插件并打包为类 ClassIsland `.cipx` 的单文件 **`.ztp` 插件包**，也内建标准 **Agent Skill（`skill/SKILL.md`）**。
 >
 > **许可证说明**：本 SDK 与 Skill 采用 **MIT 许可证**。根据作业帖（GPL-3.0）的《[插件例外条款](../PLUGIN-EXCEPTION.md)》，通过本插件接口开发的第三方插件可自由选择任意开源或闭源许可证，不受 GPL 传染限制。
 
 ---
 
-## 独立设置页与常驻服务
+## v3.0 全平台能力开放与单文件 `.ztp` 插件包
 
-[开发指南](services.md) 介绍 `settingsPages`、`backgroundServices`、`serviceCommand` 和进程协议。[自习时钟](examples/study-clock/manifest.json) 演示如何在设置侧栏注册页面、在后台计时、同步底栏和接收按钮命令。普通动作的超时为 4 秒，服务每条事件的确认时限为 5 秒。
-
-## 核心特性（与 v2.0 宿主能力严格对齐）
-
-1. **15 项现行最小权限（+2 项预留权限，宿主 + 声明式 UI 双重真实拦截）**：
+1. **单文件 `.ztp` 插件包（标准 ZIP 归档）**：
+   - 运行 `node plugins-sdk/scripts/pack-plugin.mjs <插件目录>` 即可打包出单个 `<id>-<version>.ztp` 文件（内含 `manifest.json`、运行时脚本、图标与资源、`package-meta.json` SHA-256 清单），就像 ClassIsland 的 `.cipx` 一样直接分发与一键导入（同时兼容 `.zytplugin`、`manifest.json` 目录与 `.ztplugin.json` 集控包）。
+   - `validate-plugin.mjs` 也支持直接校验 `.ztp` 文件。
+   - 在作业帖「设置 → 插件扩展」中不仅可直接导入 `.ztp`，还支持将已装插件一键导出为 `.ztp`。
+2. **28 项细粒度显式权限（全平台能力开放 + 敏感权限按版本确认授权）**：
    - 空权限 = 全部拒绝，不支持 `*` 通配符。
-   - **只读作业与登记数据**：`homework:read`（含当日、近期最多 7 日多日作业与科目中文名 `subjectNames`）、`subjects:read`、`checkin:read`（请假/已登记/缺交概况）、`theme:read`；**不开放写作业与写登记权限**。
-   - 界面与扩展位：`dock:page`、`dock:button`、`dock:capsule`、`settings:register`（另保留 `banner:top`、`board:widget` 扩展槽位）。
-   - 交互与系统：`ui:notify`、`ui:modal`、`clipboard:write`、`storage:kv`（私有持久化键值存储）、`network:fetch`、`timer:schedule`、`runtime:node`（4 秒超时）。
-2. **28+ 原生 Material Design 3 声明式组件 + 75+ Material Rounded 图标**：
-   - 自动跟随作业帖浅色 / 深色 / 圣诞树主题与全局缩放，永不违和：
-   - 布局：`column` / `row` / `wrap` / `grid` / `statGrid` / `card` / `tabs` / `accordion` / `scrollBox` / `spacer` / `section` / `divider`
-   - 数据可视化：`statCard` / `notice` / `listTile` / `kvList` / `table` / `timeline` / `countdown` / `barChart` / `ringProgress` / `tagGroup` / `avatar` / `emptyState` / `badge` / `progress` / `text`
-   - 表单与宿主数据：`button` / `textInput` / `switchInput` / `sliderInput` / `selectInput` / `checkboxList` / `homeworkSummary` / `checkinSummary`
-3. **10 种统一风格设置表单控件**：`toggle` / `text` / `multiline` / `number` / `select` / `slider` / `time` / `color` / `list` / `action`
-4. **安全集控分发（声明式默认放行 + 签名验哈希）**：
-   - `pack-plugin.mjs` 同时生成本地导入目录 `dist/manifest.json` 和集控单文件包 `dist/<id>-<version>.ztplugin.json`（含 SHA-256）。
-   - 集控下发默认仅运行纯声明式插件，客户端自动校验 **Ed25519 签名 + SHA-256** 并记住已装版本（开机不重复下载、取消分配自动卸载）；带 `runtime.mjs` 的 Node 插件需管理员在后台显式放行并开启策略 `allowNodePlugins`。
+   - **完整数据读写**：`homework:read` / `homework:write`、`subjects:read` / `subjects:write`、`checkin:read` / `checkin:write`、`theme:read` / `theme:write`、`settings:read` / `settings:write`。
+   - **生命周期钩子与操作拦截（`hooks:listen` / `hooks:intercept`）**：支持 `cardStyle.beforeSetBackground`、`cardStyle.beforeAddSticker`、`cardStyle.beforeSave`、`homework.beforeAdd/afterAdd/beforeUpdate/afterUpdate/beforeDelete/afterDelete`、`theme.beforeChange/afterChange`、`sync.beforePush/afterPush/onPull`、`app.onStartup`。任意 `before*` 钩子返回 `{ allow: false, rejectTitle, rejectMessage, modalBody }` 即可阻止操作并自动弹窗提示。
+   - **自定义远程连接与云同步引擎（`sync:provider` + `syncProviders`）**：插件可注册专属同步引擎，直接呈现在「设置 → 连接与同步 → 独立同步」中，支持一键测试连接、推送快照、拉取合并作业。
+   - **全界面插槽（`ui:slots` / `uiSlots`）与组件接管（`ui:override` / `uiOverrides`）**：
+     - 10 大扩展插槽：`titleBar.trailing`、`board.top`、`board.bottom`、`subjectCard.header`、`subjectCard.footer`、`dock.leading`、`dock.trailing`、`editor.top`、`editor.footer`、`miniWindow.top`。
+     - 10 大可完整替换组件：`titleBar`、`boardEmpty`、`boardView`、`subjectCard`、`aiOrderCard`、`bottomDock`、`checkinBoard`、`miniWindow`、`syncPanel`、`homeworkEditorExtra`（支持设置中心一键解除接管恢复默认界面）。
+3. **独立设置页与常驻服务**：
+   - [开发指南](services.md) 介绍 `settingsPages`、`backgroundServices`、`serviceCommand` 和进程协议。[自习时钟](examples/study-clock/manifest.json) 演示如何在设置侧栏注册页面、在后台计时、同步底栏和接收按钮命令。
 
 ---
 
@@ -77,7 +73,7 @@ node plugins-sdk/scripts/validate-plugin.mjs ./my-duty-plugin --smoke
 node plugins-sdk/scripts/pack-plugin.mjs ./my-duty-plugin
 ```
 
-- **单机导入**：在作业帖「设置 -> 插件扩展 -> 导入插件」选择 `dist/manifest.json`。
+- **单机导入（推荐）**：在作业帖「设置 -> 插件扩展 -> 导入插件」直接选择单文件 `dist/<id>-<version>.ztp`（也兼容开发期直接选择 `manifest.json`）。
 - **全校集控分发**：登录集控管理后台 `/admin/` -> 「远程插件」-> 上传 `dist/<id>-<version>.ztplugin.json` -> 选择下发到全校或指定班级（支持「强制安装」与设置下发）。
 
 ---

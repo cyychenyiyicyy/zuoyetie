@@ -2,26 +2,99 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
-/// Complete catalog of Zuoyetie Plugin v2 permissions with human-readable Chinese labels.
-/// Note (Section 6): Homework & check-in access is strictly READ-ONLY for plugins!
+/// Complete catalog of Zuoyetie Plugin v3 permissions with human-readable Chinese labels.
+/// Every capability is explicitly opt-in (empty permissions deny all; `*` is never accepted).
+/// High-privilege write, interceptor, sync-provider and UI-override permissions additionally
+/// require explicit local user consent per plugin version (or admin approval under Central Control).
 const Map<String, String> kPluginPermissionLabels = <String, String>{
   'homework:read': '只读每日与近期多日作业及科目名',
-  'subjects:read': '只读科目、作业本与常用词',
+  'homework:write': '新增、编辑、删除与批量同步作业条目',
+  'subjects:read': '只读科目、作业本、常用词与备注快捷词',
+  'subjects:write': '管理科目、作业本、常用词与备注快捷词',
   'checkin:read': '只读作业登记、缺交与请假概况',
+  'checkin:write': '修改作业登记、缺交与请假状态',
   'dock:page': '注册底栏独立页面',
   'dock:button': '注册底栏快捷按钮',
   'dock:capsule': '注册底栏实时信息胶囊',
   'banner:top': '显示顶部信息提示条',
   'board:widget': '在看板区域渲染插件微件',
   'settings:register': '注册插件设置页和表单',
+  'settings:read': '读取宿主基础偏好设置',
+  'settings:write': '修改宿主基础偏好设置',
   'ui:notify': '弹出底部轻提示条',
-  'ui:modal': '显示对话框',
+  'ui:modal': '显示自定义对话框',
+  'ui:slots': '向内置界面扩展插槽注入组件',
+  'ui:override': '自定义或替换内置界面功能组件',
+  'hooks:listen': '监听平台生命周期与用户操作事件',
+  'hooks:intercept': '拦截并可拒绝或修改平台操作（如背景图审查、提交校验）',
+  'sync:provider': '注册自定义远程连接与云同步引擎',
   'clipboard:write': '复制文本到剪贴板',
   'storage:kv': '读写插件私有持久化存储',
   'network:fetch': '运行时发起网络请求',
   'timer:schedule': '定时刷新与后台调度',
   'theme:read': '读取当前主题与集控学校信息',
+  'theme:write': '切换界面主题、字号缩放与修改卡片样式',
   'runtime:node': '运行本地 TypeScript/Node.js 脚本（集控下需管理员显式放行）',
+};
+
+/// Permissions that mutate host data, intercept user actions, replace built-in UI,
+/// or supply a custom remote sync transport — require explicit per-version consent.
+const Set<String> kSensitivePluginPermissions = <String>{
+  'homework:write',
+  'subjects:write',
+  'checkin:write',
+  'settings:write',
+  'theme:write',
+  'hooks:intercept',
+  'sync:provider',
+  'ui:override',
+};
+
+/// All lifecycle & operation hook events supported by the Zuoyetie Plugin v3 host.
+const Set<String> kPluginHookEvents = <String>{
+  'cardStyle.beforeSetBackground',
+  'cardStyle.beforeAddSticker',
+  'cardStyle.beforeSave',
+  'homework.beforeAdd',
+  'homework.afterAdd',
+  'homework.beforeUpdate',
+  'homework.afterUpdate',
+  'homework.beforeDelete',
+  'homework.afterDelete',
+  'theme.beforeChange',
+  'theme.afterChange',
+  'sync.beforePush',
+  'sync.afterPush',
+  'sync.onPull',
+  'app.onStartup',
+};
+
+/// All non-destructive UI extension slots across the entire application.
+const Set<String> kPluginUiSlots = <String>{
+  'titleBar.trailing',
+  'board.top',
+  'board.bottom',
+  'subjectCard.header',
+  'subjectCard.footer',
+  'dock.leading',
+  'dock.trailing',
+  'editor.top',
+  'editor.footer',
+  'miniWindow.top',
+};
+
+/// All built-in UI surfaces that a plugin with `ui:override` can customize or replace.
+const Map<String, String> kPluginUiOverrideTargetLabels = <String, String>{
+  'titleBar': '顶部窗口标题栏',
+  'boardEmpty': '空看板引导界面',
+  'boardView': '主作业看板区域',
+  'subjectCard': '科目作业卡片',
+  'aiOrderCard': 'AI 完成顺序建议卡片',
+  'bottomDock': '底部浮动工具栏',
+  'checkinBoard': '缺交登记看板',
+  'miniWindow': '置顶小窗模式界面',
+  'syncPanel': '连接与同步面板',
+  'homeworkEditorExtra': '添加作业扩展区域',
 };
 
 /// Maps 75+ string icon tokens declared in plugin manifests / UI DSL to Material
@@ -558,7 +631,207 @@ class PluginBoardCardSpec {
   };
 }
 
-/// Action command returned by a declarative button or external TS/JS runtime.
+/// Lifecycle or operation hook registered by a plugin (`before` can intercept/reject/modify;
+/// `after` observes completed mutations).
+class PluginHookSpec {
+  const PluginHookSpec({
+    required this.id,
+    required this.event,
+    this.mode = 'after',
+    this.priority = 50,
+    this.timeoutMs = 8000,
+    this.label = '',
+  });
+
+  final String id;
+  final String event;
+  final String mode; // 'before' | 'after'
+  final int priority; // 0..100, higher runs earlier
+  final int timeoutMs; // 500..15000
+  final String label;
+
+  bool get isBefore => mode == 'before';
+
+  factory PluginHookSpec.fromJson(dynamic raw) {
+    final m = raw is Map ? raw : const <String, dynamic>{};
+    final event = (m['event'] ?? '').toString().trim();
+    final inferredMode = event.contains('.before') ? 'before' : 'after';
+    final rawMode = (m['mode'] ?? inferredMode).toString().trim().toLowerCase();
+    final mode = rawMode == 'before' ? 'before' : 'after';
+    final rawPri = m['priority'];
+    final priority = rawPri is num ? rawPri.toInt().clamp(0, 100) : 50;
+    final rawTimeout = m['timeoutMs'];
+    final timeoutMs = rawTimeout is num
+        ? rawTimeout.toInt().clamp(500, 15000)
+        : 8000;
+    return PluginHookSpec(
+      id: (m['id'] ?? '').toString().trim(),
+      event: event,
+      mode: mode,
+      priority: priority,
+      timeoutMs: timeoutMs,
+      label: (m['label'] ?? '').toString().trim(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'event': event,
+    'mode': mode,
+    if (priority != 50) 'priority': priority,
+    if (timeoutMs != 8000) 'timeoutMs': timeoutMs,
+    if (label.isNotEmpty) 'label': label,
+  };
+}
+
+/// Decision returned after running a `before*` interceptor hook chain.
+class PluginHookDecision {
+  const PluginHookDecision({
+    this.allow = true,
+    this.plugin,
+    this.rejectTitle,
+    this.rejectMessage,
+    this.modalTitle,
+    this.modalBody,
+    this.notice,
+    this.isError = false,
+    this.modified = const <String, dynamic>{},
+  });
+
+  final bool allow;
+  final ZuoyetiePluginManifest? plugin;
+  final String? rejectTitle;
+  final String? rejectMessage;
+  final String? modalTitle;
+  final PluginUiNode? modalBody;
+  final String? notice;
+  final bool isError;
+  final Map<String, dynamic> modified;
+}
+
+/// A non-destructive widget mounted into any named host UI extension slot.
+class PluginUiSlotSpec {
+  const PluginUiSlotSpec({
+    required this.id,
+    required this.slot,
+    required this.body,
+    this.order = 50,
+    this.visible = true,
+  });
+
+  final String id;
+  final String slot;
+  final PluginUiNode body;
+  final int order;
+  final bool visible;
+
+  factory PluginUiSlotSpec.fromJson(dynamic raw) {
+    final m = raw is Map ? raw : const <String, dynamic>{};
+    return PluginUiSlotSpec(
+      id: (m['id'] ?? '').toString().trim(),
+      slot: (m['slot'] ?? '').toString().trim(),
+      body: PluginUiNode.fromJson(m['body']),
+      order: m['order'] is num ? (m['order'] as num).toInt().clamp(0, 1000) : 50,
+      visible: m['visible'] != false,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'slot': slot,
+    if (order != 50) 'order': order,
+    if (!visible) 'visible': visible,
+    'body': body.toJson(),
+  };
+}
+
+/// Full replacement / customization for a built-in host UI surface.
+class PluginUiOverrideSpec {
+  const PluginUiOverrideSpec({
+    required this.id,
+    required this.target,
+    required this.body,
+    this.label = '',
+    this.visible = true,
+  });
+
+  final String id;
+  final String target;
+  final PluginUiNode body;
+  final String label;
+  final bool visible;
+
+  factory PluginUiOverrideSpec.fromJson(dynamic raw) {
+    final m = raw is Map ? raw : const <String, dynamic>{};
+    return PluginUiOverrideSpec(
+      id: (m['id'] ?? '').toString().trim(),
+      target: (m['target'] ?? '').toString().trim(),
+      body: PluginUiNode.fromJson(m['body']),
+      label: (m['label'] ?? '').toString().trim(),
+      visible: m['visible'] != false,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'target': target,
+    if (label.isNotEmpty) 'label': label,
+    if (!visible) 'visible': visible,
+    'body': body.toJson(),
+  };
+}
+
+/// Custom remote connection / cloud synchronization engine contributed by a plugin.
+class PluginSyncProviderSpec {
+  const PluginSyncProviderSpec({
+    required this.id,
+    required this.name,
+    this.description = '',
+    this.icon = 'sync',
+    this.pushAction = 'sync.push',
+    this.pullAction = 'sync.pull',
+    this.testAction = 'sync.test',
+    this.settingKeys = const <String>[],
+  });
+
+  final String id;
+  final String name;
+  final String description;
+  final String icon;
+  final String pushAction;
+  final String pullAction;
+  final String testAction;
+  final List<String> settingKeys;
+
+  factory PluginSyncProviderSpec.fromJson(dynamic raw) {
+    final m = raw is Map ? raw : const <String, dynamic>{};
+    return PluginSyncProviderSpec(
+      id: (m['id'] ?? '').toString().trim(),
+      name: (m['name'] ?? m['label'] ?? '').toString().trim(),
+      description: (m['description'] ?? m['subtitle'] ?? '').toString().trim(),
+      icon: (m['icon'] ?? 'sync').toString().trim(),
+      pushAction: (m['pushAction'] ?? 'sync.push').toString().trim(),
+      pullAction: (m['pullAction'] ?? 'sync.pull').toString().trim(),
+      testAction: (m['testAction'] ?? 'sync.test').toString().trim(),
+      settingKeys: m['settingKeys'] is List
+          ? (m['settingKeys'] as List).whereType<String>().toList()
+          : const <String>[],
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'name': name,
+    if (description.isNotEmpty) 'description': description,
+    if (icon != 'sync') 'icon': icon,
+    if (pushAction != 'sync.push') 'pushAction': pushAction,
+    if (pullAction != 'sync.pull') 'pullAction': pullAction,
+    if (testAction != 'sync.test') 'testAction': testAction,
+    if (settingKeys.isNotEmpty) 'settingKeys': settingKeys,
+  };
+}
+
+/// Action command returned by a declarative button, hook, sync provider, or external TS/JS runtime.
 class PluginActionResult {
   const PluginActionResult({
     this.notice,
@@ -570,10 +843,20 @@ class PluginActionResult {
     this.settingPatches = const <String, dynamic>{},
     this.storagePatches = const <String, dynamic>{},
     this.addHomework,
+    this.homeworkMutations = const <Map<String, dynamic>>[],
+    this.checkinMutations = const <Map<String, dynamic>>[],
+    this.prefsPatches = const <String, dynamic>{},
     this.navigateDate,
     this.pageBodyOverride,
     this.overridePageKey,
     this.boardCardUpdates = const <String, PluginBoardCardSpec?>{},
+    this.uiSlotUpdates = const <String, PluginUiSlotSpec?>{},
+    this.uiOverrideUpdates = const <String, PluginUiOverrideSpec?>{},
+    this.allow,
+    this.rejectTitle,
+    this.rejectMessage,
+    this.modified = const <String, dynamic>{},
+    this.syncResult,
   });
 
   final String? notice;
@@ -585,10 +868,20 @@ class PluginActionResult {
   final Map<String, dynamic> settingPatches;
   final Map<String, dynamic> storagePatches;
   final Map<String, dynamic>? addHomework;
+  final List<Map<String, dynamic>> homeworkMutations;
+  final List<Map<String, dynamic>> checkinMutations;
+  final Map<String, dynamic> prefsPatches;
   final String? navigateDate;
   final PluginUiNode? pageBodyOverride;
   final String? overridePageKey;
   final Map<String, PluginBoardCardSpec?> boardCardUpdates;
+  final Map<String, PluginUiSlotSpec?> uiSlotUpdates;
+  final Map<String, PluginUiOverrideSpec?> uiOverrideUpdates;
+  final bool? allow;
+  final String? rejectTitle;
+  final String? rejectMessage;
+  final Map<String, dynamic> modified;
+  final Map<String, dynamic>? syncResult;
 
   static Map<String, PluginBoardCardSpec?> parseBoardCardUpdates(dynamic raw) {
     if (raw is! Map) return const <String, PluginBoardCardSpec?>{};
@@ -611,11 +904,70 @@ class PluginActionResult {
     return out;
   }
 
+  static Map<String, PluginUiSlotSpec?> parseUiSlotUpdates(dynamic raw) {
+    if (raw is! Map) return const <String, PluginUiSlotSpec?>{};
+    final validId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$');
+    final out = <String, PluginUiSlotSpec?>{};
+    for (final entry in raw.entries) {
+      final id = entry.key.toString().trim();
+      if (!validId.hasMatch(id)) continue;
+      if (entry.value == null) {
+        out[id] = null;
+      } else if (entry.value is Map) {
+        final merged = <String, dynamic>{
+          ...Map<String, dynamic>.from(entry.value as Map),
+          'id': id,
+        };
+        final spec = PluginUiSlotSpec.fromJson(merged);
+        if (kPluginUiSlots.contains(spec.slot)) {
+          out[id] = spec;
+        }
+      }
+      if (out.length >= 16) break;
+    }
+    return out;
+  }
+
+  static Map<String, PluginUiOverrideSpec?> parseUiOverrideUpdates(dynamic raw) {
+    if (raw is! Map) return const <String, PluginUiOverrideSpec?>{};
+    final validId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$');
+    final out = <String, PluginUiOverrideSpec?>{};
+    for (final entry in raw.entries) {
+      final id = entry.key.toString().trim();
+      if (!validId.hasMatch(id)) continue;
+      if (entry.value == null) {
+        out[id] = null;
+      } else if (entry.value is Map) {
+        final merged = <String, dynamic>{
+          ...Map<String, dynamic>.from(entry.value as Map),
+          'id': id,
+        };
+        final spec = PluginUiOverrideSpec.fromJson(merged);
+        if (kPluginUiOverrideTargetLabels.containsKey(spec.target)) {
+          out[id] = spec;
+        }
+      }
+      if (out.length >= 12) break;
+    }
+    return out;
+  }
+
+  static List<Map<String, dynamic>> _parseMapList(dynamic raw) {
+    if (raw is! List) return const <Map<String, dynamic>>[];
+    return <Map<String, dynamic>>[
+      for (final item in raw)
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+
   factory PluginActionResult.fromJson(dynamic raw) {
     if (raw is! Map) return const PluginActionResult();
     final patches = raw['settingPatches'];
     final storage = raw['storagePatches'];
     final addHw = raw['addHomework'];
+    final prefs = raw['prefsPatches'];
+    final mod = raw['modified'];
+    final syncRes = raw['syncResult'];
     final cardUpdates = <String, PluginBoardCardSpec?>{
       ...parseBoardCardUpdates(raw['boardCardUpdates']),
     };
@@ -643,12 +995,26 @@ class PluginActionResult {
           ? Map<String, dynamic>.from(storage)
           : const <String, dynamic>{},
       addHomework: addHw is Map ? Map<String, dynamic>.from(addHw) : null,
+      homeworkMutations: _parseMapList(raw['homeworkMutations']),
+      checkinMutations: _parseMapList(raw['checkinMutations']),
+      prefsPatches: prefs is Map
+          ? Map<String, dynamic>.from(prefs)
+          : const <String, dynamic>{},
       navigateDate: raw['navigateDate']?.toString(),
       pageBodyOverride: raw['pageBodyOverride'] != null
           ? PluginUiNode.fromJson(raw['pageBodyOverride'])
           : null,
       overridePageKey: raw['overridePageKey']?.toString(),
       boardCardUpdates: cardUpdates,
+      uiSlotUpdates: parseUiSlotUpdates(raw['uiSlotUpdates']),
+      uiOverrideUpdates: parseUiOverrideUpdates(raw['uiOverrideUpdates']),
+      allow: raw['allow'] is bool ? raw['allow'] as bool : null,
+      rejectTitle: raw['rejectTitle']?.toString(),
+      rejectMessage: raw['rejectMessage']?.toString(),
+      modified: mod is Map
+          ? Map<String, dynamic>.from(mod)
+          : const <String, dynamic>{},
+      syncResult: syncRes is Map ? Map<String, dynamic>.from(syncRes) : null,
     );
   }
 }
@@ -681,6 +1047,10 @@ class ZuoyetiePluginManifest {
     this.dockButtons = const <PluginDockButtonSpec>[],
     this.dockCapsules = const <PluginDockCapsuleSpec>[],
     this.boardCards = const <PluginBoardCardSpec>[],
+    this.hooks = const <PluginHookSpec>[],
+    this.uiSlots = const <PluginUiSlotSpec>[],
+    this.uiOverrides = const <PluginUiOverrideSpec>[],
+    this.syncProviders = const <PluginSyncProviderSpec>[],
     this.settings = const <PluginSettingSpec>[],
     this.runtimeScript,
     this.sourceDir,
@@ -702,6 +1072,10 @@ class ZuoyetiePluginManifest {
   final List<PluginDockButtonSpec> dockButtons;
   final List<PluginDockCapsuleSpec> dockCapsules;
   final List<PluginBoardCardSpec> boardCards;
+  final List<PluginHookSpec> hooks;
+  final List<PluginUiSlotSpec> uiSlots;
+  final List<PluginUiOverrideSpec> uiOverrides;
+  final List<PluginSyncProviderSpec> syncProviders;
   final List<PluginSettingSpec> settings;
   final String? runtimeScript;
   final String? sourceDir;
@@ -713,15 +1087,26 @@ class ZuoyetiePluginManifest {
   String fullButtonKey(String buttonId) => '$id::$buttonId';
   String fullCapsuleKey(String capsuleId) => '$id::$capsuleId';
   String fullBoardCardKey(String cardId) => '$id::$cardId';
+  String fullSlotKey(String slotId) => '$id::$slotId';
+  String fullOverrideKey(String overrideId) => '$id::$overrideId';
+  String fullSyncProviderKey(String providerId) => '$id::$providerId';
 
-  /// Section 6: Strict explicit permission check — empty permissions = deny all,
-  /// no `*` wildcard, and homework/checkin writes are permanently disallowed.
+  /// Strict explicit permission check: empty permissions deny all, `*` wildcard
+  /// is never honored, and every platform capability must be explicitly listed.
   bool hasPermission(String permission) {
-    if (permission == 'homework:write' || permission == 'checkin:write') {
+    if (permission == '*' || !kPluginPermissionLabels.containsKey(permission)) {
       return false;
     }
     return permissions.contains(permission);
   }
+
+  /// Sensitive capabilities (data writes, interceptors, UI overrides, custom sync)
+  /// require explicit per-version user consent before taking effect.
+  List<String> get sensitivePermissions => permissions
+      .where(kSensitivePluginPermissions.contains)
+      .toList();
+
+  bool get requiresPrivilegedConsent => sensitivePermissions.isNotEmpty;
 
   Map<String, dynamic> defaultSettingsMap() => <String, dynamic>{
     for (final s in settings)
@@ -791,12 +1176,24 @@ class ZuoyetiePluginManifest {
     final rawPages = raw['settingsPages'] ?? const <dynamic>[];
     final rawServices = raw['backgroundServices'] ?? const <dynamic>[];
     final rawBoardCards = raw['boardCards'] ?? const <dynamic>[];
+    final rawHooks = raw['hooks'] ?? const <dynamic>[];
+    final rawUiSlots = raw['uiSlots'] ?? const <dynamic>[];
+    final rawUiOverrides = raw['uiOverrides'] ?? const <dynamic>[];
+    final rawSyncProviders = raw['syncProviders'] ?? const <dynamic>[];
     if (rawPages is! List ||
         rawPages.length > 12 ||
         rawServices is! List ||
         rawServices.length > 4 ||
         rawBoardCards is! List ||
-        rawBoardCards.length > 8) {
+        rawBoardCards.length > 8 ||
+        rawHooks is! List ||
+        rawHooks.length > 24 ||
+        rawUiSlots is! List ||
+        rawUiSlots.length > 16 ||
+        rawUiOverrides is! List ||
+        rawUiOverrides.length > 10 ||
+        rawSyncProviders is! List ||
+        rawSyncProviders.length > 4) {
       return null;
     }
     if (rawBoardCards.isNotEmpty && !perms.contains('board:widget')) {
@@ -865,6 +1262,91 @@ class ZuoyetiePluginManifest {
       }
       services.add(PluginServiceSpec(id, item['label']?.toString() ?? id, sec));
     }
+
+    // Parse v3 hooks (before/after interceptors & listeners)
+    final hooks = <PluginHookSpec>[];
+    for (final item in rawHooks) {
+      if (item is! Map || item['id'] is! String || item['event'] is! String) {
+        return null;
+      }
+      final hook = PluginHookSpec.fromJson(item);
+      if (!validId.hasMatch(hook.id) ||
+          !kPluginHookEvents.contains(hook.event) ||
+          hooks.any((h) => h.id == hook.id)) {
+        return null;
+      }
+      if (hook.isBefore && !perms.contains('hooks:intercept')) return null;
+      if (!hook.isBefore &&
+          !perms.contains('hooks:listen') &&
+          !perms.contains('hooks:intercept')) {
+        return null;
+      }
+      hooks.add(hook);
+    }
+
+    // Parse v3 UI extension slots
+    if (rawUiSlots.isNotEmpty && !perms.contains('ui:slots')) return null;
+    final uiSlots = <PluginUiSlotSpec>[];
+    for (final item in rawUiSlots) {
+      if (item is! Map ||
+          item['id'] is! String ||
+          item['slot'] is! String ||
+          item['body'] is! Map) {
+        return null;
+      }
+      final slot = PluginUiSlotSpec.fromJson(item);
+      if (!validId.hasMatch(slot.id) ||
+          !kPluginUiSlots.contains(slot.slot) ||
+          uiSlots.any((s) => s.id == slot.id)) {
+        return null;
+      }
+      uiSlots.add(slot);
+    }
+
+    // Parse v3 UI full component overrides
+    if (rawUiOverrides.isNotEmpty && !perms.contains('ui:override')) {
+      return null;
+    }
+    final uiOverrides = <PluginUiOverrideSpec>[];
+    for (final item in rawUiOverrides) {
+      if (item is! Map ||
+          item['id'] is! String ||
+          item['target'] is! String ||
+          item['body'] is! Map) {
+        return null;
+      }
+      final ov = PluginUiOverrideSpec.fromJson(item);
+      if (!validId.hasMatch(ov.id) ||
+          !kPluginUiOverrideTargetLabels.containsKey(ov.target) ||
+          uiOverrides.any((o) => o.id == ov.id || o.target == ov.target)) {
+        return null;
+      }
+      uiOverrides.add(ov);
+    }
+
+    // Parse v3 custom remote sync providers
+    if (rawSyncProviders.isNotEmpty && !perms.contains('sync:provider')) {
+      return null;
+    }
+    final syncProviders = <PluginSyncProviderSpec>[];
+    for (final item in rawSyncProviders) {
+      if (item is! Map || item['id'] is! String) return null;
+      final sp = PluginSyncProviderSpec.fromJson(item);
+      if (!validId.hasMatch(sp.id) ||
+          sp.name.isEmpty ||
+          syncProviders.any((s) => s.id == sp.id)) {
+        return null;
+      }
+      if (item.containsKey('settingKeys') &&
+          (item['settingKeys'] is! List ||
+              (item['settingKeys'] as List).any(
+                (k) => !settings.any((s) => s.key == k),
+              ))) {
+        return null;
+      }
+      syncProviders.add(sp);
+    }
+
     return ZuoyetiePluginManifest(
       settingsPages: settingsPages,
       backgroundServices: services,
@@ -879,6 +1361,10 @@ class ZuoyetiePluginManifest {
       dockButtons: buttons,
       dockCapsules: capsules,
       boardCards: boardCards,
+      hooks: hooks,
+      uiSlots: uiSlots,
+      uiOverrides: uiOverrides,
+      syncProviders: syncProviders,
       settings: settings,
       runtimeScript: raw['runtimeScript']?.toString().trim(),
       sourceDir: sourceDir,
@@ -891,7 +1377,12 @@ class ZuoyetiePluginManifest {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-    'schemaVersion': 2,
+    'schemaVersion': (hooks.isNotEmpty ||
+            uiSlots.isNotEmpty ||
+            uiOverrides.isNotEmpty ||
+            syncProviders.isNotEmpty)
+        ? 3
+        : 2,
     'id': id,
     'name': name,
     'version': version,
@@ -908,6 +1399,13 @@ class ZuoyetiePluginManifest {
     'dockCapsules': dockCapsules.map((c) => c.toJson()).toList(),
     if (boardCards.isNotEmpty)
       'boardCards': boardCards.map((c) => c.toJson()).toList(),
+    if (hooks.isNotEmpty) 'hooks': hooks.map((h) => h.toJson()).toList(),
+    if (uiSlots.isNotEmpty)
+      'uiSlots': uiSlots.map((s) => s.toJson()).toList(),
+    if (uiOverrides.isNotEmpty)
+      'uiOverrides': uiOverrides.map((o) => o.toJson()).toList(),
+    if (syncProviders.isNotEmpty)
+      'syncProviders': syncProviders.map((s) => s.toJson()).toList(),
     'settings': settings.map((s) => s.toJson()).toList(),
     if (runtimeScript != null && runtimeScript!.isNotEmpty)
       'runtimeScript': runtimeScript,

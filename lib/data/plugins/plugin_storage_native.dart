@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:path/path.dart' as p;
 
 import '../../domain/entities/plugin_models.dart';
+import 'plugin_archive.dart';
 
 const int _kMaxCopyDepth = 6;
 const int _kMaxCopyFiles = 200;
@@ -90,6 +92,173 @@ Future<void> writePluginStateJson(String pluginsDir, String content) async {
     }
     rethrow;
   }
+}
+
+/// Unified plugin importer supporting:
+/// 1. `.ztp` / `.zytplugin` / `.zip` single-file ZIP packages (ClassIsland `.cipx`-style)
+/// 2. `.ztplugin.json` single-file JSON bundles
+/// 3. `manifest.json` from a local development directory
+Future<ZuoyetiePluginManifest?> importPluginFromFile(
+  String pluginsDir,
+  String filePath,
+) async {
+  final file = File(filePath);
+  if (!await file.exists()) return null;
+  final lower = filePath.toLowerCase();
+  final bytes = await file.readAsBytes();
+
+  // Single-file ZIP package (.ztp / .zytplugin / .zip)
+  if (lower.endsWith('.ztp') ||
+      lower.endsWith('.zytplugin') ||
+      lower.endsWith('.zip') ||
+      PluginArchive.isZipBytes(bytes)) {
+    return importPluginFromZtpBytes(pluginsDir, bytes);
+  }
+
+  // Single-file JSON bundle (.ztplugin.json) vs local manifest.json directory
+  try {
+    final decoded = jsonDecode(utf8.decode(bytes));
+    if (decoded is Map && decoded['manifest'] is Map) {
+      return await installPluginFromBundle(
+        pluginsDir,
+        Map<String, dynamic>.from(decoded),
+      );
+    }
+  } catch (_) {
+    return null;
+  }
+
+  return importPluginFromManifest(pluginsDir, filePath);
+}
+
+/// Extracts and atomically installs a `.ztp` single-file plugin package.
+Future<ZuoyetiePluginManifest?> importPluginFromZtpBytes(
+  String pluginsDir,
+  Uint8List archiveBytes,
+) async {
+  final Map<String, Uint8List> entries;
+  try {
+    entries = PluginArchive.readZip(archiveBytes);
+  } catch (_) {
+    return null;
+  }
+  final manifestBytes = entries['manifest.json'];
+  if (manifestBytes == null) return null;
+
+  final String rawManifest;
+  try {
+    rawManifest = utf8.decode(manifestBytes);
+  } catch (_) {
+    return null;
+  }
+  final parsed = ZuoyetiePluginManifest.tryParseJson(rawManifest);
+  if (parsed == null) return null;
+
+  final safeId = _sanitizePluginDirName(parsed.id);
+  if (safeId == null) return null;
+
+  final root = Directory(pluginsDir);
+  if (!await root.exists()) {
+    await root.create(recursive: true);
+  }
+  final targetDir = Directory(p.join(pluginsDir, safeId));
+  if (!_isStrictChildPath(pluginsDir, targetDir.path)) return null;
+
+  final stageDir = Directory(
+    p.join(
+      pluginsDir,
+      '.ztp-$safeId-${DateTime.now().microsecondsSinceEpoch}',
+    ),
+  );
+  await stageDir.create(recursive: true);
+  try {
+    for (final entry in entries.entries) {
+      final rel = PluginArchive.sanitizeEntryPath(entry.key);
+      if (rel == null) continue;
+      if (rel.split('/').any((seg) => seg == 'node_modules' || seg.startsWith('.'))) {
+        continue;
+      }
+      final outFile = File(p.join(stageDir.path, rel));
+      if (!_isStrictChildPath(stageDir.path, outFile.path)) continue;
+      await outFile.parent.create(recursive: true);
+      await outFile.writeAsBytes(entry.value, flush: true);
+    }
+    if (await targetDir.exists()) {
+      await targetDir.delete(recursive: true);
+    }
+    await stageDir.rename(targetDir.path);
+    return ZuoyetiePluginManifest.tryParseJson(
+      rawManifest,
+      sourceDir: targetDir.path,
+    );
+  } catch (_) {
+    if (await stageDir.exists()) {
+      try {
+        await stageDir.delete(recursive: true);
+      } catch (_) {}
+    }
+    return null;
+  }
+}
+
+/// Packs a local plugin directory into a standard single-file `.ztp` ZIP archive.
+Future<Uint8List?> packPluginDirectoryToZtpBytes(String pluginDir) async {
+  final root = Directory(pluginDir);
+  if (!await root.exists()) return null;
+  final manifestFile = File(p.join(pluginDir, 'manifest.json'));
+  if (!await manifestFile.exists()) return null;
+
+  final files = <String, Uint8List>{};
+  final filesSha = <String, String>{};
+  var totalBytes = 0;
+
+  Future<void> collect(Directory dir, int depth) async {
+    if (depth > _kMaxCopyDepth) return;
+    await for (final entity in dir.list(followLinks: false)) {
+      if (files.length >= _kMaxCopyFiles) break;
+      final base = p.basename(entity.path);
+      if (base == 'node_modules' || base.startsWith('.')) continue;
+      if (entity is File) {
+        final stat = await entity.stat();
+        if (stat.size > _kMaxSingleFileBytes) continue;
+        if (totalBytes + stat.size > _kMaxCopyTotalBytes) continue;
+        final rel = p
+            .relative(entity.path, from: pluginDir)
+            .replaceAll('\\', '/');
+        if (rel == 'package-meta.json') continue;
+        final data = await entity.readAsBytes();
+        files[rel] = data;
+        totalBytes += data.length;
+        final digest = await Sha256().hash(data);
+        filesSha[rel] = digest.bytes
+            .map((b) => b.toRadixString(16).padLeft(2, '0'))
+            .join();
+      } else if (entity is Directory) {
+        await collect(entity, depth + 1);
+      }
+    }
+  }
+
+  await collect(root, 0);
+  if (!files.containsKey('manifest.json')) return null;
+
+  final metaJson = const JsonEncoder.withIndent('  ').convert(<String, dynamic>{
+    'format': 'zuoyetie-plugin-package/v3',
+    'packedAt': DateTime.now().toUtc().toIso8601String(),
+    'filesSha256': filesSha,
+  });
+  files['package-meta.json'] = Uint8List.fromList(utf8.encode('$metaJson\n'));
+  return PluginArchive.writeZip(files);
+}
+
+Future<bool> exportPluginDirectoryToZtp(
+  String pluginDir,
+  String destPath,
+) async {
+  final bytes = await packPluginDirectoryToZtpBytes(pluginDir);
+  if (bytes == null) return false;
+  await File(destPath).writeAsBytes(bytes, flush: true);
+  return true;
 }
 
 Future<ZuoyetiePluginManifest?> importPluginFromManifest(
@@ -361,6 +530,7 @@ Future<PluginActionResult?> invokeNodePluginRuntime({
   required String pluginDir,
   required String scriptRelPath,
   required String requestJson,
+  int timeoutMs = 6000,
 }) async {
   final scriptPath = p.normalize(p.join(pluginDir, scriptRelPath));
   if (!_isStrictChildPath(pluginDir, scriptPath)) {
@@ -388,7 +558,7 @@ Future<PluginActionResult?> invokeNodePluginRuntime({
 
     var timedOut = false;
     final exitCode = await proc.exitCode.timeout(
-      const Duration(seconds: 4),
+      Duration(milliseconds: timeoutMs.clamp(500, 15000)),
       onTimeout: () {
         timedOut = true;
         proc?.kill();

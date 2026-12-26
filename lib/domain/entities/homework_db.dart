@@ -26,6 +26,7 @@ class UserPrefs {
     this.miniY,
     this.miniWidth,
     this.miniHeight,
+    this.customNotePresets,
   });
 
   final StartupWindow startupWindow;
@@ -39,6 +40,11 @@ class UserPrefs {
   final double? miniY;
   final double? miniWidth;
   final double? miniHeight;
+  /// User-customized quick note presets (`null` uses [AppConstants.notePresets]).
+  final List<String>? customNotePresets;
+
+  List<String> get effectiveNotePresets =>
+      customNotePresets ?? AppConstants.notePresets;
 
   UserPrefs copyWith({
     String? theme,
@@ -51,6 +57,8 @@ class UserPrefs {
     double? miniY,
     double? miniWidth,
     double? miniHeight,
+    List<String>? customNotePresets,
+    bool clearCustomNotePresets = false,
   }) {
     return UserPrefs(
       theme: theme ?? this.theme,
@@ -66,6 +74,9 @@ class UserPrefs {
       miniY: miniY ?? this.miniY,
       miniWidth: miniWidth ?? this.miniWidth,
       miniHeight: miniHeight ?? this.miniHeight,
+      customNotePresets: clearCustomNotePresets
+          ? null
+          : (customNotePresets ?? this.customNotePresets),
     );
   }
 
@@ -76,6 +87,7 @@ class UserPrefs {
     'startupWindow': startupWindow.name,
     'autoStart': autoStart,
     'scale': double.parse(scale.toStringAsFixed(2)),
+    if (customNotePresets != null) 'notePresets': customNotePresets,
     if (miniX != null && miniY != null && miniWidth != null && miniHeight != null)
       'miniBounds': <String, double>{
         'x': miniX!,
@@ -111,6 +123,19 @@ class UserPrefs {
         mh = (mb['h'] as num).toDouble().clamp(AppConstants.miniMinHeight, 1200.0);
       }
     }
+    List<String>? customNotes;
+    final rawNotes = raw['notePresets'];
+    if (rawNotes is List) {
+      final seen = <String>{};
+      customNotes = <String>[];
+      for (final item in rawNotes) {
+        final s = item.toString().trim();
+        if (s.isNotEmpty && s.length <= 40 && seen.add(s)) {
+          customNotes.add(s);
+          if (customNotes.length >= 40) break;
+        }
+      }
+    }
     return UserPrefs(
       theme: validTheme,
       startupWindow: StartupWindow.values.firstWhere(
@@ -127,6 +152,7 @@ class UserPrefs {
       miniY: my,
       miniWidth: mw,
       miniHeight: mh,
+      customNotePresets: customNotes,
     );
   }
 }

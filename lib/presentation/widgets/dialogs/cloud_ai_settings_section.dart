@@ -8,14 +8,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../application/providers/homework_controller.dart';
+import '../../../application/providers/plugin_controller.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/id_generator.dart';
 import '../../../data/repositories/webdav_sync_repository.dart';
 import '../../../domain/entities/central_control_models.dart';
 import '../../../domain/entities/homework_db.dart';
+import '../../../domain/entities/plugin_models.dart';
 import '../../common/modal_dialog_helper.dart';
 import '../../common/zuoyetie_snackbar.dart';
+import '../plugins/plugin_extension_host.dart';
 
 const String _kAiConfigExampleJson = '''{
   "ai": {
@@ -788,7 +791,11 @@ class _CloudAiSettingsSectionState
 
     if (!widget.aiOnly) {
       final isWebDav = _syncModeDraft == 'webdav';
-      return Column(
+      final pluginSyncProviders = ref.watch(
+        pluginControllerProvider.select((s) => s.syncProviders),
+      );
+      final pluginCtrl = ref.read(pluginControllerProvider.notifier);
+      final builtInSync = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           SegmentedButton<String>(
@@ -1056,7 +1063,181 @@ class _CloudAiSettingsSectionState
                 ],
               ),
             ),
+          if (pluginSyncProviders.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 14),
+            _SectionBox(
+              title: '插件自定义远程连接 / 同步引擎',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(
+                    '以下同步引擎由已启用且获高级授权的插件提供，可直接连接您的自定义服务器完成双向同步。',
+                    style: TextStyle(fontSize: 12.5, color: t.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 10),
+                  for (final entry in pluginSyncProviders) ...<Widget>[
+                    Container(
+                      key: ValueKey<String>(
+                        'plugin-sync-provider-${entry.providerKey}',
+                      ),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: t.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: t.outlineVariant.withValues(alpha: 0.6),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Row(
+                            children: <Widget>[
+                              Icon(
+                                resolvePluginIcon(entry.spec.icon),
+                                size: 20,
+                                color: t.primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '${entry.spec.name} · ${entry.plugin.name}',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: t.onSurface,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (entry.spec.description.isNotEmpty) ...<Widget>[
+                            const SizedBox(height: 4),
+                            Text(
+                              entry.spec.description,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: t.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: <Widget>[
+                              OutlinedButton.icon(
+                                onPressed: _busy
+                                    ? null
+                                    : () async {
+                                        setState(() => _busy = true);
+                                        try {
+                                          final res = await pluginCtrl
+                                              .runSyncProvider(
+                                                entry: entry,
+                                                operation: 'test',
+                                                db: db,
+                                                activeDate: hwState.activeDate,
+                                              );
+                                          if (context.mounted) {
+                                            showZuoyetieSnackBar(
+                                              context,
+                                              res.notice ??
+                                                  (res.isError
+                                                      ? '连接测试失败'
+                                                      : '连接测试成功'),
+                                              isError: res.isError,
+                                            );
+                                          }
+                                        } finally {
+                                          if (mounted) {
+                                            setState(() => _busy = false);
+                                          }
+                                        }
+                                      },
+                                icon: const Icon(Icons.wifi_tethering_rounded, size: 16),
+                                label: const Text('测试连接'),
+                              ),
+                              FilledButton.tonalIcon(
+                                onPressed: _busy
+                                    ? null
+                                    : () async {
+                                        setState(() => _busy = true);
+                                        try {
+                                          final res = await pluginCtrl
+                                              .runSyncProvider(
+                                                entry: entry,
+                                                operation: 'push',
+                                                db: db,
+                                                activeDate: hwState.activeDate,
+                                              );
+                                          if (context.mounted) {
+                                            showZuoyetieSnackBar(
+                                              context,
+                                              res.notice ??
+                                                  (res.isError
+                                                      ? '推送失败'
+                                                      : '已推送作业到自定义服务端'),
+                                              isError: res.isError,
+                                            );
+                                          }
+                                        } finally {
+                                          if (mounted) {
+                                            setState(() => _busy = false);
+                                          }
+                                        }
+                                      },
+                                icon: const Icon(Icons.cloud_upload_outlined, size: 16),
+                                label: const Text('推送到远端'),
+                              ),
+                              FilledButton.icon(
+                                onPressed: _busy
+                                    ? null
+                                    : () async {
+                                        setState(() => _busy = true);
+                                        try {
+                                          final res = await pluginCtrl
+                                              .runSyncProvider(
+                                                entry: entry,
+                                                operation: 'pull',
+                                                db: db,
+                                                activeDate: hwState.activeDate,
+                                              );
+                                          if (context.mounted) {
+                                            showZuoyetieSnackBar(
+                                              context,
+                                              res.notice ??
+                                                  (res.isError
+                                                      ? '拉取失败'
+                                                      : '已从自定义服务端拉取同步'),
+                                              isError: res.isError,
+                                            );
+                                          }
+                                        } finally {
+                                          if (mounted) {
+                                            setState(() => _busy = false);
+                                          }
+                                        }
+                                      },
+                                icon: const Icon(Icons.cloud_download_outlined, size: 16),
+                                label: const Text('从远端拉取'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ],
+      );
+      return PluginOverrideHost(
+        target: 'syncPanel',
+        fallback: builtInSync,
       );
     }
     return Column(

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Validates and packs a Zuoyetie v2 plugin into:
- *   1. dist/manifest.json (+ runtimeScript) — for local desktop import
- *   2. dist/<id>-<version>.ztplugin.json — single-file bundle with SHA-256 for Central Control Admin Console upload
+ * Validates and packs a Zuoyetie v3 plugin into:
+ *   1. dist/<id>-<version>.ztp — Single-file standard ZIP plugin package (ClassIsland .cipx-style)
+ *   2. dist/<id>-<version>.ztplugin.json — Legacy JSON bundle with SHA-256 for Central Control Admin Console
  *
  * Usage:
  *   node plugins-sdk/scripts/pack-plugin.mjs <plugin-dir> [--out <output-dir>]
@@ -10,7 +10,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { validateManifest } from '../sdk/index.mjs';
+import { validateManifest, writeZipBuffer } from '../sdk/index.mjs';
 
 const args = process.argv.slice(2);
 const outIdx = args.indexOf('--out');
@@ -39,14 +39,38 @@ if (!check.ok) {
 
 const outDir = customOut ? path.resolve(customOut) : path.join(srcDir, 'dist');
 fs.mkdirSync(outDir, { recursive: true });
-const manifestText = JSON.stringify(manifest, null, 2) + '\n';
-fs.writeFileSync(path.join(outDir, 'manifest.json'), manifestText, 'utf8');
+
+// Collect all plugin files (excluding dist/, node_modules/, dotfiles)
+const archiveEntries = {};
+const filesSha256 = {};
+const textFiles = {};
+
+function collectFiles(dir, relPrefix = '', depth = 0) {
+  if (depth > 6) return;
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (ent.name.startsWith('.') || ent.name === 'node_modules' || ent.name === 'dist') continue;
+    const full = path.join(dir, ent.name);
+    const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
+    if (ent.isDirectory()) {
+      collectFiles(full, rel, depth + 1);
+    } else if (ent.isFile()) {
+      const buf = fs.readFileSync(full);
+      archiveEntries[rel] = buf;
+      filesSha256[rel] = crypto.createHash('sha256').update(buf).digest('hex');
+      if (rel !== 'manifest.json' && /\.(m?js|cjs|ts|json|md|txt|svg|css)$/i.test(rel)) {
+        textFiles[rel] = buf.toString('utf8');
+      }
+    }
+  }
+}
+
+collectFiles(srcDir);
 
 let runtimeSource = '';
 let runtimeRel = '';
 if (manifest.runtimeScript) {
   const runtimeSrc = path.resolve(srcDir, manifest.runtimeScript);
-  const rel = path.relative(srcDir, runtimeSrc);
+  const rel = path.relative(srcDir, runtimeSrc).replace(/\\/g, '/');
   if (rel.startsWith('..') || path.isAbsolute(rel)) {
     console.error(`runtimeScript escapes plugin directory: ${manifest.runtimeScript}`);
     process.exit(1);
@@ -56,33 +80,44 @@ if (manifest.runtimeScript) {
     process.exit(1);
   }
   runtimeSource = fs.readFileSync(runtimeSrc, 'utf8');
-  runtimeRel = rel.replace(/\\/g, '/');
-  const runtimeDst = path.join(outDir, rel);
-  fs.mkdirSync(path.dirname(runtimeDst), { recursive: true });
-  fs.writeFileSync(runtimeDst, runtimeSource, 'utf8');
+  runtimeRel = rel;
 }
 
-const sha256 = crypto
+const meta = {
+  format: 'zuoyetie-plugin-package/v3',
+  id: manifest.id,
+  version: manifest.version || '1.0.0',
+  packedAt: new Date().toISOString(),
+  filesSha256,
+};
+archiveEntries['package-meta.json'] = Buffer.from(JSON.stringify(meta, null, 2) + '\n', 'utf8');
+
+const safeBase = `${manifest.id.replace(/[^a-z0-9._-]/gi, '_')}-${manifest.version || '1.0.0'}`;
+const ztpPath = path.join(outDir, `${safeBase}.ztp`);
+const ztpBuffer = writeZipBuffer(archiveEntries);
+fs.writeFileSync(ztpPath, ztpBuffer);
+const ztpSha256 = crypto.createHash('sha256').update(ztpBuffer).digest('hex');
+
+// Backward-compatible Central Control JSON bundle
+const manifestText = JSON.stringify(manifest, null, 2) + '\n';
+const bundleSha256 = crypto
   .createHash('sha256')
   .update(manifestText)
   .update('\0')
   .update(runtimeSource)
   .digest('hex');
-
 const bundle = {
   format: 'zuoyetie-plugin-bundle/v2',
-  packedAt: new Date().toISOString(),
-  sha256,
+  packedAt: meta.packedAt,
+  sha256: bundleSha256,
+  ztpSha256,
   manifest,
-  files: runtimeSource ? { [runtimeRel]: runtimeSource } : {},
+  files: runtimeSource ? { ...textFiles, [runtimeRel]: runtimeSource } : textFiles,
   ...(runtimeSource ? { runtimeSource } : {}),
 };
-
-const safeFile = `${manifest.id.replace(/[^a-z0-9._-]/gi, '_')}-${manifest.version || '1.0.0'}.ztplugin.json`;
-const bundlePath = path.join(outDir, safeFile);
+const bundlePath = path.join(outDir, `${safeBase}.ztplugin.json`);
 fs.writeFileSync(bundlePath, JSON.stringify(bundle, null, 2) + '\n', 'utf8');
 
 console.log(`Packed ${manifest.id} v${manifest.version}`);
-console.log(`  Local import : ${path.join(outDir, 'manifest.json')}`);
-console.log(`  Central bundle: ${bundlePath}`);
-console.log(`  SHA-256      : ${sha256}`);
+console.log(`  Single-file .ztp : ${ztpPath} (${ztpBuffer.length} bytes, sha256=${ztpSha256})`);
+console.log(`  Central JSON     : ${bundlePath}`);

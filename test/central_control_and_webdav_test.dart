@@ -919,7 +919,8 @@ void main() {
       );
       expect(ZuoyetieDateUtils.defaultCheckinDateKey(monday), '2026-12-11');
 
-      // Empty permissions = deny all; write permissions never granted
+      // Empty permissions = deny all; `*` wildcard never accepted;
+      // explicit write permissions are allowed in v3 open platform but require privileged consent.
       final emptyPerm = ZuoyetiePluginManifest.fromJson(<String, dynamic>{
         'id': 'community.unprivileged',
         'name': '无权限插件',
@@ -927,10 +928,11 @@ void main() {
       })!;
       expect(emptyPerm.hasPermission('homework:read'), isFalse);
       expect(emptyPerm.hasPermission('storage:kv'), isFalse);
+      expect(emptyPerm.requiresPrivilegedConsent, isFalse);
 
       final writePerm = ZuoyetiePluginManifest.fromJson(<String, dynamic>{
         'id': 'community.write-attempt',
-        'name': '写权限尝试',
+        'name': '高级写权限插件',
         'permissions': <String>[
           '*',
           'homework:write',
@@ -938,8 +940,10 @@ void main() {
           'homework:read',
         ],
       })!;
-      expect(writePerm.hasPermission('homework:write'), isFalse);
-      expect(writePerm.hasPermission('checkin:write'), isFalse);
+      expect(writePerm.hasPermission('*'), isFalse);
+      expect(writePerm.hasPermission('homework:write'), isTrue);
+      expect(writePerm.hasPermission('checkin:write'), isTrue);
+      expect(writePerm.requiresPrivilegedConsent, isTrue);
       expect(writePerm.hasPermission('storage:kv'), isFalse);
       expect(writePerm.hasPermission('homework:read'), isTrue);
     });

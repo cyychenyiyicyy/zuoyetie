@@ -122,22 +122,110 @@ export type PluginIconName =
 
 export type PluginPermission =
   | 'homework:read'
+  | 'homework:write'
   | 'subjects:read'
+  | 'subjects:write'
   | 'checkin:read'
+  | 'checkin:write'
   | 'dock:page'
   | 'dock:button'
   | 'dock:capsule'
   | 'banner:top'
   | 'board:widget'
   | 'settings:register'
+  | 'settings:read'
+  | 'settings:write'
   | 'ui:notify'
   | 'ui:modal'
+  | 'ui:slots'
+  | 'ui:override'
+  | 'hooks:listen'
+  | 'hooks:intercept'
+  | 'sync:provider'
   | 'clipboard:write'
   | 'storage:kv'
   | 'network:fetch'
   | 'timer:schedule'
   | 'theme:read'
+  | 'theme:write'
   | 'runtime:node';
+
+export type PluginHookEvent =
+  | 'cardStyle.beforeSetBackground'
+  | 'cardStyle.beforeAddSticker'
+  | 'cardStyle.beforeSave'
+  | 'homework.beforeAdd'
+  | 'homework.afterAdd'
+  | 'homework.beforeUpdate'
+  | 'homework.afterUpdate'
+  | 'homework.beforeDelete'
+  | 'homework.afterDelete'
+  | 'theme.beforeChange'
+  | 'theme.afterChange'
+  | 'sync.beforePush'
+  | 'sync.afterPush'
+  | 'sync.onPull'
+  | 'app.onStartup';
+
+export type PluginUiSlotName =
+  | 'titleBar.trailing'
+  | 'board.top'
+  | 'board.bottom'
+  | 'subjectCard.header'
+  | 'subjectCard.footer'
+  | 'dock.leading'
+  | 'dock.trailing'
+  | 'editor.top'
+  | 'editor.footer'
+  | 'miniWindow.top';
+
+export type PluginUiOverrideTarget =
+  | 'titleBar'
+  | 'boardEmpty'
+  | 'boardView'
+  | 'subjectCard'
+  | 'aiOrderCard'
+  | 'bottomDock'
+  | 'checkinBoard'
+  | 'miniWindow'
+  | 'syncPanel'
+  | 'homeworkEditorExtra';
+
+export interface PluginHookSpec {
+  id: string;
+  event: PluginHookEvent;
+  mode?: 'before' | 'after';
+  priority?: number;
+  timeoutMs?: number;
+  label?: string;
+}
+
+export interface PluginUiSlotSpec {
+  id: string;
+  slot: PluginUiSlotName;
+  order?: number;
+  visible?: boolean;
+  body: PluginUiNode;
+}
+
+export interface PluginUiOverrideSpec {
+  id: string;
+  target: PluginUiOverrideTarget;
+  label?: string;
+  visible?: boolean;
+  body: PluginUiNode;
+}
+
+export interface PluginSyncProviderSpec {
+  id: string;
+  name: string;
+  description?: string;
+  icon?: PluginIconName;
+  pushAction?: string;
+  pullAction?: string;
+  testAction?: string;
+  settingKeys?: string[];
+}
 
 export type PluginTone = 'neutral' | 'primary' | 'secondary' | 'tertiary' | 'error';
 

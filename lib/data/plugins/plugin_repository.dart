@@ -79,14 +79,18 @@ class PluginRepository {
     );
   }
 
-  /// Atomically imports a plugin from a local manifest JSON file (copies its
-  /// directory into `<dataDir>/plugins/<pluginId>` via staging).
+  /// Atomically imports a plugin from a single-file `.ztp` package, `.ztplugin.json`
+  /// bundle, or local `manifest.json` directory.
   Future<ZuoyetiePluginManifest?> importFromManifestFile(
-    String manifestPath,
+    String filePath,
   ) async {
     final dir = await pluginsDirProvider();
-    return storage_impl.importPluginFromManifest(dir, manifestPath);
+    return storage_impl.importPluginFromFile(dir, filePath);
   }
+
+  /// Exports a locally installed plugin directory as a single-file `.ztp` package.
+  Future<bool> exportToZtp(String pluginDir, String destZtpPath) =>
+      storage_impl.exportPluginDirectoryToZtp(pluginDir, destZtpPath);
 
   /// Removes a user-installed plugin directory.
   Future<bool> removeDiskPlugin(String pluginId, {String? sourceDir}) async {
@@ -127,6 +131,8 @@ class PluginRepository {
     required ZuoyetiePluginManifest plugin,
     required String actionId,
     required Map<String, dynamic> payload,
+    String? hookEvent,
+    int timeoutMs = 6000,
   }) async {
     if (plugin.sourceDir == null ||
         plugin.runtimeScript == null ||
@@ -136,9 +142,11 @@ class PluginRepository {
     return storage_impl.invokeNodePluginRuntime(
       pluginDir: plugin.sourceDir!,
       scriptRelPath: plugin.runtimeScript!,
+      timeoutMs: timeoutMs,
       requestJson: jsonEncode(<String, dynamic>{
         'pluginId': plugin.id,
         'actionId': actionId,
+        'hookEvent': ?hookEvent,
         'payload': payload,
       }),
     );

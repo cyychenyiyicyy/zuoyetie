@@ -1,25 +1,92 @@
 /**
- * @zuoyetie/plugin-sdk v2.0.0 — Zero-dependency ESM runtime & manifest helpers.
+ * @zuoyetie/plugin-sdk v3.0.0 — Zero-dependency ESM runtime, manifest validator & .ztp archive helpers.
  */
+import zlib from 'node:zlib';
 
 export const PERMISSIONS = Object.freeze([
   'homework:read',
+  'homework:write',
   'subjects:read',
+  'subjects:write',
   'checkin:read',
+  'checkin:write',
   'dock:page',
   'dock:button',
   'dock:capsule',
   'banner:top',
   'board:widget',
   'settings:register',
+  'settings:read',
+  'settings:write',
   'ui:notify',
   'ui:modal',
+  'ui:slots',
+  'ui:override',
+  'hooks:listen',
+  'hooks:intercept',
+  'sync:provider',
   'clipboard:write',
   'storage:kv',
   'network:fetch',
   'timer:schedule',
   'theme:read',
+  'theme:write',
   'runtime:node',
+]);
+
+export const SENSITIVE_PERMISSIONS = Object.freeze([
+  'homework:write',
+  'subjects:write',
+  'checkin:write',
+  'settings:write',
+  'theme:write',
+  'hooks:intercept',
+  'sync:provider',
+  'ui:override',
+]);
+
+export const HOOK_EVENTS = Object.freeze([
+  'cardStyle.beforeSetBackground',
+  'cardStyle.beforeAddSticker',
+  'cardStyle.beforeSave',
+  'homework.beforeAdd',
+  'homework.afterAdd',
+  'homework.beforeUpdate',
+  'homework.afterUpdate',
+  'homework.beforeDelete',
+  'homework.afterDelete',
+  'theme.beforeChange',
+  'theme.afterChange',
+  'sync.beforePush',
+  'sync.afterPush',
+  'sync.onPull',
+  'app.onStartup',
+]);
+
+export const UI_SLOTS = Object.freeze([
+  'titleBar.trailing',
+  'board.top',
+  'board.bottom',
+  'subjectCard.header',
+  'subjectCard.footer',
+  'dock.leading',
+  'dock.trailing',
+  'editor.top',
+  'editor.footer',
+  'miniWindow.top',
+]);
+
+export const UI_OVERRIDE_TARGETS = Object.freeze([
+  'titleBar',
+  'boardEmpty',
+  'boardView',
+  'subjectCard',
+  'aiOrderCard',
+  'bottomDock',
+  'checkinBoard',
+  'miniWindow',
+  'syncPanel',
+  'homeworkEditorExtra',
 ]);
 
 export const ICONS = Object.freeze([
@@ -57,7 +124,7 @@ export const UI_NODE_TYPES = Object.freeze([
 ]);
 
 export function definePlugin(manifest) {
-  return { schemaVersion: 2, ...manifest };
+  return { schemaVersion: 3, ...manifest };
 }
 
 export const ui = {
@@ -138,6 +205,9 @@ export async function defineRuntime(handler) {
 }
 
 const PERM_SET = new Set(PERMISSIONS);
+const HOOK_EVENT_SET = new Set(HOOK_EVENTS);
+const UI_SLOT_SET = new Set(UI_SLOTS);
+const UI_OVERRIDE_SET = new Set(UI_OVERRIDE_TARGETS);
 const ICON_SET = new Set(ICONS);
 const SETTING_SET = new Set(SETTING_TYPES);
 const UI_SET = new Set(UI_NODE_TYPES);
@@ -149,7 +219,7 @@ export function validateManifest(manifest) {
   if (!manifest || typeof manifest !== 'object') {
     return { ok: false, errors: ['Manifest must be a JSON object'], warnings };
   }
-  if (![1, 2].includes(Number(manifest.schemaVersion ?? 1))) {
+  if (![1, 2, 3].includes(Number(manifest.schemaVersion ?? 1))) {
     errors.push(`Unsupported schemaVersion: ${manifest.schemaVersion}`);
   }
   if (typeof manifest.id !== 'string' || !/^[a-z0-9][a-z0-9._-]{2,64}$/.test(manifest.id)) {
@@ -272,6 +342,41 @@ export function validateManifest(manifest) {
     if (card.body) checkUiNode(card.body, `boardCards.${card.id}.body`);
     if (card.modalBody) checkUiNode(card.modalBody, `boardCards.${card.id}.modalBody`);
   });
+  checkEntries('hooks', 24, (hook) => {
+    if (typeof hook.event !== 'string' || !HOOK_EVENT_SET.has(hook.event)) {
+      errors.push(`hooks.${hook.id}: unknown event "${hook.event}"`);
+    }
+    const mode = hook.mode || (String(hook.event || '').includes('.before') ? 'before' : 'after');
+    if (mode === 'before' && !permSet.has('hooks:intercept')) {
+      errors.push(`hooks.${hook.id}: before hook requires "hooks:intercept" permission`);
+    }
+    if (mode === 'after' && !permSet.has('hooks:listen') && !permSet.has('hooks:intercept')) {
+      errors.push(`hooks.${hook.id}: after hook requires "hooks:listen" or "hooks:intercept" permission`);
+    }
+  });
+  checkEntries('uiSlots', 16, (slot) => {
+    if (!permSet.has('ui:slots')) errors.push('uiSlots requires "ui:slots" permission');
+    if (typeof slot.slot !== 'string' || !UI_SLOT_SET.has(slot.slot)) {
+      errors.push(`uiSlots.${slot.id}: unknown slot "${slot.slot}"`);
+    }
+    checkUiNode(slot.body, `uiSlots.${slot.id}.body`);
+  });
+  const overrideTargets = new Set();
+  checkEntries('uiOverrides', 10, (ov) => {
+    if (!permSet.has('ui:override')) errors.push('uiOverrides requires "ui:override" permission');
+    if (typeof ov.target !== 'string' || !UI_OVERRIDE_SET.has(ov.target)) {
+      errors.push(`uiOverrides.${ov.id}: unknown target "${ov.target}"`);
+    } else if (overrideTargets.has(ov.target)) {
+      errors.push(`uiOverrides.${ov.id}: duplicate target "${ov.target}"`);
+    } else {
+      overrideTargets.add(ov.target);
+    }
+    checkUiNode(ov.body, `uiOverrides.${ov.id}.body`);
+  });
+  checkEntries('syncProviders', 4, (sp) => {
+    if (!permSet.has('sync:provider')) errors.push('syncProviders requires "sync:provider" permission');
+    if (typeof sp.name !== 'string' || !sp.name.trim()) errors.push(`syncProviders.${sp.id}: name is required`);
+  });
   if (Array.isArray(manifest.settings)) {
     manifest.settings.forEach((s, i) => {
       if (!s.key || !s.label) errors.push(`settings[${i}]: key and label are required`);
@@ -287,4 +392,131 @@ export function validateManifest(manifest) {
   }
 
   return { ok: errors.length === 0, errors, warnings };
+}
+
+// --- Zero-dependency standard ZIP (.ztp) reader & writer ---
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    t[i] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+export function writeZipBuffer(entriesMap) {
+  const keys = Object.keys(entriesMap).sort();
+  const bodyChunks = [];
+  const cdChunks = [];
+  let offset = 0;
+  let count = 0;
+  for (const name of keys) {
+    const clean = name.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!clean || clean.includes('..')) continue;
+    const raw = Buffer.isBuffer(entriesMap[name]) ? entriesMap[name] : Buffer.from(entriesMap[name]);
+    const nameBuf = Buffer.from(clean, 'utf8');
+    const crc = crc32(raw);
+    const deflated = zlib.deflateRawSync(raw);
+    const useDeflate = deflated.length < raw.length;
+    const method = useDeflate ? 8 : 0;
+    const payload = useDeflate ? deflated : raw;
+
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0);
+    lh.writeUInt16LE(20, 4);
+    lh.writeUInt16LE(0x0800, 6);
+    lh.writeUInt16LE(method, 8);
+    lh.writeUInt16LE(0, 10);
+    lh.writeUInt16LE(0x5821, 12);
+    lh.writeUInt32LE(crc, 14);
+    lh.writeUInt32LE(payload.length, 18);
+    lh.writeUInt32LE(raw.length, 22);
+    lh.writeUInt16LE(nameBuf.length, 26);
+    lh.writeUInt16LE(0, 28);
+    bodyChunks.push(lh, nameBuf, payload);
+
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(0x02014b50, 0);
+    ch.writeUInt16LE(20, 4);
+    ch.writeUInt16LE(20, 6);
+    ch.writeUInt16LE(0x0800, 8);
+    ch.writeUInt16LE(method, 10);
+    ch.writeUInt16LE(0, 12);
+    ch.writeUInt16LE(0x5821, 14);
+    ch.writeUInt32LE(crc, 16);
+    ch.writeUInt32LE(payload.length, 20);
+    ch.writeUInt32LE(raw.length, 24);
+    ch.writeUInt16LE(nameBuf.length, 28);
+    ch.writeUInt16LE(0, 30);
+    ch.writeUInt16LE(0, 32);
+    ch.writeUInt16LE(0, 34);
+    ch.writeUInt16LE(0, 36);
+    ch.writeUInt32LE(0, 38);
+    ch.writeUInt32LE(offset, 42);
+    cdChunks.push(ch, nameBuf);
+
+    offset += lh.length + nameBuf.length + payload.length;
+    count++;
+  }
+  const cdBuf = Buffer.concat(cdChunks);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(count, 8);
+  eocd.writeUInt16LE(count, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+  return Buffer.concat([...bodyChunks, cdBuf, eocd]);
+}
+
+export function readZipBuffer(buf) {
+  let eocd = -1;
+  const minOff = Math.max(0, buf.length - 65557);
+  for (let off = buf.length - 22; off >= minOff; off--) {
+    if (buf.readUInt32LE(off) === 0x06054b50 && off + 22 + buf.readUInt16LE(off + 20) === buf.length) {
+      eocd = off;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error('Invalid .ztp ZIP archive (missing EOCD)');
+  const count = buf.readUInt16LE(eocd + 10);
+  const cdSize = buf.readUInt32LE(eocd + 12);
+  const cdOffset = buf.readUInt32LE(eocd + 16);
+  const out = {};
+  let cursor = cdOffset;
+  for (let i = 0; i < count; i++) {
+    if (buf.readUInt32LE(cursor) !== 0x02014b50) throw new Error('Invalid central directory header');
+    const method = buf.readUInt16LE(cursor + 10);
+    const expectedCrc = buf.readUInt32LE(cursor + 16);
+    const compSize = buf.readUInt32LE(cursor + 20);
+    const nameLen = buf.readUInt16LE(cursor + 28);
+    const extraLen = buf.readUInt16LE(cursor + 30);
+    const commentLen = buf.readUInt16LE(cursor + 32);
+    const localOffset = buf.readUInt32LE(cursor + 42);
+    const rawName = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8');
+    cursor += 46 + nameLen + extraLen + commentLen;
+    if (rawName.endsWith('/')) continue;
+    const clean = rawName.replace(/\\/g, '/').replace(/^\.\//, '');
+    if (!clean || clean.startsWith('/') || clean.split('/').includes('..')) {
+      throw new Error(`Unsafe archive path: ${rawName}`);
+    }
+    const lNameLen = buf.readUInt16LE(localOffset + 26);
+    const lExtraLen = buf.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+    const comp = buf.subarray(dataStart, dataStart + compSize);
+    const raw = method === 0 ? Buffer.from(comp) : method === 8 ? zlib.inflateRawSync(comp) : (() => { throw new Error(`Unsupported compression method ${method}`); })();
+    if (crc32(raw) !== expectedCrc) throw new Error(`CRC32 mismatch for ${clean}`);
+    out[clean] = raw;
+  }
+  return out;
 }

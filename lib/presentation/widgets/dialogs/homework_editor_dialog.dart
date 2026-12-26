@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../application/providers/homework_controller.dart';
 import '../../../application/providers/device_usage.dart';
+import '../../../application/providers/plugin_controller.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/subjects.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
@@ -17,6 +18,7 @@ import '../../../domain/entities/textbook_catalog.dart';
 import '../../common/voice_text_field.dart';
 import '../../common/modal_dialog_helper.dart';
 import '../../common/zuoyetie_snackbar.dart';
+import '../plugins/plugin_extension_host.dart';
 import 'subject_settings.dart';
 
 enum _Step2Mode { page, lesson, chineseRecite, englishRecite, correct, generic }
@@ -258,29 +260,85 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     }
 
     final manual = _tabIndex == 1 || _free;
+    final hwState = ref.read(homeworkControllerProvider);
+    final pluginCtrl = ref.read(pluginControllerProvider.notifier);
+    final isEdit = _editing != null;
+    final beforeDecision = await pluginCtrl.runBeforeHook(
+      event: isEdit ? 'homework.beforeUpdate' : 'homework.beforeAdd',
+      payload: <String, dynamic>{
+        'subjectId': widget.subjectId,
+        'subjectName': _subject.name,
+        'book': book,
+        'detail': detail,
+        'due': due,
+        'note': note,
+        'lessonTitle': lessonTitle,
+        'manual': manual,
+        if (_editing != null) 'itemId': _editing!.id,
+      },
+      db: hwState.db,
+      activeDate: hwState.activeDate,
+    );
+    if (!mounted) return;
+    if (!beforeDecision.allow) {
+      await showPluginHookRejectionDialog(context, beforeDecision);
+      return;
+    }
+    final finalBook =
+        (beforeDecision.modified['book']?.toString().trim().isNotEmpty ?? false)
+        ? beforeDecision.modified['book'].toString().trim()
+        : book;
+    final finalDetail = beforeDecision.modified.containsKey('detail')
+        ? beforeDecision.modified['detail'].toString().trim()
+        : detail;
+    final finalDue = beforeDecision.modified.containsKey('due')
+        ? beforeDecision.modified['due'].toString().trim()
+        : due;
+    final finalNote = beforeDecision.modified.containsKey('note')
+        ? beforeDecision.modified['note'].toString().trim()
+        : note;
+    final finalLesson = beforeDecision.modified.containsKey('lessonTitle')
+        ? beforeDecision.modified['lessonTitle'].toString().trim()
+        : lessonTitle;
+
     if (_editing != null) {
       await ctrl.updateHomework(
         subjectId: widget.subjectId,
         updated: _editing!.copyWith(
-          book: book,
-          detail: detail,
-          due: due,
-          note: note,
-          lessonTitle: lessonTitle,
+          book: finalBook,
+          detail: finalDetail,
+          due: finalDue,
+          note: finalNote,
+          lessonTitle: finalLesson,
           manual: manual,
         ),
       );
     } else {
       await ctrl.addHomework(
         subjectId: widget.subjectId,
-        book: book,
-        detail: detail,
-        due: due,
-        note: note,
-        lessonTitle: lessonTitle,
+        book: finalBook,
+        detail: finalDetail,
+        due: finalDue,
+        note: finalNote,
+        lessonTitle: finalLesson,
         manual: manual,
       );
     }
+    final afterState = ref.read(homeworkControllerProvider);
+    unawaited(
+      pluginCtrl.emitAfterHook(
+        event: isEdit ? 'homework.afterUpdate' : 'homework.afterAdd',
+        payload: <String, dynamic>{
+          'subjectId': widget.subjectId,
+          'book': finalBook,
+          'detail': finalDetail,
+          'due': finalDue,
+          'note': finalNote,
+        },
+        db: afterState.db,
+        activeDate: afterState.activeDate,
+      ),
+    );
     if (!mounted) return;
     if (_editing == null) {
       ref
@@ -722,11 +780,35 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                 ],
               ),
               SizedBox(height: short ? 12 : 20),
+              PluginSlotHost(
+                slot: 'editor.top',
+                slotVars: <String, String>{
+                  'subjectId': widget.subjectId,
+                  'subjectName': _subject.name,
+                },
+                padding: const EdgeInsets.only(bottom: 10),
+              ),
               if (showSplitRight)
                 Expanded(child: leftBody)
               else
                 Flexible(child: leftBody),
               if (!choosing) ...[
+                PluginOverrideHost(
+                  target: 'homeworkEditorExtra',
+                  slotVars: <String, String>{
+                    'subjectId': widget.subjectId,
+                    'subjectName': _subject.name,
+                    'book': _pickedBook,
+                  },
+                  fallback: PluginSlotHost(
+                    slot: 'editor.footer',
+                    slotVars: <String, String>{
+                      'subjectId': widget.subjectId,
+                      'subjectName': _subject.name,
+                    },
+                    padding: const EdgeInsets.only(top: 8),
+                  ),
+                ),
                 SizedBox(height: short ? 12 : 18),
                 Row(
                   children: [
@@ -1890,6 +1972,14 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
               ),
             ),
           ],
+          const SizedBox(height: 10),
+          VoiceTextField(
+            key: const ValueKey('quick-due-input'),
+            controller: _dueCtrl,
+            labelText: '自定义交作业时间',
+            hintText: '直接输入时间，或点击上方快捷选项',
+            onChanged: (_) => refresh(() {}),
+          ),
           const SizedBox(height: 8),
           if (_dueCtrl.text.trim().isNotEmpty)
             InputChip(
@@ -1902,10 +1992,19 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
             ),
           const SizedBox(height: 12),
         ] else ...[
+          VoiceTextField(
+            key: const ValueKey('quick-note-input'),
+            controller: _noteCtrl,
+            labelText: '自定义备注',
+            hintText: '直接输入备注内容，多条可用「；」分隔，或点下方快捷词',
+            maxLines: 2,
+            onChanged: (_) => refresh(() {}),
+          ),
+          const SizedBox(height: 10),
           Row(
             children: <Widget>[
               Text(
-                '备注与题号要求',
+                '快捷备注词与题号',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -1913,6 +2012,14 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                 ),
               ),
               const Spacer(),
+              if (_noteCtrl.text.trim().isNotEmpty)
+                TextButton(
+                  onPressed: () => refresh(() {
+                    _noteCtrl.clear();
+                    _selectedNumbers.clear();
+                  }),
+                  child: const Text('清空'),
+                ),
               TextButton.icon(
                 onPressed: () =>
                     refresh(() => _showQuestionBuilder = !_showQuestionBuilder),
@@ -1921,16 +2028,25 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
               ),
             ],
           ),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: <Widget>[
-              for (final n in AppConstants.notePresets.take(7))
-                ActionChip(
-                  label: Text(n),
-                  onPressed: () => appendNoteClause(n),
-                ),
-            ],
+          Builder(
+            builder: (_) {
+              final notePresets = ref
+                  .read(homeworkControllerProvider)
+                  .db
+                  .prefs
+                  .effectiveNotePresets;
+              return Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: <Widget>[
+                  for (final n in notePresets)
+                    ActionChip(
+                      label: Text(n),
+                      onPressed: () => appendNoteClause(n),
+                    ),
+                ],
+              );
+            },
           ),
           if (_showQuestionBuilder) ...<Widget>[
             const SizedBox(height: 8),
@@ -2118,7 +2234,9 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
             spacing: 6,
             runSpacing: 6,
             children: <Widget>[
-              for (final w in AppConstants.customNotePresets)
+              for (final w
+                  in ref.read(homeworkControllerProvider).db.prefs.customNotePresets ??
+                      AppConstants.customNotePresets)
                 ActionChip(
                   label: Text(w),
                   onPressed: () {

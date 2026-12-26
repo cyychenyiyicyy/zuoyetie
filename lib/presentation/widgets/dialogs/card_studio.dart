@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
@@ -6,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../application/providers/homework_controller.dart';
+import '../../../application/providers/plugin_controller.dart';
 import '../../../core/constants/bubble_themes.dart';
 import '../../../core/constants/subjects.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
@@ -14,6 +17,7 @@ import '../../../domain/entities/homework_item.dart';
 import '../../common/modal_dialog_helper.dart';
 import '../board/designed_card.dart';
 import '../board/sticker_canvas.dart';
+import '../plugins/plugin_extension_host.dart';
 import 'background_market_dialog.dart';
 
 enum _StudioRailTool { elements, stickers, background, layers }
@@ -24,9 +28,11 @@ class CardStudio extends ConsumerStatefulWidget {
     required this.subject,
     this.targetSubjects,
     this.chooseStickers,
+    this.chooseBackground,
   });
 
   final Future<List<XFile>> Function()? chooseStickers;
+  final Future<XFile?> Function()? chooseBackground;
   final SubjectConfig subject;
 
   /// When non-empty with >1 subject, saving applies this style uniformly to all targets.
@@ -330,6 +336,26 @@ class _StudioState extends ConsumerState<CardStudio> {
         try {
           final sticker = await decodeSticker(file);
           if (!mounted) return;
+          final hwState = ref.read(homeworkControllerProvider);
+          final sBytes = sticker.bytes;
+          final decision = await ref
+              .read(pluginControllerProvider.notifier)
+              .runBeforeHook(
+                event: 'cardStyle.beforeAddSticker',
+                payload: <String, dynamic>{
+                  'subjectIds': _targets.map((s) => s.id).toList(),
+                  'fileName': file.name,
+                  if (sBytes != null) 'sizeBytes': sBytes.length,
+                  if (sBytes != null) 'base64Preview': base64Encode(sBytes),
+                },
+                db: hwState.db,
+                activeDate: hwState.activeDate,
+              );
+          if (!mounted) return;
+          if (!decision.allow) {
+            await showPluginHookRejectionDialog(context, decision);
+            continue;
+          }
           addSticker(sticker);
         } catch (_) {
           failed++;
@@ -350,7 +376,9 @@ class _StudioState extends ConsumerState<CardStudio> {
       label: '图片',
       extensions: ['png', 'jpg', 'jpeg', 'webp'],
     );
-    final file = await openFile(acceptedTypeGroups: const [formats]);
+    final file =
+        await (widget.chooseBackground?.call() ??
+            openFile(acceptedTypeGroups: const [formats]));
     if (file == null) return;
     try {
       if (await file.length() > 15 * 1024 * 1024) throw const FormatException();
@@ -362,6 +390,9 @@ class _StudioState extends ConsumerState<CardStudio> {
         targetWidth: 800,
         allowUpscaling: false,
       );
+      Uint8List? pngBytes;
+      var imgW = 0;
+      var imgH = 0;
       try {
         final frame = await codec.getNextFrame();
         try {
@@ -373,26 +404,51 @@ class _StudioState extends ConsumerState<CardStudio> {
               frame.image.width * frame.image.height > 16000000) {
             throw const FormatException();
           }
+          imgW = frame.image.width;
+          imgH = frame.image.height;
           final data = await frame.image.toByteData(
             format: ui.ImageByteFormat.png,
           );
           if (data == null || data.lengthInBytes > 1800000) {
             throw const FormatException();
           }
-          if (mounted) {
-            setState(() {
-              draft = draft.change('texture', .5)
-                ..image = data.buffer.asUint8List()
-                ..imageFile = null;
-              error = '';
-            });
-          }
+          pngBytes = data.buffer.asUint8List();
         } finally {
           frame.image.dispose();
         }
       } finally {
         codec.dispose();
       }
+      if (!mounted) return;
+      final hwState = ref.read(homeworkControllerProvider);
+      final decision = await ref
+          .read(pluginControllerProvider.notifier)
+          .runBeforeHook(
+            event: 'cardStyle.beforeSetBackground',
+            payload: <String, dynamic>{
+              'subjectIds': _targets.map((s) => s.id).toList(),
+              'fileName': file.name,
+              'sizeBytes': pngBytes.length,
+              'width': imgW,
+              'height': imgH,
+              'mimeType': 'image/png',
+              'base64Preview': base64Encode(pngBytes),
+            },
+            db: hwState.db,
+            activeDate: hwState.activeDate,
+          );
+      if (!mounted) return;
+      if (!decision.allow) {
+        setState(() => error = decision.rejectMessage ?? '图片未通过插件审查');
+        await showPluginHookRejectionDialog(context, decision);
+        return;
+      }
+      setState(() {
+        draft = draft.change('texture', .5)
+          ..image = pngBytes
+          ..imageFile = null;
+        error = '';
+      });
     } catch (_) {
       if (mounted) {
         setState(() => error = '无法载入，请选用 15 MB 以内的有效 PNG/JPG/WebP 图片。');
@@ -407,6 +463,30 @@ class _StudioState extends ConsumerState<CardStudio> {
       error = '';
     });
     try {
+      final hwState = ref.read(homeworkControllerProvider);
+      final decision = await ref
+          .read(pluginControllerProvider.notifier)
+          .runBeforeHook(
+            event: 'cardStyle.beforeSave',
+            payload: <String, dynamic>{
+              'subjectIds': _targets.map((s) => s.id).toList(),
+              'reset': reset,
+              'theme': theme,
+              'hasCustomImage': draft.image != null,
+              'stickerCount': draft.stickers.length,
+            },
+            db: hwState.db,
+            activeDate: hwState.activeDate,
+          );
+      if (!mounted) return;
+      if (!decision.allow) {
+        setState(() {
+          saving = false;
+          error = decision.rejectMessage ?? '卡片样式未通过插件校验';
+        });
+        await showPluginHookRejectionDialog(context, decision);
+        return;
+      }
       await ref
           .read(homeworkControllerProvider.notifier)
           .saveStylesBatch(

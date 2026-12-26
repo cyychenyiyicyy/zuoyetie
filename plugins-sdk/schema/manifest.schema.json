@@ -1,15 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://zuoyetie.dev/schema/plugin-manifest.v2.json",
-  "title": "Zuoyetie Plugin Manifest v2",
-  "description": "Declarative manifest schema for Zuoyetie (作业帖) Classroom Homework Board & Central Control plugins.",
+  "$id": "https://zuoyetie.dev/schema/plugin-manifest.v3.json",
+  "title": "Zuoyetie Plugin Manifest v3",
+  "description": "Open-platform manifest schema for Zuoyetie (作业帖) Classroom Homework Board & Central Control plugins (.ztp).",
   "type": "object",
   "required": ["schemaVersion", "id", "name", "version", "permissions"],
   "properties": {
     "schemaVersion": {
       "type": "integer",
-      "enum": [1, 2],
-      "default": 2
+      "enum": [1, 2, 3],
+      "default": 3
     },
     "id": {
       "type": "string",
@@ -36,21 +36,32 @@
         "type": "string",
         "enum": [
           "homework:read",
+          "homework:write",
           "subjects:read",
+          "subjects:write",
           "checkin:read",
+          "checkin:write",
           "dock:page",
           "dock:button",
           "dock:capsule",
           "banner:top",
           "board:widget",
           "settings:register",
+          "settings:read",
+          "settings:write",
           "ui:notify",
           "ui:modal",
+          "ui:slots",
+          "ui:override",
+          "hooks:listen",
+          "hooks:intercept",
+          "sync:provider",
           "clipboard:write",
           "storage:kv",
           "network:fetch",
           "timer:schedule",
           "theme:read",
+          "theme:write",
           "runtime:node"
         ]
       }
@@ -161,6 +172,100 @@
           "actionParams": { "type": "object" },
           "modalTitle": { "type": "string" },
           "modalBody": { "$ref": "#/$defs/uiNode" }
+        }
+      }
+    },
+    "hooks": {
+      "type": "array",
+      "maxItems": 24,
+      "description": "Lifecycle & interceptor hooks (before* can reject with dialog or transform payload; after* listens to events).",
+      "items": {
+        "type": "object",
+        "required": ["id", "event"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" },
+          "event": {
+            "type": "string",
+            "enum": [
+              "cardStyle.beforeSetBackground", "cardStyle.beforeAddSticker", "cardStyle.beforeSave",
+              "homework.beforeAdd", "homework.afterAdd",
+              "homework.beforeUpdate", "homework.afterUpdate",
+              "homework.beforeDelete", "homework.afterDelete",
+              "theme.beforeChange", "theme.afterChange",
+              "sync.beforePush", "sync.afterPush", "sync.onPull",
+              "app.onStartup"
+            ]
+          },
+          "mode": { "type": "string", "enum": ["before", "after"] },
+          "priority": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "timeoutMs": { "type": "integer", "minimum": 500, "maximum": 15000 },
+          "label": { "type": "string" }
+        }
+      }
+    },
+    "uiSlots": {
+      "type": "array",
+      "maxItems": 16,
+      "description": "Non-destructive UI widgets injected into named host slots. Requires ui:slots permission.",
+      "items": {
+        "type": "object",
+        "required": ["id", "slot", "body"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "titleBar.trailing", "board.top", "board.bottom",
+              "subjectCard.header", "subjectCard.footer",
+              "dock.leading", "dock.trailing",
+              "editor.top", "editor.footer", "miniWindow.top"
+            ]
+          },
+          "order": { "type": "integer", "minimum": 0, "maximum": 1000 },
+          "visible": { "type": "boolean", "default": true },
+          "body": { "$ref": "#/$defs/uiNode" }
+        }
+      }
+    },
+    "uiOverrides": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "Full replacements for built-in host UI components. Requires ui:override permission + user consent.",
+      "items": {
+        "type": "object",
+        "required": ["id", "target", "body"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" },
+          "target": {
+            "type": "string",
+            "enum": [
+              "titleBar", "boardEmpty", "boardView", "subjectCard",
+              "aiOrderCard", "bottomDock", "checkinBoard",
+              "miniWindow", "syncPanel", "homeworkEditorExtra"
+            ]
+          },
+          "label": { "type": "string" },
+          "visible": { "type": "boolean", "default": true },
+          "body": { "$ref": "#/$defs/uiNode" }
+        }
+      }
+    },
+    "syncProviders": {
+      "type": "array",
+      "maxItems": 4,
+      "description": "Custom remote connection / cloud synchronization providers. Requires sync:provider permission.",
+      "items": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$" },
+          "name": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" },
+          "icon": { "type": "string" },
+          "pushAction": { "type": "string", "default": "sync.push" },
+          "pullAction": { "type": "string", "default": "sync.pull" },
+          "testAction": { "type": "string", "default": "sync.test" },
+          "settingKeys": { "type": "array", "items": { "type": "string" } }
         }
       }
     },

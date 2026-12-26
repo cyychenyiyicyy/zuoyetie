@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
+import '../plugins/plugin_extension_host.dart';
 
 /// Custom frameless desktop window bar replacing the native OS title bar.
 ///
@@ -113,6 +114,12 @@ class WindowTitleBar extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
+                const PluginSlotHost(
+                  slot: 'titleBar.trailing',
+                  axis: Axis.horizontal,
+                  spacing: 6,
+                  padding: EdgeInsets.only(right: 8),
+                ),
                 _WindowCaptionButton(
                   key: const ValueKey('window-minimize-btn'),
                   icon: Icons.remove_rounded,

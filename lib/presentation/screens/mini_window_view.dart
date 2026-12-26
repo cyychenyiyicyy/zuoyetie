@@ -9,6 +9,7 @@ import '../../core/utils/date_utils.dart';
 import '../../core/utils/detail_parser.dart';
 import '../../domain/entities/homework_db.dart';
 import '../../domain/entities/homework_item.dart';
+import '../widgets/plugins/plugin_extension_host.dart';
 
 class _FlatMiniRow {
   const _FlatMiniRow({required this.subject, required this.item});
@@ -61,9 +62,15 @@ class MiniWindowView extends StatelessWidget {
       child: Scaffold(
         backgroundColor: const Color(0xFF0F1210),
         body: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
+          child: PluginOverrideHost(
+            target: 'miniWindow',
+            fallback: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                const PluginSlotHost(
+                  slot: 'miniWindow.top',
+                  padding: EdgeInsets.fromLTRB(8, 4, 8, 0),
+                ),
               // Frameless drag title bar
               GestureDetector(
                 onPanStart: (_) => onStartDrag(),
@@ -212,6 +219,7 @@ class MiniWindowView extends StatelessWidget {
               ),
             ],
           ),
+        ),
         ),
       ),
     );

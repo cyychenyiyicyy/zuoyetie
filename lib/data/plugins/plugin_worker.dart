@@ -87,7 +87,11 @@ class NodePluginWorker implements PluginWorker {
           _pending!.complete();
           _pending = null;
         }
-        if (msg.containsKey('storagePatches') || msg.containsKey('notice')) {
+        if (msg.containsKey('storagePatches') ||
+            msg.containsKey('notice') ||
+            msg.containsKey('boardCardUpdates') ||
+            msg.containsKey('uiSlotUpdates') ||
+            msg.containsKey('uiOverrideUpdates')) {
           _publish(msg);
         }
       }

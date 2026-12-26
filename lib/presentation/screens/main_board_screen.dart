@@ -24,6 +24,7 @@ import '../widgets/board/central_overlays.dart';
 import '../widgets/board/checkin_board.dart';
 import '../widgets/board/theme_backdrop.dart';
 import '../widgets/board/homework_board.dart';
+import '../widgets/plugins/plugin_extension_host.dart';
 import '../widgets/plugins/plugin_page_view.dart';
 import '../widgets/plugins/plugin_ui_renderer.dart';
 
@@ -588,20 +589,23 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                     )
                   : hwState.isCheckinMode
                   ? ThemeBackdrop(
-                      child: ValueListenableBuilder<double?>(
-                        valueListenable: _draggingScale,
-                        builder: (context, dragScale, _) => CheckinBoard(
-                          editing: _checkinEditing,
-                          previewScale: dragScale ?? committedScale,
-                          onEditingChanged: (v) =>
-                              setState(() => _checkinEditing = v),
-                          readOnly: _locked,
-                          onOpenSeatSettings: () =>
-                              _openSettings(initialTab: 8),
-                          onSwitchToBoard: () {
-                            setState(() => _checkinEditing = false);
-                            hwCtrl.setMode(BoardMode.board);
-                          },
+                      child: PluginOverrideHost(
+                        target: 'checkinBoard',
+                        fallback: ValueListenableBuilder<double?>(
+                          valueListenable: _draggingScale,
+                          builder: (context, dragScale, _) => CheckinBoard(
+                            editing: _checkinEditing,
+                            previewScale: dragScale ?? committedScale,
+                            onEditingChanged: (v) =>
+                                setState(() => _checkinEditing = v),
+                            readOnly: _locked,
+                            onOpenSeatSettings: () =>
+                                _openSettings(initialTab: 8),
+                            onSwitchToBoard: () {
+                              setState(() => _checkinEditing = false);
+                              hwCtrl.setMode(BoardMode.board);
+                            },
+                          ),
                         ),
                       ),
                     )
@@ -612,37 +616,58 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                           setState(() => _zoomPopoverOpen = false);
                         }
                       },
-                      child: RepaintBoundary(
-                        child: ValueListenableBuilder<double?>(
-                          valueListenable: _draggingScale,
-                          builder: (context, dragScale, _) => HomeworkBoard(
-                            db: hwState.db,
-                            activeDate: hwState.activeDate,
-                            previewScale: dragScale ?? committedScale,
-                            hotSubjectId: hwState.hotSubjectId,
-                            onOpenSubject: _openSubjectEditor,
-                            onOpenRingPicker: _toggleRing,
-                            onCopyYesterday: _copyYesterday,
-                            onOpenOverview: _openOverview,
-                            pluginBoardCards: pluginState.boardCards,
-                            pluginController: pluginCtrl,
-                            onPluginAction: (
-                              plugin,
-                              actionId,
-                              params, {
-                              String? modalTitle,
-                              PluginUiNode? modalBody,
-                            }) => unawaited(
-                              _dispatchPluginAction(
-                                plugin,
-                                actionId,
-                                params,
-                                modalTitle: modalTitle,
-                                modalBody: modalBody,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          const PluginSlotHost(
+                            slot: 'board.top',
+                            padding: EdgeInsets.fromLTRB(20, 4, 20, 0),
+                          ),
+                          Expanded(
+                            child: RepaintBoundary(
+                              child: ValueListenableBuilder<double?>(
+                                valueListenable: _draggingScale,
+                                builder: (context, dragScale, _) =>
+                                    HomeworkBoard(
+                                      db: hwState.db,
+                                      activeDate: hwState.activeDate,
+                                      previewScale: dragScale ?? committedScale,
+                                      hotSubjectId: hwState.hotSubjectId,
+                                      onOpenSubject: _openSubjectEditor,
+                                      onOpenRingPicker: _toggleRing,
+                                      onCopyYesterday: _copyYesterday,
+                                      onOpenOverview: _openOverview,
+                                      pluginBoardCards: pluginState.boardCards,
+                                      pluginController: pluginCtrl,
+                                      onPluginAction: (
+                                        plugin,
+                                        actionId,
+                                        params, {
+                                        String? modalTitle,
+                                        PluginUiNode? modalBody,
+                                      }) => unawaited(
+                                        _dispatchPluginAction(
+                                          plugin,
+                                          actionId,
+                                          params,
+                                          modalTitle: modalTitle,
+                                          modalBody: modalBody,
+                                        ),
+                                      ),
+                                    ),
                               ),
                             ),
                           ),
-                        ),
+                          const PluginSlotHost(
+                            slot: 'board.bottom',
+                            padding: EdgeInsets.fromLTRB(
+                              20,
+                              0,
+                              20,
+                              AppConstants.dockHeight + 20,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
             ),
@@ -653,57 +678,62 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
               left: 0,
               right: 0,
               child: RepaintBoundary(
-                child: kIsWeb
-                    ? SizedBox(
-                        height: AppConstants.titleBarHeight,
-                        child: Row(
-                          children: [
-                            const SizedBox(width: 20),
-                            Image.asset('assets/icons/icon64.png', width: 22),
-                            const SizedBox(width: 8),
-                            const Text(
-                              '作业帖',
-                              style: TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                            const Spacer(),
-                            Text(
-                              _locked ? '只读模式' : '已授权编辑',
-                              style: TextStyle(color: t.onSurfaceVariant),
-                            ),
-                            const SizedBox(width: 8),
-                            TextButton.icon(
-                              onPressed: _access,
-                              icon: Icon(
-                                _locked
-                                    ? Icons.lock_open_rounded
-                                    : Icons.lock_outline_rounded,
-                                size: 16,
+                child: PluginOverrideHost(
+                  target: 'titleBar',
+                  fallback: kIsWeb
+                      ? SizedBox(
+                          height: AppConstants.titleBarHeight,
+                          child: Row(
+                            children: [
+                              const SizedBox(width: 20),
+                              Image.asset('assets/icons/icon64.png', width: 22),
+                              const SizedBox(width: 8),
+                              const Text(
+                                '作业帖',
+                                style: TextStyle(fontWeight: FontWeight.w700),
                               ),
-                              label: Text(_locked ? '输入授权码' : '退出编辑'),
-                            ),
-                            const SizedBox(width: 16),
-                          ],
+                              const Spacer(),
+                              Text(
+                                _locked ? '只读模式' : '已授权编辑',
+                                style: TextStyle(color: t.onSurfaceVariant),
+                              ),
+                              const SizedBox(width: 8),
+                              TextButton.icon(
+                                onPressed: _access,
+                                icon: Icon(
+                                  _locked
+                                      ? Icons.lock_open_rounded
+                                      : Icons.lock_outline_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(_locked ? '输入授权码' : '退出编辑'),
+                              ),
+                              const SizedBox(width: 16),
+                            ],
+                          ),
+                        )
+                      : !shellState.isDesktopSupported
+                      ? const SizedBox(
+                          height: AppConstants.titleBarHeight,
+                          child: Center(
+                            child: Text('作业帖 · 兼容模式（系统窗口，关闭即退出）'),
+                          ),
+                        )
+                      : WindowTitleBar(
+                          isMaximized: shellState.isMaximized,
+                          isFullScreen: shellState.isFullScreen,
+                          centralBadge: centralCfg.isActive
+                              ? centralCfg.displayServiceTitle
+                              : '',
+                          customBadge: centralCfg.isActive
+                              ? centralCfg.effectivePolicy.customTitleBadge
+                              : '',
+                          onStartDrag: shellCtrl.startWindowDrag,
+                          onMinimize: shellCtrl.minimizeWindow,
+                          onToggleMaximize: shellCtrl.toggleMaximize,
+                          onClose: shellCtrl.closeWindow,
                         ),
-                      )
-                    : !shellState.isDesktopSupported
-                    ? const SizedBox(
-                        height: AppConstants.titleBarHeight,
-                        child: Center(child: Text('作业帖 · 兼容模式（系统窗口，关闭即退出）')),
-                      )
-                    : WindowTitleBar(
-                        isMaximized: shellState.isMaximized,
-                        isFullScreen: shellState.isFullScreen,
-                        centralBadge: centralCfg.isActive
-                            ? centralCfg.displayServiceTitle
-                            : '',
-                        customBadge: centralCfg.isActive
-                            ? centralCfg.effectivePolicy.customTitleBadge
-                            : '',
-                        onStartDrag: shellCtrl.startWindowDrag,
-                        onMinimize: shellCtrl.minimizeWindow,
-                        onToggleMaximize: shellCtrl.toggleMaximize,
-                        onClose: shellCtrl.closeWindow,
-                      ),
+                ),
               ),
             ),
 
@@ -811,9 +841,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
               right: 0,
               bottom: 0,
               child: RepaintBoundary(
-                child: ValueListenableBuilder<double?>(
-                  valueListenable: _draggingScale,
-                  builder: (context, dragScale, _) => BottomDock(
+                child: PluginOverrideHost(
+                  target: 'bottomDock',
+                  fallback: ValueListenableBuilder<double?>(
+                    valueListenable: _draggingScale,
+                    builder: (context, dragScale, _) => BottomDock(
                     fabKey: _fabKey,
                     mode: hwState.mode,
                     checkinEditing: _checkinEditing,
@@ -1002,6 +1034,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                     },
                   ),
                 ),
+              ),
               ),
             ),
           ],

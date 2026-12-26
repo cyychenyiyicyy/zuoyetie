@@ -41,7 +41,11 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
     final file = await openFile(
       acceptedTypeGroups: const <XTypeGroup>[
         XTypeGroup(
-          label: '作业帖插件清单 (manifest.json)',
+          label: '作业帖单文件插件包 (.ztp / .zytplugin)',
+          extensions: <String>['ztp', 'zytplugin', 'zip'],
+        ),
+        XTypeGroup(
+          label: '插件清单或旧版 JSON 包 (manifest.json)',
           extensions: <String>['json'],
         ),
       ],
@@ -52,15 +56,52 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
         .importFromManifest(file.path);
     if (!context.mounted) return;
     if (imported == null) {
-      showZuoyetieSnackBar(context, '导入失败：manifest.json 格式无效', isError: true);
-    } else {
-      setState(() => _expandedIds.add(imported.id));
       showZuoyetieSnackBar(
         context,
-        '已导入插件「${imported.name}」v${imported.version}',
+        '导入失败：请确认 .ztp 插件包或 manifest.json 格式有效',
+        isError: true,
+      );
+    } else {
+      setState(() => _expandedIds.add(imported.id));
+      final needConsent =
+          imported.requiresPrivilegedConsent ||
+          (imported.runtimeScript != null &&
+              imported.runtimeScript!.isNotEmpty);
+      showZuoyetieSnackBar(
+        context,
+        needConsent
+            ? '已导入插件「${imported.name}」v${imported.version}（含高级或脚本权限，请在下方确认授权）'
+            : '已导入插件「${imported.name}」v${imported.version}',
         icon: Icons.extension_rounded,
       );
     }
+  }
+
+  Future<void> _exportPluginZtp(
+    BuildContext context,
+    ZuoyetiePluginManifest plugin,
+  ) async {
+    final safeName =
+        '${plugin.id.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}-${plugin.version}.ztp';
+    final loc = await getSaveLocation(
+      suggestedName: safeName,
+      acceptedTypeGroups: const <XTypeGroup>[
+        XTypeGroup(label: '作业帖单文件插件包 (.ztp)', extensions: <String>['ztp']),
+      ],
+    );
+    if (loc == null || !context.mounted) return;
+    final destPath = loc.path.toLowerCase().endsWith('.ztp')
+        ? loc.path
+        : '${loc.path}.ztp';
+    final ok = await ref
+        .read(pluginControllerProvider.notifier)
+        .exportPluginToZtp(plugin, destPath);
+    if (!context.mounted) return;
+    showZuoyetieSnackBar(
+      context,
+      ok ? '已导出单文件插件包：$destPath' : '导出 .ztp 插件包失败',
+      isError: !ok,
+    );
   }
 
   @override
@@ -86,6 +127,12 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
     final capsuleCount = state.dockCapsules.length;
     final pageCount = state.dockPages.length;
     final btnCount = state.dockButtons.length;
+    final overrideCount = state.activeUiOverrides.length;
+    final syncProviderCount = state.syncProviders.length;
+    final hookCount = state.enabledPlugins.fold<int>(
+      0,
+      (sum, p) => sum + p.hooks.length,
+    );
     final control = hwState.db.control;
     final allowLocalPlugins =
         !control.isActive || control.effectivePolicy.allowLocalPlugins;
@@ -140,7 +187,7 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '插件可注册自定义看板卡片、底栏信息胶囊（如天气/倒计时）、底栏切页与快捷按钮。',
+                            '支持 .ztp 单文件插件包（兼容 manifest.json），开放全界面插槽与组件接管、生命周期拦截钩子、完整数据读写与自定义远程同步引擎。',
                             style: TextStyle(
                               fontSize: 13,
                               color: cs.onSurfaceVariant,
@@ -217,6 +264,27 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                       bg: cs.surfaceContainerHighest,
                       fg: cs.onSurfaceVariant,
                     ),
+                    if (hookCount > 0)
+                      _MetricChip(
+                        icon: Icons.gpp_good_outlined,
+                        label: '拦截钩子 $hookCount',
+                        bg: cs.tertiaryContainer.withValues(alpha: 0.7),
+                        fg: cs.onTertiaryContainer,
+                      ),
+                    if (overrideCount > 0)
+                      _MetricChip(
+                        icon: Icons.layers_outlined,
+                        label: '界面接管 $overrideCount',
+                        bg: cs.errorContainer.withValues(alpha: 0.7),
+                        fg: cs.onErrorContainer,
+                      ),
+                    if (syncProviderCount > 0)
+                      _MetricChip(
+                        icon: Icons.cloud_sync_outlined,
+                        label: '同步引擎 $syncProviderCount',
+                        bg: cs.primaryContainer.withValues(alpha: 0.7),
+                        fg: cs.onPrimaryContainer,
+                      ),
                   ],
                 ),
               ],
@@ -224,6 +292,61 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
           ),
         ),
         const SizedBox(height: 16),
+
+        if (state.activeUiOverrides.isNotEmpty) ...<Widget>[
+          Card(
+            elevation: 0,
+            margin: EdgeInsets.zero,
+            color: cs.tertiaryContainer.withValues(alpha: 0.45),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Icon(
+                        Icons.layers_rounded,
+                        size: 18,
+                        color: cs.onTertiaryContainer,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '当前界面组件自定义接管（${state.activeUiOverrides.length}）',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: cs.onTertiaryContainer,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: <Widget>[
+                      for (final ov in state.activeUiOverrides)
+                        InputChip(
+                          label: Text(
+                            '${kPluginUiOverrideTargetLabels[ov.spec.target] ?? ov.spec.target} ← ${ov.plugin.name}',
+                          ),
+                          onDeleted: () => unawaited(
+                            ctrl.approvePrivileged(ov.plugin, false),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
 
         // MD3 Segmented Filter Bar (wraps gracefully on narrow 900px viewports)
         Wrap(
@@ -312,6 +435,16 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                           plugin.runtimeScript != null &&
                           plugin.hasPermission('runtime:node')
                       ? (v) => unawaited(ctrl.approveNode(plugin, v))
+                      : null,
+                  onApprovePrivileged:
+                      !control.isActive &&
+                          !plugin.isBuiltin &&
+                          plugin.requiresPrivilegedConsent
+                      ? (v) => unawaited(ctrl.approvePrivileged(plugin, v))
+                      : null,
+                  onExportZtp:
+                      !kIsWeb && !plugin.isBuiltin && plugin.sourceDir != null
+                      ? () => unawaited(_exportPluginZtp(context, plugin))
                       : null,
                   isManagedByCentral: control.isActive && managed != null,
                   toggleLocked: isRequiredManaged || blockedByPolicy,
@@ -419,6 +552,8 @@ class _Md3PluginCard extends StatelessWidget {
     required this.onUpdateSetting,
     required this.onTriggerAction,
     this.onApproveNode,
+    this.onApprovePrivileged,
+    this.onExportZtp,
     this.isManagedByCentral = false,
     this.toggleLocked = false,
     this.onRemove,
@@ -433,6 +568,8 @@ class _Md3PluginCard extends StatelessWidget {
   final void Function(String key, dynamic value) onUpdateSetting;
   final ValueChanged<String> onTriggerAction;
   final ValueChanged<bool>? onApproveNode;
+  final ValueChanged<bool>? onApprovePrivileged;
+  final VoidCallback? onExportZtp;
   final bool isManagedByCentral;
   final bool toggleLocked;
   final VoidCallback? onRemove;
@@ -569,12 +706,45 @@ class _Md3PluginCard extends StatelessWidget {
                                 bg: cs.primaryContainer.withValues(alpha: 0.7),
                                 fg: cs.onPrimaryContainer,
                               ),
+                            if (plugin.hooks.isNotEmpty)
+                              _CapabilityPill(
+                                label: '${plugin.hooks.length} 生命周期钩子',
+                                bg: cs.tertiaryContainer,
+                                fg: cs.onTertiaryContainer,
+                              ),
+                            if (plugin.uiSlots.isNotEmpty)
+                              _CapabilityPill(
+                                label: '${plugin.uiSlots.length} 界面插槽',
+                                bg: cs.secondaryContainer,
+                                fg: cs.onSecondaryContainer,
+                              ),
+                            if (plugin.uiOverrides.isNotEmpty)
+                              _CapabilityPill(
+                                label: '${plugin.uiOverrides.length} 组件接管',
+                                bg: cs.errorContainer,
+                                fg: cs.onErrorContainer,
+                              ),
+                            if (plugin.syncProviders.isNotEmpty)
+                              _CapabilityPill(
+                                label: '${plugin.syncProviders.length} 远程同步',
+                                bg: cs.primaryContainer,
+                                fg: cs.onPrimaryContainer,
+                              ),
                           ],
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(width: 8),
+                  if (onExportZtp != null)
+                    IconButton(
+                      tooltip: '导出 .ztp 插件包',
+                      onPressed: onExportZtp,
+                      icon: Icon(
+                        Icons.archive_outlined,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
                   if (onRemove != null)
                     IconButton(
                       tooltip: '卸载插件',
@@ -607,6 +777,16 @@ class _Md3PluginCard extends StatelessWidget {
               subtitle: const Text('仅对可信代码开启。脚本可使用本机文件和网络。'),
               value: values['__hostNodeVersion'] == plugin.version,
               onChanged: onApproveNode,
+            ),
+          if (enabled && onApprovePrivileged != null)
+            SwitchListTile(
+              key: ValueKey<String>('plugin-approve-privileged-${plugin.id}'),
+              title: Text('允许此插件 v${plugin.version} 使用高级扩展权限'),
+              subtitle: Text(
+                '含：${plugin.sensitivePermissions.map((p) => kPluginPermissionLabels[p] ?? p).join('、')}',
+              ),
+              value: values['__hostPrivilegedVersion'] == plugin.version,
+              onChanged: onApprovePrivileged,
             ),
           if (enabled && plugin.backgroundServices.isNotEmpty)
             _ServicesPanel(plugin),

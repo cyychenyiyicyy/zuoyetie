@@ -7,7 +7,28 @@ if grep -q 'VERSION_CODENAME=buster' /etc/os-release; then
   sed -i 's|deb.debian.org/debian|archive.debian.org/debian|g; s|security.debian.org|archive.debian.org|g; /buster-updates/d' /etc/apt/sources.list
 fi
 apt-get update -qq
+# Simulate a classroom user with an older 2.0.2 user-dir migration before installing the new .deb
+useradd -m viewer
+mkdir -p /home/viewer/.local/share/zuoyetie/app /home/viewer/.local/share/zuoyetie/data /home/viewer/.local/bin /home/viewer/.local/share/applications /home/viewer/Desktop /home/viewer/.config/autostart
+printf '2.0.2' > /home/viewer/.local/share/zuoyetie/app/.version
+printf '#!/bin/sh\nexit 0\n' > /home/viewer/.local/share/zuoyetie/app/zuoyetie
+chmod +x /home/viewer/.local/share/zuoyetie/app/zuoyetie
+printf '{"version":2}' > /home/viewer/.local/share/zuoyetie/data/data.json
+ln -s /home/viewer/.local/share/zuoyetie/app/zuoyetie /home/viewer/.local/bin/zuoyetie
+printf '[Desktop Entry]\nType=Application\nName=作业帖\nExec="/home/viewer/.local/share/zuoyetie/app/zuoyetie" %%U\n' > /home/viewer/.local/share/applications/zuoyetie.desktop
+cp /home/viewer/.local/share/applications/zuoyetie.desktop /home/viewer/Desktop/作业帖.desktop
+cp /home/viewer/.local/share/applications/zuoyetie.desktop /home/viewer/.config/autostart/zuoyetie.desktop
+chown -R viewer:viewer /home/viewer
 apt-get install -y --no-install-recommends ./*.deb
+# Verify postinst cleared the stale 2.0.2 user-dir app while preserving user data!
+test ! -d /home/viewer/.local/share/zuoyetie/app
+test -s /home/viewer/.local/share/zuoyetie/data/data.json
+test ! -e /home/viewer/.local/bin/zuoyetie
+test ! -e /home/viewer/.local/share/applications/zuoyetie.desktop
+grep -Fq '/opt/zuoyetie/zuoyetie' /home/viewer/Desktop/作业帖.desktop
+grep -Fq '/opt/zuoyetie/zuoyetie' /home/viewer/.config/autostart/zuoyetie.desktop
+test -s /opt/zuoyetie/.version
+echo 'PASS deb postinst cleared stale 2.0.2 user-dir copy and preserved data'
 dpkg-query -W zuoyetie libegl1 libgles2 libgl1 libegl-mesa0 pulseaudio-utils
 for tool in parecord pactl xdg-open; do command -v "$tool"; done
 # Check the package alone before installing any graphical test fixtures.
@@ -23,7 +44,6 @@ find /opt/zuoyetie -type f \( -name zuoyetie.bin -o -name '*.so*' \) -print0 |
   done
 echo 'PASS all ELF dependencies resolved'
 apt-get install -y --no-install-recommends xvfb xauth x11-utils dbus-x11
-useradd -m viewer
 cd /home/viewer
 for mode in default software safe recovery; do
   extra=()

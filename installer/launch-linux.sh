@@ -3,9 +3,75 @@
 # the portable bundle and the /usr/bin symlink.
 set -u
 root=$(dirname -- "$(readlink -f -- "$0")")
+sys_app="/opt/zuoyetie"
 user_app="$HOME/.local/share/zuoyetie/app"
+
+_read_ver() {
+  local f="$1/.version"
+  if [[ -r "$f" ]]; then
+    tr -d ' \t\r\n' < "$f"
+  fi
+}
+
+# Returns 0 iff version $1 is strictly greater than version $2.
+_ver_gt() {
+  local a="$1" b="$2"
+  [[ -n "$a" && -n "$b" && "$a" != "$b" ]] || return 1
+  if command -v dpkg >/dev/null 2>&1; then
+    dpkg --compare-versions "$a" gt "$b"
+    return $?
+  fi
+  local top
+  top=$(printf '%s\n%s\n' "$a" "$b" | sort -V | tail -n 1)
+  [[ "$top" == "$a" ]]
+}
+
+# Clean up stale user-level desktop/bin overrides when a newer system .deb is active.
+_refresh_user_entries_for_sys() {
+  local bin_link="$HOME/.local/bin/zuoyetie"
+  if [[ -L "$bin_link" ]]; then
+    local target
+    target=$(readlink -f -- "$bin_link" 2>/dev/null || true)
+    if [[ "$target" == "$user_app/zuoyetie" ]]; then
+      rm -f -- "$bin_link" 2>/dev/null || true
+    fi
+  fi
+  local user_entry="$HOME/.local/share/applications/zuoyetie.desktop"
+  if [[ -f "$user_entry" && ! -L "$user_entry" ]] && grep -Fq "$user_app/zuoyetie" "$user_entry" 2>/dev/null; then
+    rm -f -- "$user_entry" 2>/dev/null || true
+  fi
+  local desk_file
+  for desk_file in \
+    "$HOME/Desktop/作业帖.desktop" \
+    "$HOME/Desktop/zuoyetie.desktop" \
+    "$HOME/桌面/作业帖.desktop" \
+    "$HOME/桌面/zuoyetie.desktop" \
+    "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/zuoyetie.desktop"; do
+    if [[ -f "$desk_file" && ! -L "$desk_file" ]] && grep -Fq "$user_app/zuoyetie" "$desk_file" 2>/dev/null; then
+      if [[ -r /usr/share/applications/zuoyetie.desktop ]]; then
+        cp -f /usr/share/applications/zuoyetie.desktop "$desk_file" 2>/dev/null || true
+        chmod +x "$desk_file" 2>/dev/null || true
+      fi
+    fi
+  done
+}
+
+# Respect the newer installation between system /opt/zuoyetie (.deb) and user directory.
 if [[ "$root" != "$user_app" && -x "$user_app/zuoyetie" && -f "$user_app/.version" ]]; then
-  exec "$user_app/zuoyetie" "$@"
+  sys_ver=$(_read_ver "$root")
+  user_ver=$(_read_ver "$user_app")
+  if [[ -z "$sys_ver" ]] || _ver_gt "$user_ver" "$sys_ver"; then
+    exec "$user_app/zuoyetie" "$@"
+  elif _ver_gt "$sys_ver" "$user_ver"; then
+    _refresh_user_entries_for_sys
+  fi
+elif [[ "$root" == "$user_app" && -x "$sys_app/zuoyetie" && -f "$sys_app/.version" ]]; then
+  user_ver=$(_read_ver "$user_app")
+  sys_ver=$(_read_ver "$sys_app")
+  if _ver_gt "$sys_ver" "$user_ver"; then
+    _refresh_user_entries_for_sys
+    exec "$sys_app/zuoyetie" "$@"
+  fi
 fi
 app="$root/zuoyetie.bin"
 mode=default

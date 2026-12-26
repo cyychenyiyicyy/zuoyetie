@@ -33,6 +33,7 @@ class PluginUiRenderer extends StatefulWidget {
     this.defaultTextColor,
     this.defaultAccentColor,
     this.baseFontPx,
+    this.slotVars = const <String, String>{},
   });
 
   final PluginUiNode node;
@@ -44,6 +45,7 @@ class PluginUiRenderer extends StatefulWidget {
   final Color? defaultTextColor;
   final Color? defaultAccentColor;
   final double? baseFontPx;
+  final Map<String, String> slotVars;
 
   @override
   State<PluginUiRenderer> createState() => _PluginUiRendererState();
@@ -75,6 +77,7 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
     plugin: widget.plugin,
     db: widget.db,
     activeDate: widget.activeDate,
+    slotVars: widget.slotVars,
   );
 
   void _emitAction(String actionId, Map<String, dynamic> rawParams) {

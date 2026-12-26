@@ -39,6 +39,7 @@ import 'package:zuoyetie/domain/entities/plugin_models.dart';
 import 'package:zuoyetie/domain/repositories/homework_repository.dart';
 import 'package:zuoyetie/presentation/screens/main_board_screen.dart';
 import 'package:zuoyetie/presentation/screens/mini_window_view.dart';
+import 'package:zuoyetie/presentation/widgets/dialogs/homework_editor_dialog.dart';
 import 'package:zuoyetie/presentation/widgets/dialogs/settings_dialog.dart';
 
 class _InMemoryHomeworkRepo implements HomeworkRepository {
@@ -1499,6 +1500,59 @@ void main() {
         tester,
         kSettingsPluginPage,
         '40d-v21-settings-plugin-page.png',
+      );
+
+      // 7. Settings -> Classroom -> Custom Note Presets
+      final kNotePresets = await mountScene(
+        sceneId: '41-v3-settings-note-presets',
+        size: const Size(1440, 900),
+        db: _samplePopulatedDb('light'),
+        home: const Scaffold(
+          body: Center(
+            child: SettingsDialog(
+              initialSection: SettingsSection.classroom,
+              initialSubTab: 2,
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('note-presets-settings-section')),
+        findsOneWidget,
+      );
+      await _captureToFile(
+        tester,
+        kNotePresets,
+        '41-v3-settings-note-presets.png',
+      );
+
+      // 8. Quick Add Homework -> Custom Note Input Dialog
+      final kQuickNote = await mountScene(
+        sceneId: '42-v3-quick-note-custom',
+        size: const Size(1440, 900),
+        db: _samplePopulatedDb('light'),
+        home: Scaffold(
+          body: Center(
+            child: HomeworkEditorDialog(
+              subjectId: 'math',
+              onBackToRing: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('导学案').first);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('备注与题号'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.enterText(
+        find.byKey(const ValueKey('quick-note-input')),
+        '把大题过程写规范；红笔订正',
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await _captureToFile(
+        tester,
+        kQuickNote,
+        '42-v3-quick-note-custom.png',
       );
 
       await tester.pumpWidget(const SizedBox.shrink());
