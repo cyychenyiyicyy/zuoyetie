@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../../core/constants/app_constants.dart';
@@ -45,6 +46,16 @@ class UserPrefs {
 
   List<String> get effectiveNotePresets =>
       customNotePresets ?? AppConstants.notePresets;
+
+  static List<String> normalizeNotePresets(Iterable<dynamic> values) {
+    final unique = <String>{};
+    for (final word in values.whereType<String>()) {
+      final trimmed = word.trim();
+      if (trimmed.isNotEmpty && trimmed.characters.length <= 40) unique.add(trimmed);
+      if (unique.length == 40) break;
+    }
+    return unique.toList();
+  }
 
   UserPrefs copyWith({
     String? theme,
@@ -123,19 +134,8 @@ class UserPrefs {
         mh = (mb['h'] as num).toDouble().clamp(AppConstants.miniMinHeight, 1200.0);
       }
     }
-    List<String>? customNotes;
     final rawNotes = raw['notePresets'];
-    if (rawNotes is List) {
-      final seen = <String>{};
-      customNotes = <String>[];
-      for (final item in rawNotes) {
-        final s = item.toString().trim();
-        if (s.isNotEmpty && s.length <= 40 && seen.add(s)) {
-          customNotes.add(s);
-          if (customNotes.length >= 40) break;
-        }
-      }
-    }
+    final customNotes = rawNotes is List ? normalizeNotePresets(rawNotes) : null;
     return UserPrefs(
       theme: validTheme,
       startupWindow: StartupWindow.values.firstWhere(

@@ -1990,7 +1990,7 @@ class _NotePresetsSettingsSectionState
   Future<void> _addWord(List<String> current) async {
     final word = _inputCtrl.text.trim();
     if (word.isEmpty) return;
-    if (word.length > 40) {
+    if (word.characters.length > 40) {
       showZuoyetieSnackBar(context, '备注快捷词长度不能超过 40 字', isError: true);
       return;
     }
@@ -2006,7 +2006,7 @@ class _NotePresetsSettingsSectionState
     await ref
         .read(homeworkControllerProvider.notifier)
         .setNotePresets(<String>[...current, word]);
-    _inputCtrl.clear();
+    if (mounted && _inputCtrl.text.trim() == word) _inputCtrl.clear();
   }
 
   @override

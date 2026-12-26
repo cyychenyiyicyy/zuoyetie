@@ -82,7 +82,7 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
     ZuoyetiePluginManifest plugin,
   ) async {
     final safeName =
-        '${plugin.id.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}-${plugin.version}.ztp';
+        '${plugin.id.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}-${plugin.version.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}.ztp';
     final loc = await getSaveLocation(
       suggestedName: safeName,
       acceptedTypeGroups: const <XTypeGroup>[
@@ -335,7 +335,7 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                           label: Text(
                             '${kPluginUiOverrideTargetLabels[ov.spec.target] ?? ov.spec.target} ← ${ov.plugin.name}',
                           ),
-                          onDeleted: () => unawaited(
+                          onDeleted: control.isActive ? null : () => unawaited(
                             ctrl.approvePrivileged(ov.plugin, false),
                           ),
                         ),

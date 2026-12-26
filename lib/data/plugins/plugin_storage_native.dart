@@ -22,6 +22,9 @@ String? _sanitizePluginDirName(String rawId) {
   if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
     return null;
   }
+  if (cleaned != rawId || PluginArchive.sanitizeEntryPath(cleaned) == null) {
+    return null;
+  }
   return cleaned;
 }
 
@@ -94,17 +97,57 @@ Future<void> writePluginStateJson(String pluginsDir, String content) async {
   }
 }
 
+// Validate before moving the previous installation. Restore it if activation fails.
+Future<void> _activate(
+  Directory stage,
+  Directory target,
+  ZuoyetiePluginManifest manifest,
+) async {
+  final installed = ZuoyetiePluginManifest.tryParseJson(
+    await File(p.join(stage.path, 'manifest.json')).readAsString(),
+  );
+  if (installed == null ||
+      installed.id != manifest.id ||
+      installed.version != manifest.version) {
+    throw const FormatException('插件包清单与实际清单不一致');
+  }
+  final runtime = installed.runtimeScript;
+  if (runtime != null && runtime.isNotEmpty) {
+    final rel = PluginArchive.sanitizeEntryPath(runtime);
+    if (rel == null || !await File(p.join(stage.path, rel)).exists()) {
+      throw const FormatException('插件脚本缺失');
+    }
+  }
+  final backup = Directory('${stage.path}.old');
+  if (await target.exists()) await target.rename(backup.path);
+  try {
+    await stage.rename(target.path);
+  } catch (_) {
+    if (await backup.exists()) await backup.rename(target.path);
+    rethrow;
+  }
+  if (await backup.exists()) {
+    try {
+      await backup.delete(recursive: true);
+    } on FileSystemException {
+      // A locked backup is hidden from plugin discovery.
+    }
+  }
+}
+
 /// Unified plugin importer supporting:
 /// 1. `.ztp` / `.zytplugin` / `.zip` single-file ZIP packages (ClassIsland `.cipx`-style)
 /// 2. `.ztplugin.json` single-file JSON bundles
 /// 3. `manifest.json` from a local development directory
 Future<ZuoyetiePluginManifest?> importPluginFromFile(
   String pluginsDir,
-  String filePath,
-) async {
+  String filePath, {
+  Set<String> reservedIds = const {},
+}) async {
   final file = File(filePath);
   if (!await file.exists()) return null;
   final lower = filePath.toLowerCase();
+  if (await file.length() > PluginArchive.maxArchiveBytes) return null;
   final bytes = await file.readAsBytes();
 
   // Single-file ZIP package (.ztp / .zytplugin / .zip)
@@ -112,13 +155,26 @@ Future<ZuoyetiePluginManifest?> importPluginFromFile(
       lower.endsWith('.zytplugin') ||
       lower.endsWith('.zip') ||
       PluginArchive.isZipBytes(bytes)) {
-    return importPluginFromZtpBytes(pluginsDir, bytes);
+    return importPluginFromZtpBytes(
+      pluginsDir,
+      bytes,
+      reservedIds: reservedIds,
+    );
   }
 
   // Single-file JSON bundle (.ztplugin.json) vs local manifest.json directory
   try {
     final decoded = jsonDecode(utf8.decode(bytes));
-    if (decoded is Map && decoded['manifest'] is Map) {
+    if (decoded is! Map) return null;
+    final id =
+        ((decoded['manifest'] is Map ? decoded['manifest'] : decoded)['id'] ??
+                '')
+            .toString()
+            .trim();
+    if (reservedIds.any((e) => e.toLowerCase() == id.toLowerCase())) {
+      return null;
+    }
+    if (decoded['manifest'] is Map) {
       return await installPluginFromBundle(
         pluginsDir,
         Map<String, dynamic>.from(decoded),
@@ -128,19 +184,38 @@ Future<ZuoyetiePluginManifest?> importPluginFromFile(
     return null;
   }
 
+  if (p.basename(lower) != 'manifest.json') return null;
   return importPluginFromManifest(pluginsDir, filePath);
 }
 
 /// Extracts and atomically installs a `.ztp` single-file plugin package.
 Future<ZuoyetiePluginManifest?> importPluginFromZtpBytes(
   String pluginsDir,
-  Uint8List archiveBytes,
-) async {
+  Uint8List archiveBytes, {
+  Set<String> reservedIds = const {},
+}) async {
   final Map<String, Uint8List> entries;
   try {
     entries = PluginArchive.readZip(archiveBytes);
   } catch (_) {
     return null;
+  }
+  final metaBytes = entries['package-meta.json'];
+  if (metaBytes != null) {
+    try {
+      final hashes = jsonDecode(utf8.decode(metaBytes))['filesSha256'];
+      if (hashes is! Map || hashes.length != entries.length - 1) return null;
+      for (final e in entries.entries) {
+        if (e.key == 'package-meta.json') continue;
+        final digest = await Sha256().hash(e.value);
+        final hex = digest.bytes
+            .map((b) => b.toRadixString(16).padLeft(2, '0'))
+            .join();
+        if (hashes[e.key] != hex) return null;
+      }
+    } catch (_) {
+      return null;
+    }
   }
   final manifestBytes = entries['manifest.json'];
   if (manifestBytes == null) return null;
@@ -152,7 +227,10 @@ Future<ZuoyetiePluginManifest?> importPluginFromZtpBytes(
     return null;
   }
   final parsed = ZuoyetiePluginManifest.tryParseJson(rawManifest);
-  if (parsed == null) return null;
+  if (parsed == null ||
+      reservedIds.any((e) => e.toLowerCase() == parsed.id.toLowerCase())) {
+    return null;
+  }
 
   final safeId = _sanitizePluginDirName(parsed.id);
   if (safeId == null) return null;
@@ -165,17 +243,16 @@ Future<ZuoyetiePluginManifest?> importPluginFromZtpBytes(
   if (!_isStrictChildPath(pluginsDir, targetDir.path)) return null;
 
   final stageDir = Directory(
-    p.join(
-      pluginsDir,
-      '.ztp-$safeId-${DateTime.now().microsecondsSinceEpoch}',
-    ),
+    p.join(pluginsDir, '.ztp-$safeId-${DateTime.now().microsecondsSinceEpoch}'),
   );
   await stageDir.create(recursive: true);
   try {
     for (final entry in entries.entries) {
       final rel = PluginArchive.sanitizeEntryPath(entry.key);
       if (rel == null) continue;
-      if (rel.split('/').any((seg) => seg == 'node_modules' || seg.startsWith('.'))) {
+      if (rel
+          .split('/')
+          .any((seg) => seg == 'node_modules' || seg.startsWith('.'))) {
         continue;
       }
       final outFile = File(p.join(stageDir.path, rel));
@@ -183,10 +260,7 @@ Future<ZuoyetiePluginManifest?> importPluginFromZtpBytes(
       await outFile.parent.create(recursive: true);
       await outFile.writeAsBytes(entry.value, flush: true);
     }
-    if (await targetDir.exists()) {
-      await targetDir.delete(recursive: true);
-    }
-    await stageDir.rename(targetDir.path);
+    await _activate(stageDir, targetDir, parsed);
     return ZuoyetiePluginManifest.tryParseJson(
       rawManifest,
       sourceDir: targetDir.path,
@@ -213,15 +287,18 @@ Future<Uint8List?> packPluginDirectoryToZtpBytes(String pluginDir) async {
   var totalBytes = 0;
 
   Future<void> collect(Directory dir, int depth) async {
-    if (depth > _kMaxCopyDepth) return;
+    if (depth > _kMaxCopyDepth) throw const FormatException('插件目录过深');
     await for (final entity in dir.list(followLinks: false)) {
-      if (files.length >= _kMaxCopyFiles) break;
       final base = p.basename(entity.path);
-      if (base == 'node_modules' || base.startsWith('.')) continue;
+      if (base == 'node_modules' || base == 'dist' || base.startsWith('.')) {
+        continue;
+      }
       if (entity is File) {
         final stat = await entity.stat();
-        if (stat.size > _kMaxSingleFileBytes) continue;
-        if (totalBytes + stat.size > _kMaxCopyTotalBytes) continue;
+        if (stat.size > _kMaxSingleFileBytes ||
+            totalBytes + stat.size > _kMaxCopyTotalBytes) {
+          throw const FormatException('插件文件过大');
+        }
         final rel = p
             .relative(entity.path, from: pluginDir)
             .replaceAll('\\', '/');
@@ -255,10 +332,14 @@ Future<bool> exportPluginDirectoryToZtp(
   String pluginDir,
   String destPath,
 ) async {
-  final bytes = await packPluginDirectoryToZtpBytes(pluginDir);
-  if (bytes == null) return false;
-  await File(destPath).writeAsBytes(bytes, flush: true);
-  return true;
+  try {
+    final bytes = await packPluginDirectoryToZtpBytes(pluginDir);
+    if (bytes == null) return false;
+    await File(destPath).writeAsBytes(bytes, flush: true);
+    return true;
+  } on Exception {
+    return false;
+  }
 }
 
 Future<ZuoyetiePluginManifest?> importPluginFromManifest(
@@ -301,10 +382,7 @@ Future<ZuoyetiePluginManifest?> importPluginFromManifest(
       },
     );
     await _copyDirLimited(srcDir, stageDir, depth: 0, budget: budget);
-    if (await targetDir.exists()) {
-      await targetDir.delete(recursive: true);
-    }
-    await stageDir.rename(targetDir.path);
+    await _activate(stageDir, targetDir, parsed);
     return ZuoyetiePluginManifest.tryParseJson(raw, sourceDir: targetDir.path);
   } catch (_) {
     if (await stageDir.exists()) {
@@ -349,12 +427,7 @@ Future<void> _copyDirLimited(
     } else if (entity is Directory) {
       final childDst = Directory(p.join(dst.path, base));
       await childDst.create(recursive: true);
-      await _copyDirLimited(
-        entity,
-        childDst,
-        depth: depth + 1,
-        budget: budget,
-      );
+      await _copyDirLimited(entity, childDst, depth: depth + 1, budget: budget);
     }
   }
 }
@@ -416,8 +489,12 @@ Future<ZuoyetiePluginManifest?> installPluginFromBundle(
 
     if (rawFiles is Map) {
       for (final e in rawFiles.entries) {
-        final rel = e.key.toString().replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
-        if (rel.isEmpty || rel.contains('..') || rel.startsWith('.')) continue;
+        final rel = PluginArchive.sanitizeEntryPath(e.key.toString());
+        if (rel == null ||
+            rel.split('/').any((s) => s.startsWith('.')) ||
+            writtenFiles.any((k) => k.toLowerCase() == rel.toLowerCase())) {
+          throw const FormatException('插件包路径非法或重复');
+        }
         final content = e.value?.toString() ?? '';
         final outFile = File(p.join(stageDir.path, rel));
         if (!_isStrictChildPath(stageDir.path, outFile.path)) continue;
@@ -431,10 +508,8 @@ Future<ZuoyetiePluginManifest?> installPluginFromBundle(
       final manifestBytes = utf8.encode(
         const JsonEncoder.withIndent('  ').convert(rawManifest),
       );
-      await File(p.join(stageDir.path, 'manifest.json')).writeAsBytes(
-        manifestBytes,
-        flush: true,
-      );
+      await File(p.join(stageDir.path, 'manifest.json'))
+          .writeAsBytes(manifestBytes, flush: true);
       writtenFiles.add('manifest.json');
     }
     if (bundleSha256.isNotEmpty) {
@@ -452,11 +527,11 @@ Future<ZuoyetiePluginManifest?> installPluginFromBundle(
         flush: true,
       );
     }
-    if (await targetDir.exists()) {
-      await targetDir.delete(recursive: true);
-    }
-    await stageDir.rename(targetDir.path);
-    return ZuoyetiePluginManifest.fromJson(rawManifest, sourceDir: targetDir.path);
+    await _activate(stageDir, targetDir, parsed);
+    return ZuoyetiePluginManifest.fromJson(
+      rawManifest,
+      sourceDir: targetDir.path,
+    );
   } catch (_) {
     if (await stageDir.exists()) {
       try {
@@ -478,7 +553,8 @@ Future<bool> verifyManagedPluginIntegrity(
   final safeId = _sanitizePluginDirName(pluginId);
   if (safeId == null || expectedBundleSha256.trim().isEmpty) return false;
   final targetDir = Directory(p.join(pluginsDir, safeId));
-  if (!_isStrictChildPath(pluginsDir, targetDir.path) || !await targetDir.exists()) {
+  if (!_isStrictChildPath(pluginsDir, targetDir.path) ||
+      !await targetDir.exists()) {
     return false;
   }
   final metaFile = File(p.join(targetDir.path, '.managed-meta.json'));
@@ -493,7 +569,9 @@ Future<bool> verifyManagedPluginIntegrity(
     final liveFiles = <String, String>{};
     for (final k in rawKeys) {
       final rel = k.toString().replaceAll('\\', '/');
-      if (rel.isEmpty || rel.contains('..') || rel.startsWith('/')) return false;
+      if (rel.isEmpty || rel.contains('..') || rel.startsWith('/')) {
+        return false;
+      }
       expectedRelPaths.add(rel);
       final f = File(p.join(targetDir.path, rel));
       if (!_isStrictChildPath(targetDir.path, f.path) || !await f.exists()) {
@@ -505,9 +583,14 @@ Future<bool> verifyManagedPluginIntegrity(
       }
     }
     // Reject any unexpected injected files in the managed plugin directory.
-    await for (final entity in targetDir.list(recursive: true, followLinks: false)) {
+    await for (final entity in targetDir.list(
+      recursive: true,
+      followLinks: false,
+    )) {
       if (entity is! File) continue;
-      final rel = p.relative(entity.path, from: targetDir.path).replaceAll('\\', '/');
+      final rel = p
+          .relative(entity.path, from: targetDir.path)
+          .replaceAll('\\', '/');
       if (rel == '.managed-meta.json') continue;
       if (!expectedRelPaths.contains(rel)) return false;
     }
@@ -519,7 +602,9 @@ Future<bool> verifyManagedPluginIntegrity(
       'files': liveFiles,
     });
     final digest = await Sha256().hash(utf8.encode(coreBundleJson));
-    final actualHex = digest.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final actualHex = digest.bytes
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
     return actualHex == expectedBundleSha256.trim().toLowerCase();
   } catch (_) {
     return false;
@@ -534,52 +619,47 @@ Future<PluginActionResult?> invokeNodePluginRuntime({
 }) async {
   final scriptPath = p.normalize(p.join(pluginDir, scriptRelPath));
   if (!_isStrictChildPath(pluginDir, scriptPath)) {
-    return const PluginActionResult(
-      notice: '插件脚本路径越界，已拦截执行',
-      isError: true,
-    );
+    return const PluginActionResult(notice: '插件脚本路径越界，已拦截执行', isError: true);
   }
   final scriptFile = File(scriptPath);
   if (!await scriptFile.exists()) return null;
 
   Process? proc;
   try {
-    proc = await Process.start(
-      'node',
-      <String>[scriptPath],
-      workingDirectory: pluginDir,
-    );
-    // Always drain stdout & stderr concurrently to prevent pipe buffer deadlocks.
-    final stdoutFuture = proc.stdout.transform(utf8.decoder).join();
-    final stderrFuture = proc.stderr.transform(utf8.decoder).join();
-
-    proc.stdin.write(requestJson);
-    await proc.stdin.close();
-
-    var timedOut = false;
-    final exitCode = await proc.exitCode.timeout(
-      Duration(milliseconds: timeoutMs.clamp(500, 15000)),
-      onTimeout: () {
-        timedOut = true;
-        proc?.kill();
-        return -1;
-      },
-    );
-    if (timedOut) {
-      unawaited(stdoutFuture.catchError((_) => ''));
-      unawaited(stderrFuture.catchError((_) => ''));
-      return const PluginActionResult(
-        notice: '插件脚本执行超时，已终止',
-        isError: true,
-      );
+    proc = await Process.start('node', <String>[
+      scriptPath,
+    ], workingDirectory: pluginDir);
+    // Include stdin backpressure and stream draining in the same timeout.
+    final process = proc;
+    Future<void> send() async {
+      process.stdin.add(utf8.encode(requestJson));
+      await process.stdin.close();
     }
-    final out = (await stdoutFuture).trim();
-    unawaited(stderrFuture.catchError((_) => ''));
-    if (exitCode != 0) {
+
+    final output = BytesBuilder();
+    final results = await Future.wait<dynamic>(
+      [
+        process.exitCode,
+        process.stdout.forEach((chunk) {
+          if (output.length + chunk.length > PluginArchive.maxArchiveBytes) {
+            throw const FormatException('插件返回内容过大');
+          }
+          output.add(chunk);
+        }),
+        process.stderr.drain<void>(),
+        send(),
+      ],
+      eagerError: true,
+    ).timeout(Duration(milliseconds: timeoutMs.clamp(500, 15000)));
+    if (results.first != 0) {
       return const PluginActionResult(notice: '插件脚本执行失败', isError: true);
     }
-    if (out.isEmpty) return null;
-    return PluginActionResult.fromJson(jsonDecode(out));
+    final out = jsonDecode(utf8.decode(output.takeBytes()));
+    if (out is! Map) return null;
+    return PluginActionResult.fromJson(out);
+  } on TimeoutException {
+    proc?.kill(ProcessSignal.sigkill);
+    return const PluginActionResult(notice: '插件脚本执行超时，已终止', isError: true);
   } catch (_) {
     proc?.kill();
     return null;

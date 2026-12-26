@@ -2,6 +2,24 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+// Stop while inflating, before a bad directory size can cause excess allocation.
+class _BoundedOutput extends ByteConversionSink {
+  _BoundedOutput(this.limit);
+  final int limit;
+  final bytes = BytesBuilder();
+
+  @override
+  void add(List<int> chunk) {
+    if (bytes.length + chunk.length > limit) {
+      throw const FormatException('插件包实际解压大小超过声明值');
+    }
+    bytes.add(chunk);
+  }
+
+  @override
+  void close() {}
+}
+
 /// Zero-dependency standard ZIP reader & writer for `.ztp` single-file
 /// Zuoyetie plugin packages (modeled after ClassIsland's `.cipx` format).
 ///
@@ -10,6 +28,7 @@ import 'dart:typed_data';
 class PluginArchive {
   const PluginArchive._();
 
+  static const int maxArchiveBytes = 32 * 1024 * 1024;
   static const int maxEntries = 200;
   static const int maxSingleFileBytes = 10 * 1024 * 1024;
   static const int maxTotalUncompressedBytes = 30 * 1024 * 1024;
@@ -52,7 +71,7 @@ class PluginArchive {
   /// Normalizes and validates a relative path inside a plugin archive.
   /// Returns `null` if the entry is unsafe (traversal, absolute, hidden dotfile).
   static String? sanitizeEntryPath(String rawPath) {
-    var s = rawPath.replaceAll('\\', '/').trim();
+    var s = rawPath.replaceAll('\\', '/');
     while (s.startsWith('./')) {
       s = s.substring(2);
     }
@@ -61,7 +80,15 @@ class PluginArchive {
     final parts = s.split('/');
     for (final seg in parts) {
       if (seg.isEmpty || seg == '.' || seg == '..') return null;
-      if (seg.contains('\x00')) return null;
+      if (seg.trim() != seg ||
+          seg.endsWith('.') ||
+          RegExp(r'[\x00-\x1f:<>\"|?*]').hasMatch(seg) ||
+          RegExp(
+            r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)',
+            caseSensitive: false,
+          ).hasMatch(seg)) {
+        return null;
+      }
     }
     return parts.join('/');
   }
@@ -69,7 +96,7 @@ class PluginArchive {
   /// Extracts all regular files from a standard ZIP / `.ztp` archive.
   /// Throws [FormatException] if corrupted, unsafe, or exceeding size budgets.
   static Map<String, Uint8List> readZip(Uint8List bytes) {
-    if (bytes.length < 22) {
+    if (bytes.length < 22 || bytes.length > maxArchiveBytes) {
       throw const FormatException('插件包文件不完整');
     }
     final bd = ByteData.sublistView(bytes);
@@ -97,12 +124,15 @@ class PluginArchive {
     if (entryCount > maxEntries) {
       throw const FormatException('插件包内文件数量超过上限（最多 200 个）');
     }
-    if (cdOffset + cdSize > eocdOffset) {
+    if (cdOffset + cdSize != eocdOffset ||
+        bd.getUint32(eocdOffset + 4, Endian.little) != 0 ||
+        bd.getUint16(eocdOffset + 8, Endian.little) != entryCount) {
       throw const FormatException('插件包中央目录越界');
     }
 
     final rawCodec = ZLibCodec(raw: true);
     final out = <String, Uint8List>{};
+    final names = <String>{};
     var totalUncompressed = 0;
     var cursor = cdOffset;
 
@@ -130,7 +160,6 @@ class PluginArchive {
       }
       final rawName = utf8.decode(
         bytes.sublist(nameStart, nameStart + nameLen),
-        allowMalformed: true,
       );
       cursor = nextCursor;
 
@@ -141,7 +170,7 @@ class PluginArchive {
       }
 
       final cleanPath = sanitizeEntryPath(rawName);
-      if (cleanPath == null) {
+      if (cleanPath == null || !names.add(cleanPath.toLowerCase())) {
         throw FormatException('插件包包含非法路径：$rawName');
       }
       if (uncompSize > maxSingleFileBytes) {
@@ -159,21 +188,38 @@ class PluginArchive {
       final localNameLen = bd.getUint16(localOffset + 26, Endian.little);
       final localExtraLen = bd.getUint16(localOffset + 28, Endian.little);
       final dataStart = localOffset + 30 + localNameLen + localExtraLen;
-      if (dataStart + compSize > bytes.length) {
+      if (dataStart + compSize > cdOffset ||
+          bd.getUint16(localOffset + 8, Endian.little) != method ||
+          bd.getUint16(localOffset + 6, Endian.little) != flags ||
+          utf8.decode(
+                bytes.sublist(
+                  localOffset + 30,
+                  localOffset + 30 + localNameLen,
+                ),
+              ) !=
+              rawName) {
         throw FormatException('插件包数据段截断：$cleanPath');
       }
-      final compressed = bytes.sublist(dataStart, dataStart + compSize);
+      final compressed = Uint8List.sublistView(
+        bytes,
+        dataStart,
+        dataStart + compSize,
+      );
 
       final Uint8List decoded;
       if (method == 0) {
-        decoded = Uint8List.fromList(compressed);
+        decoded = compressed;
       } else if (method == 8) {
-        decoded = Uint8List.fromList(rawCodec.decode(compressed));
+        final outBytes = _BoundedOutput(uncompSize);
+        final decoder = rawCodec.decoder.startChunkedConversion(outBytes);
+        decoder.add(compressed);
+        decoder.close();
+        decoded = outBytes.bytes.takeBytes();
       } else {
         throw FormatException('不支持的压缩方式 ($method)：$cleanPath');
       }
 
-      if (decoded.length > maxSingleFileBytes) {
+      if (decoded.length != uncompSize) {
         throw FormatException('插件包内文件 $cleanPath 解压大小超限');
       }
       if (crc32(decoded) != expectedCrc) {
@@ -210,12 +256,23 @@ class PluginArchive {
     final central = BytesBuilder(copy: false);
     final sortedKeys = files.keys.toList()..sort();
     var entryCount = 0;
+    var total = 0;
+    final names = <String>{};
 
     for (final rawKey in sortedKeys) {
       final clean = sanitizeEntryPath(rawKey);
-      if (clean == null) continue;
+      if (clean == null || !names.add(clean.toLowerCase())) {
+        throw const FormatException('插件文件名不安全或重复');
+      }
       final data = files[rawKey]!;
       final nameBytes = Uint8List.fromList(utf8.encode(clean));
+      total += data.length;
+      if (entryCount >= maxEntries ||
+          data.length > maxSingleFileBytes ||
+          total > maxTotalUncompressedBytes ||
+          nameBytes.length > 65535) {
+        throw const FormatException('插件包超出导出限制');
+      }
       final checksum = crc32(data);
       final deflated = Uint8List.fromList(rawCodec.encode(data));
       final useDeflate = deflated.length < data.length;
@@ -280,6 +337,7 @@ class PluginArchive {
     eocd.setUint16(20, 0, Endian.little);
     body.add(eocd.buffer.asUint8List());
 
+    if (body.length > maxArchiveBytes) throw const FormatException('插件包过大');
     return body.takeBytes();
   }
 }

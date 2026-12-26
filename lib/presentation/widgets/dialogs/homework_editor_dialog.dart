@@ -262,7 +262,8 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     final manual = _tabIndex == 1 || _free;
     final hwState = ref.read(homeworkControllerProvider);
     final pluginCtrl = ref.read(pluginControllerProvider.notifier);
-    final isEdit = _editing != null;
+    final editing = _editing;
+    final isEdit = editing != null;
     final beforeDecision = await pluginCtrl.runBeforeHook(
       event: isEdit ? 'homework.beforeUpdate' : 'homework.beforeAdd',
       payload: <String, dynamic>{
@@ -284,27 +285,23 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
       await showPluginHookRejectionDialog(context, beforeDecision);
       return;
     }
-    final finalBook =
-        (beforeDecision.modified['book']?.toString().trim().isNotEmpty ?? false)
-        ? beforeDecision.modified['book'].toString().trim()
-        : book;
-    final finalDetail = beforeDecision.modified.containsKey('detail')
-        ? beforeDecision.modified['detail'].toString().trim()
-        : detail;
-    final finalDue = beforeDecision.modified.containsKey('due')
-        ? beforeDecision.modified['due'].toString().trim()
-        : due;
-    final finalNote = beforeDecision.modified.containsKey('note')
-        ? beforeDecision.modified['note'].toString().trim()
-        : note;
-    final finalLesson = beforeDecision.modified.containsKey('lessonTitle')
-        ? beforeDecision.modified['lessonTitle'].toString().trim()
-        : lessonTitle;
+    if (!identical(editing, _editing) || ctrl.readOnly) return;
+    String field(String key, String fallback) {
+      final value = beforeDecision.modified[key];
+      return value is String ? value.trim() : fallback;
+    }
+    final changedBook = field('book', book);
+    final finalBook = changedBook.isEmpty ? book : changedBook;
+    final finalDetail = field('detail', detail);
+    final finalDue = field('due', due);
+    final finalNote = field('note', note);
+    final finalLesson = field('lessonTitle', lessonTitle);
 
-    if (_editing != null) {
+    if (editing != null) {
       await ctrl.updateHomework(
+        dateKey: hwState.activeDate,
         subjectId: widget.subjectId,
-        updated: _editing!.copyWith(
+        updated: editing.copyWith(
           book: finalBook,
           detail: finalDetail,
           due: finalDue,
@@ -315,6 +312,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
       );
     } else {
       await ctrl.addHomework(
+        dateKey: hwState.activeDate,
         subjectId: widget.subjectId,
         book: finalBook,
         detail: finalDetail,
@@ -324,6 +322,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
         manual: manual,
       );
     }
+    if (!mounted) return;
     final afterState = ref.read(homeworkControllerProvider);
     unawaited(
       pluginCtrl.emitAfterHook(
@@ -334,9 +333,12 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
           'detail': finalDetail,
           'due': finalDue,
           'note': finalNote,
+          'lessonTitle': finalLesson,
+          'manual': manual,
+          if (editing != null) 'itemId': editing.id,
         },
         db: afterState.db,
-        activeDate: afterState.activeDate,
+        activeDate: hwState.activeDate,
       ),
     );
     if (!mounted) return;
@@ -358,6 +360,25 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     } else {
       Navigator.pop(context);
     }
+  }
+
+  Future<void> _deleteItem(HomeworkItem item, String date) async {
+    if (!await confirmAction(context, '删除这条作业？', '${item.book} ${item.detail}', '删除') || !mounted) return;
+    final plugins = ref.read(pluginControllerProvider.notifier);
+    final ctrl = ref.read(homeworkControllerProvider.notifier);
+    final payload = {'subjectId': widget.subjectId, 'itemId': item.id, ...item.toJson()};
+    final decision = await plugins.runBeforeHook(event: 'homework.beforeDelete',
+      payload: payload, db: ref.read(homeworkControllerProvider).db, activeDate: date);
+    if (!mounted || ctrl.readOnly) return;
+    if (!decision.allow) {
+      await showPluginHookRejectionDialog(context, decision);
+      return;
+    }
+    await ctrl.deleteHomework(subjectId: widget.subjectId, itemId: item.id, dateKey: date);
+    if (!mounted) return;
+    unawaited(plugins.emitAfterHook(event: 'homework.afterDelete', payload: payload,
+        db: ref.read(homeworkControllerProvider).db, activeDate: date));
+    if (_editing?.id == item.id) _cancelEdit();
   }
 
   void _openCustom() {
@@ -2457,27 +2478,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                                 IconButton(
                                   tooltip: '删除',
                                   visualDensity: VisualDensity.compact,
-                                  onPressed: () async {
-                                    if (await confirmAction(
-                                          context,
-                                          '删除这条作业？',
-                                          '${item.book} ${item.detail}',
-                                          '删除',
-                                        ) &&
-                                        mounted) {
-                                      await ref
-                                          .read(
-                                            homeworkControllerProvider.notifier,
-                                          )
-                                          .deleteHomework(
-                                            subjectId: widget.subjectId,
-                                            itemId: item.id,
-                                          );
-                                      if (mounted && isEditingThis) {
-                                        _cancelEdit();
-                                      }
-                                    }
-                                  },
+                                  onPressed: _saving ? null : () => _deleteItem(item, ref.read(homeworkControllerProvider).activeDate),
                                   icon: Icon(
                                     Icons.delete_outline_rounded,
                                     size: 18,

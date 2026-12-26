@@ -781,8 +781,8 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
             view: Size(vw, vh),
             bindings: <String, String>{
               'date': ZuoyetieDateUtils.formatDisplay(widget.activeDate),
-              'subjects': widget.db.dayMap(widget.activeDate).length.toString(),
-              'total': widget.db.totalCountForDate(widget.activeDate).toString(),
+              if (widget.plugin.hasPermission('homework:read')) 'subjects': widget.db.dayMap(widget.activeDate).length.toString(),
+              if (widget.plugin.hasPermission('homework:read')) 'total': widget.db.totalCountForDate(widget.activeDate).toString(),
             },
           ),
         );

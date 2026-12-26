@@ -8,6 +8,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_pack.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../common/zuoyetie_snackbar.dart';
+import '../plugins/plugin_extension_host.dart';
 import 'theme_preview.dart';
 import 'theme_studio.dart';
 
@@ -244,9 +245,7 @@ class _ThemeGalleryState extends ConsumerState<ThemeGallery> {
                       onTap: disabled
                           ? null
                           : () => _run(
-                              () => ref
-                                  .read(homeworkControllerProvider.notifier)
-                                  .setTheme(pack.id),
+                              () => selectThemeWithHooks(context, ref, pack.id),
                             ),
                     ),
                   ),

@@ -1272,6 +1272,7 @@ class ZuoyetiePluginManifest {
       final hook = PluginHookSpec.fromJson(item);
       if (!validId.hasMatch(hook.id) ||
           !kPluginHookEvents.contains(hook.event) ||
+          (item['mode'] != null && item['mode'] != (hook.event.contains('.before') ? 'before' : 'after')) ||
           hooks.any((h) => h.id == hook.id)) {
         return null;
       }

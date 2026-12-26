@@ -12,6 +12,49 @@ import '../../common/modal_dialog_helper.dart';
 import '../../common/zuoyetie_snackbar.dart';
 import 'plugin_ui_renderer.dart';
 
+/// User-initiated theme changes share one hook path. Policy and plugin
+/// changes do not trigger the same hook recursively.
+Future<void> selectThemeWithHooks(
+  BuildContext context,
+  WidgetRef ref, [
+  String? id,
+]) async {
+  final hw = ref.read(homeworkControllerProvider);
+  if (hw.db.control.isActive && hw.db.control.effectivePolicy.lockTheme) return;
+  final packs = ref.read(themeLibraryProvider);
+  if (packs.isEmpty) return;
+  final current = hw.db.prefs.theme;
+  final target =
+      id ??
+      packs[(packs.indexWhere((p) => p.id == current) + 1) % packs.length].id;
+  if (target == current) return;
+  final plugins = ref.read(pluginControllerProvider.notifier);
+  final payload = {'previousTheme': current, 'theme': target};
+  final decision = await plugins.runBeforeHook(
+    event: 'theme.beforeChange',
+    payload: payload,
+    db: hw.db,
+    activeDate: hw.activeDate,
+  );
+  if (!context.mounted) return;
+  if (!decision.allow) {
+    await showPluginHookRejectionDialog(context, decision);
+    return;
+  }
+  await ref.read(homeworkControllerProvider.notifier).setTheme(target);
+  if (!context.mounted) return;
+  final after = ref.read(homeworkControllerProvider);
+  if (after.db.prefs.theme != target) return;
+  unawaited(
+    plugins.emitAfterHook(
+      event: 'theme.afterChange',
+      payload: payload,
+      db: after.db,
+      activeDate: after.activeDate,
+    ),
+  );
+}
+
 /// Shared helper to execute a plugin UI action from any slot, override, or modal.
 Future<void> dispatchPluginExtensionAction(
   BuildContext context,
@@ -156,7 +199,10 @@ Future<void> showPluginHookRejectionDialog(
     await showPluginExtensionModal(
       context,
       plugin: plugin,
-      title: decision.modalTitle ?? decision.rejectTitle ?? '${plugin.name} 已拒绝此操作',
+      title:
+          decision.modalTitle ??
+          decision.rejectTitle ??
+          '${plugin.name} 已拒绝此操作',
       body: decision.modalBody!,
     );
     return;
@@ -168,6 +214,7 @@ Future<void> showPluginHookRejectionDialog(
       key: const ValueKey('plugin-hook-rejection-dialog'),
       icon: Icon(Icons.gpp_bad_rounded, color: t.error, size: 30),
       title: Text(decision.rejectTitle ?? '操作已被插件拦截'),
+      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -270,7 +317,13 @@ class _ScopedPluginSlotHost extends ConsumerWidget {
                 ref,
                 plugin: entries[i].plugin,
                 actionId: aid,
-                params: <String, dynamic>{...params, 'slotVars': slotVars},
+                params: <String, dynamic>{
+                  ...params,
+                  'slotVars': pluginCtrl.visibleSlotVars(
+                    entries[i].plugin,
+                    slotVars,
+                  ),
+                },
               ),
             ),
           ),
@@ -359,7 +412,10 @@ class _ScopedPluginOverrideHost extends ConsumerWidget {
             ref,
             plugin: override.plugin,
             actionId: aid,
-            params: <String, dynamic>{...params, 'slotVars': slotVars},
+            params: <String, dynamic>{
+              ...params,
+              'slotVars': pluginCtrl.visibleSlotVars(override.plugin, slotVars),
+            },
           ),
         ),
       ),

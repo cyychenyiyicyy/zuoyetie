@@ -366,6 +366,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     final isPluginPage = ref.read(pluginControllerProvider).activePage != null;
     final key = event.logicalKey;
 
+    // Recovery path even when a plugin replaces the dock and title bar.
+    if (key == LogicalKeyboardKey.comma && HardwareKeyboard.instance.isControlPressed) {
+      _openSettings(initialTab: 9);
+      return KeyEventResult.handled;
+    }
     if (key == LogicalKeyboardKey.escape) {
       if (_ringOpen || _zoomPopoverOpen || _checkinEditing) {
         setState(() {
@@ -389,7 +394,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
       }
       return KeyEventResult.handled;
     } else if (key == LogicalKeyboardKey.keyD) {
-      unawaited(ctrl.cycleTheme());
+      unawaited(selectThemeWithHooks(context, ref));
       return KeyEventResult.handled;
     } else if (key == LogicalKeyboardKey.keyF ||
         key == LogicalKeyboardKey.f11) {
@@ -956,7 +961,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                         showZuoyetieSnackBar(context, '界面主题已由集控锁定');
                         return;
                       }
-                      unawaited(hwCtrl.cycleTheme());
+                      unawaited(selectThemeWithHooks(context, ref));
                     },
                     onOpenSettings: () => _openSettings(initialTab: 0),
                     onOpenSeatSettings: () => _openSettings(initialTab: 8),

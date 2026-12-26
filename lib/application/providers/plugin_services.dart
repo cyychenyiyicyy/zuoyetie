@@ -115,9 +115,17 @@ class PluginServices extends Notifier<Map<String, String>> {
         ?.notice;
   }
 
+  bool _startupSent = false;
+
   void _sync() {
     if (_closed) return;
     final reg = ref.read(pluginControllerProvider);
+    final hw = ref.read(homeworkControllerProvider);
+    if (!_startupSent && reg.loaded && hw.loaded) {
+      _startupSent = true;
+      unawaited(ref.read(pluginControllerProvider.notifier).emitAfterHook(
+          event: 'app.onStartup', payload: const {}, db: hw.db, activeDate: hw.activeDate));
+    }
     final next = <String, String>{};
     for (final i in _instances.values.toList()) {
       if (_blocked(i.plugin) != null) _stop(i);

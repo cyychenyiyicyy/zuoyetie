@@ -82,10 +82,19 @@ class PluginRepository {
   /// Atomically imports a plugin from a single-file `.ztp` package, `.ztplugin.json`
   /// bundle, or local `manifest.json` directory.
   Future<ZuoyetiePluginManifest?> importFromManifestFile(
-    String filePath,
-  ) async {
+    String filePath, {
+    Set<String> reservedIds = const {},
+  }) async {
     final dir = await pluginsDirProvider();
-    return storage_impl.importPluginFromFile(dir, filePath);
+    try {
+      return await storage_impl.importPluginFromFile(
+        dir,
+        filePath,
+        reservedIds: reservedIds,
+      );
+    } on Exception {
+      return null;
+    }
   }
 
   /// Exports a locally installed plugin directory as a single-file `.ztp` package.

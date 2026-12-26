@@ -1177,15 +1177,7 @@ class HomeworkController extends Notifier<HomeworkState> {
       );
       return;
     }
-    final seen = <String>{};
-    final cleaned = <String>[];
-    for (final raw in presets) {
-      final s = raw.trim();
-      if (s.isNotEmpty && s.length <= 40 && seen.add(s)) {
-        cleaned.add(s);
-        if (cleaned.length >= 40) break;
-      }
-    }
+    final cleaned = UserPrefs.normalizeNotePresets(presets);
     await _commit(
       state.db.copyWith(
         prefs: state.db.prefs.copyWith(customNotePresets: cleaned),
@@ -1199,14 +1191,40 @@ class HomeworkController extends Notifier<HomeworkState> {
     Map<String, dynamic> rawDays, {
     bool replaceMatchedDates = true,
   }) async {
-    final parsed = HomeworkDb.fromJson(<String, dynamic>{
-      'version': AppConstants.dbVersion,
-      'days': rawDays,
-    });
-    if (parsed.days.isEmpty) return 0;
+    if (readOnly) throw const FormatException('当前为只读模式');
+    // A partial parse followed by date replacement would silently delete the
+    // other subjects. Validate the entire response before the first write.
+    final parsed = <String, Map<String, List<HomeworkItem>>>{};
+    for (final entry in rawDays.entries) {
+      final day = entry.value;
+      if (!ZuoyetieDateUtils.isValidDateKey(entry.key) || day is! Map || day.isEmpty) {
+        throw const FormatException('同步日期或作业格式无效');
+      }
+      final subjects = <String, List<HomeworkItem>>{};
+      final seen = <String>{};
+      for (final subject in day.entries) {
+        final id = subject.key;
+        final items = subject.value;
+        if (id is! String || state.db.subject(id) == null || items is! List || items.isEmpty) {
+          throw const FormatException('同步数据含未知科目或空列表');
+        }
+        final list = <HomeworkItem>[];
+        for (final raw in items) {
+          final item = HomeworkItem.fromJson(raw);
+          if (item == null || !seen.add(item.id) || raw['id'] is! String ||
+              (raw['id'] as String).trim().isEmpty || raw['book'] is! String) {
+            throw const FormatException('同步作业内容无效或编号重复');
+          }
+          list.add(item);
+        }
+        subjects[id] = list;
+      }
+      parsed[entry.key] = subjects;
+    }
+    if (parsed.isEmpty) return 0;
     final nextDays = _cloneDays(state.db.days);
     var changedCount = 0;
-    for (final dEntry in parsed.days.entries) {
+    for (final dEntry in parsed.entries) {
       if (replaceMatchedDates) {
         nextDays[dEntry.key] = <String, List<HomeworkItem>>{
           for (final sEntry in dEntry.value.entries)
@@ -1235,6 +1253,7 @@ class HomeworkController extends Notifier<HomeworkState> {
       }
     }
     await _commit(state.db.copyWith(days: nextDays), triggerSync: false);
+    if (ref.mounted) _scheduleAiOrderRefresh();
     return changedCount;
   }
 

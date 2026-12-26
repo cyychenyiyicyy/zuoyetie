@@ -16,6 +16,7 @@ import 'package:zuoyetie/core/theme/theme_pack.dart';
 import 'package:zuoyetie/data/plugins/plugin_archive.dart';
 import 'package:zuoyetie/data/plugins/plugin_repository.dart';
 import 'package:zuoyetie/data/plugins/plugin_storage_native.dart';
+import 'package:zuoyetie/domain/entities/central_control_models.dart';
 import 'package:zuoyetie/domain/entities/homework_db.dart';
 import 'package:zuoyetie/domain/entities/plugin_models.dart';
 import 'package:zuoyetie/domain/repositories/homework_repository.dart';
@@ -101,6 +102,301 @@ Uint8List _makeTinyPng() => base64Decode(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => ThemePack.loadBundled(rootBundle));
+
+  test('Note presets use the same visible-character limit as the editor', () {
+    final max = '🚀' * 40;
+    expect(
+      UserPrefs.fromJson({
+        'notePresets': [null, true, 2, '   ', max, '$max!'],
+      }).customNotePresets,
+      [max],
+    );
+    expect(
+      UserPrefs.fromJson({'notePresets': <String>[]}).effectiveNotePresets,
+      isEmpty,
+    );
+    expect(
+      UserPrefs.normalizeNotePresets(List.generate(50, (i) => 'word$i')),
+      hasLength(40),
+    );
+  });
+
+  test('ZIP rejects bad CRC, sizes, local names and platform aliases', () {
+    final zip = PluginArchive.writeZip({'manifest.json': Uint8List(2048)});
+    final bd = ByteData.sublistView(zip);
+    final cd = bd.getUint32(zip.length - 6, Endian.little);
+    for (final offset in [30, cd + 16, cd + 25]) {
+      final bad = Uint8List.fromList(zip);
+      bad[offset] ^= 8;
+      expect(() => PluginArchive.readZip(bad), throwsFormatException);
+    }
+    for (final name in [
+      'aux.txt',
+      'dir/file:stream',
+      'dir/.. /file',
+      'folder./file',
+    ]) {
+      expect(PluginArchive.sanitizeEntryPath(name), isNull);
+    }
+    expect(
+      () => PluginArchive.writeZip({'a': Uint8List(0), 'A': Uint8List(0)}),
+      throwsFormatException,
+    );
+    expect(
+      () => PluginArchive.writeZip({
+        for (var i = 0; i <= 200; i++) 'file$i': Uint8List(0),
+      }),
+      throwsFormatException,
+    );
+  });
+
+  test(
+    'Bad plugin metadata or missing runtime leaves the old installation intact',
+    () async {
+      final root = await Directory.systemTemp.createTemp('zyt-stage-');
+      addTearDown(() => root.delete(recursive: true));
+      Uint8List jsonBytes(Object value) =>
+          Uint8List.fromList(utf8.encode(jsonEncode(value)));
+      const good = {'id': 'org.stage', 'name': 'demo', 'version': '1.0.0'};
+      final files = {'manifest.json': jsonBytes(good)};
+      final archive = PluginArchive.writeZip(files);
+      expect(
+        await importPluginFromZtpBytes(
+          root.path,
+          archive,
+          reservedIds: {'org.stage'},
+        ),
+        isNull,
+      );
+      expect(await importPluginFromZtpBytes(root.path, archive), isNotNull);
+      for (final invalid in [
+        {
+          ...files,
+          'package-meta.json': jsonBytes({
+            'filesSha256': {'manifest.json': 'invalid'},
+          }),
+        },
+        {
+          'manifest.json': jsonBytes({
+            ...good,
+            'version': '2.0.0',
+            'runtimeScript': 'missing.js',
+          }),
+        },
+      ]) {
+        expect(
+          await importPluginFromZtpBytes(
+            root.path,
+            PluginArchive.writeZip(invalid),
+          ),
+          isNull,
+        );
+        expect((await scanPluginsDirectory(root.path)).single.version, '1.0.0');
+      }
+    },
+  );
+
+  test('Plugin synchronization handles custom subjects and rejects partial replacement', () async {
+    final db = HomeworkDb.fromJson({
+      'subjects': [
+        {'id': 'custom-art', 'name': '美术'},
+      ],
+    });
+    final container = ProviderContainer(
+      overrides: [homeworkRepositoryProvider.overrideWithValue(_MemHwRepo(db))],
+    );
+    addTearDown(container.dispose);
+    final hw = container.read(homeworkControllerProvider.notifier);
+    await Future<void>.delayed(Duration.zero);
+    const day = '2026-12-26';
+    const items = [
+      {'id': 'drawing', 'book': '画画'},
+    ];
+    expect(
+      await hw.applyPluginSyncedDays({
+        day: {'custom-art': items},
+      }),
+      1,
+    );
+    await hw.applyPluginSyncedDays({
+      day: {
+        'english': [
+          {'id': 'a', 'book': 'English'},
+        ],
+      },
+    }, replaceMatchedDates: false);
+    final saved = container.read(homeworkControllerProvider).db;
+    expect(saved.itemsFor(day, 'custom-art').single.book, '画画');
+    expect(saved.itemsFor(day, 'english').single.id, 'a');
+    for (final invalid in [
+      {'custom-art': items, 'unknown': items},
+      {
+        'english': [...items, ...items],
+      },
+      {
+        'english': [
+          {'book': 'missing id'},
+        ],
+      },
+      {'english': <Map<String, String>>[]},
+    ]) {
+      await expectLater(
+        hw.applyPluginSyncedDays({day: invalid}),
+        throwsFormatException,
+      );
+      expect(container.read(homeworkControllerProvider).db, same(saved));
+    }
+  });
+
+  test('Managed UI approval requires a matching deployment even after local approval', () {
+    final plugin = ZuoyetiePluginManifest.fromJson({
+      'id': 'org.ui',
+      'name': 'UI',
+      'version': '1.0.0',
+      'permissions': ['ui:override'],
+      'uiOverrides': [
+        {
+          'id': 'empty',
+          'target': 'boardEmpty',
+          'body': {'type': 'text', 'text': 'UI'},
+        },
+      ],
+    })!;
+    const control = CentralControlConfig(
+      enrolled: true,
+      serverUrl: 'https://example.invalid',
+      deviceToken: 'mock',
+      managedPlugins: [
+        ManagedPluginDirective(
+          id: 'org.ui',
+          name: 'UI',
+          version: '1.0.0',
+          sha256: 'installed',
+          mode: 'required',
+          downloadUrl: '',
+          permissions: ['ui:override'],
+        ),
+      ],
+    );
+    final state = PluginRegistryState(
+      plugins: [plugin],
+      control: control,
+      settingsMap: const {
+        'org.ui': {'__hostPrivilegedVersion': '1.0.0'},
+      },
+    );
+    expect(state.activeUiOverrides, isEmpty);
+    final approved = state.copyWith(
+      control: control.copyWith(
+        installedManagedPluginShas: const {'org.ui': 'installed'},
+      ),
+    );
+    expect(approved.activeUiOverrides, hasLength(1));
+  });
+
+  test(
+    'Sync payload is scoped, honors hooks and cannot write after revocation',
+    () async {
+      final p = ZuoyetiePluginManifest.fromJson({
+        'id': 'org.sync',
+        'name': 'Sync',
+        'version': '1.0.0',
+        'runtimeScript': 'sync.js',
+        'permissions': [
+          'runtime:node',
+          'network:fetch',
+          'homework:read',
+          'homework:write',
+          'hooks:intercept',
+          'sync:provider',
+        ],
+        'syncProviders': [
+          {'id': 'cloud', 'name': 'cloud'},
+        ],
+        'hooks': [
+          {'id': 'before', 'event': 'sync.beforePush'},
+          {'id': 'after', 'event': 'sync.afterPush'},
+        ],
+      })!;
+      late PluginController ctrl;
+      final events = <String>[];
+      var reject = true;
+      final repo = _StubPluginRepo(
+        diskPlugins: [p],
+        onInvoke: (plugin, action, payload, event) async {
+          events.add(event ?? action);
+          if (event == 'sync.beforePush') {
+            return PluginActionResult(allow: !reject);
+          }
+          if (action == 'sync.push') {
+            final snapshot = payload['params']['snapshot'] as Map;
+            expect(
+              snapshot.keys,
+              unorderedEquals(['version', 'days', '_exportedAt']),
+            );
+          }
+          if (action == 'sync.pull') {
+            await ctrl.approvePrivileged(p, false);
+            return const PluginActionResult(
+              syncResult: {
+                'days': {
+                  '2026-12-26': {
+                    'english': [
+                      {'id': 'id', 'book': 'book'},
+                    ],
+                  },
+                },
+              },
+            );
+          }
+          return const PluginActionResult();
+        },
+      );
+      final container = ProviderContainer(
+        overrides: [
+          homeworkRepositoryProvider.overrideWithValue(
+            _MemHwRepo(const HomeworkDb()),
+          ),
+          pluginRepositoryProvider.overrideWithValue(repo),
+        ],
+      );
+      addTearDown(container.dispose);
+      ctrl = container.read(pluginControllerProvider.notifier);
+      await ctrl.reload();
+      await ctrl.approveNode(p, true);
+      await ctrl.approvePrivileged(p, true);
+      final entry = container
+          .read(pluginControllerProvider)
+          .syncProviders
+          .single;
+      Future<PluginActionResult> run(String op) => ctrl.runSyncProvider(
+        entry: entry,
+        operation: op,
+        db: container.read(homeworkControllerProvider).db,
+        activeDate: '2026-12-26',
+      );
+      expect((await run('push')).isError, isTrue);
+      expect(events, ['sync.beforePush']);
+      reject = false;
+      events.clear();
+      expect((await run('push')).isError, isFalse);
+      expect(events, ['sync.beforePush', 'sync.push', 'sync.afterPush']);
+      expect((await run('pull')).isError, isTrue);
+      expect(container.read(homeworkControllerProvider).db.days, isEmpty);
+      final noRead = ZuoyetiePluginManifest.fromJson({
+        'id': 'org.slot',
+        'name': 'slot',
+        'permissions': ['ui:slots'],
+      })!;
+      expect(
+        ctrl.visibleSlotVars(noRead, {
+          'itemsText': 'private',
+          'book': 'private',
+        }),
+        isEmpty,
+      );
+    },
+  );
 
   group('Quick-add custom note & customizable note quick presets', () {
     test('UserPrefs serializes and restores custom note presets cleanly', () {
