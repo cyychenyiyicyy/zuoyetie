@@ -1,9 +1,9 @@
 ---
 name: zuoyetie-plugin-dev
-description: Build, validate, and package Material Design 3 plugins for Zuoyetie (作业帖) Classroom Homework Board & Central Control using @zuoyetie/plugin-sdk v2. Use when a user asks to create, edit, debug, or deploy a Zuoyetie plugin (dock pages, live dock capsules, quick buttons, checklists, timetables, countdowns, read-only homework/check-in analytics, or Node.js runtimes).
+description: Build, validate, and package Material Design 3 plugins for Zuoyetie (作业帖) Classroom Homework Board & Central Control using @zuoyetie/plugin-sdk v3. Use when a user asks to create, edit, debug, or deploy a Zuoyetie plugin (dock pages, live dock capsules, quick buttons, checklists, timetables, countdowns, read-only homework/check-in analytics, or Node.js runtimes).
 ---
 
-# Zuoyetie (作业帖) Plugin Development Skill (v2.0)
+# Zuoyetie (作业帖) Plugin Development Skill (v3.0)
 
 You are building a plugin for **作业帖 (Zuoyetie)** — a cross-platform classroom homework board with Material Design 3 (MD3) theming and Central Control remote plugin distribution.
 
@@ -12,9 +12,9 @@ You are building a plugin for **作业帖 (Zuoyetie)** — a cross-platform clas
 2. **Strict Minimal-Privilege Permissions**: Declare ONLY the permissions the plugin actually uses in `manifest.json -> permissions` (`references/permissions.md`).
    - Empty `permissions: []` means **deny all** (never wildcard).
    - Both runtime actions AND declarative UI components (`homeworkSummary`, `checkinSummary`, `checkboxList`) enforce permissions at runtime.
-   - **Homework & check-in data are strictly READ-ONLY** (`homework:read` gives active date + recent multi-day items + subject display names; `checkin:read` gives leave/missing/registered stats). Writing homework or check-in records from plugins is intentionally disabled.
-3. **Declarative-Only Default Under Central Control**: Pure declarative manifests work everywhere with zero runtime dependencies and are allowed by default when pushed from Central Control. Optional zero-dependency Node.js ESM `runtime.mjs` scripts (`runtime:node` permission, 4-second hard timeout) require BOTH Central Control policy `allowNodePlugins: true` AND explicit admin per-plugin approval.
-4. **Central Control Ready & Signed**: Every valid plugin packs into both `dist/manifest.json` (local desktop import) and `dist/<id>-<version>.ztplugin.json` (single-file bundle with SHA-256). Central Control servers sign plugin directives with Ed25519 and desktop clients verify both signature and SHA-256 before installing.
+   - Standard analytics need only homework:read or checkin:read. Request write access only for an explicit editing feature. The host requires per-version approval for sensitive operations.
+3. **Declarative-Only Default Under Central Control**: Pure declarative manifests work everywhere with zero runtime dependencies and are allowed by default when pushed from Central Control. Optional zero-dependency Node.js ESM `runtime.mjs` scripts (`runtime:node` permission, 6-second action timeout) require BOTH Central Control policy `allowNodePlugins: true` AND explicit admin per-plugin approval.
+4. **Central Control Ready & Signed**: Every valid plugin packs into both `dist/<id>-<version>.ztp` (local desktop import) and `dist/<id>-<version>.ztplugin.json` (single-file bundle with SHA-256). Central Control servers sign plugin directives with Ed25519 and desktop clients verify both signature and SHA-256 before installing.
 5. **Licensing Freedom (GPLv3 §7 Plugin Exception)**: `@zuoyetie/plugin-sdk` is MIT-licensed. Plugins interacting with Zuoyetie strictly through the plugin manifest/runtime interface are covered by Zuoyetie's GPL-3.0 §7 Plugin Exception and may use any license (open-source or closed-source).
 
 ## Step-by-Step Workflow
@@ -55,9 +55,9 @@ Use built-in template placeholders inside any string prop (no runtime script nee
 
 ### Step 4: Add Optional Node.js Runtime (`runtime.mjs`)
 Only when built-in actions (`copySummary`, `notify`, `setStorage`, `incrementStorage`, `toggleChecklistItem`, `resetStorage`, `navigateDate`, `openPage`, `switchToBoard`, `openModal`) are not enough:
-- Add `"runtime:node"` to `permissions` and `"runtimeScript": "runtime.mjs"` to `manifest.json`.
+- Add `"runtime:node"` and `"network:fetch"` to `permissions` and `"runtimeScript": "runtime.mjs"` to `manifest.json`.
 - Read JSON from `stdin` and print a single JSON `PluginActionResult` object to `stdout` (see `references/runtime-api.md`).
-- Keep `runtime.mjs` zero-dependency ESM (only `node:*` built-ins) and fast (< 4 seconds hard timeout).
+- Keep `runtime.mjs` zero-dependency ESM (only `node:*` built-ins) and fast (< 6 seconds for ordinary actions).
 - Remember: under Central Control, Node runtimes are blocked by default until an administrator explicitly approves the plugin AND enables `allowNodePlugins`. Prefer pure declarative manifests whenever possible!
 
 ### Step 5: Validate, Smoke-Test & Pack (Mandatory Before Delivering!)
@@ -69,9 +69,9 @@ node plugins-sdk/scripts/pack-plugin.mjs <plugin-dir>
 Verify:
 1. Validator exits `0` with zero `FAIL` lines.
 2. Zero emoji glyphs in `manifest.json` (use icon tokens like `rocket`, `schedule`, `checklist`, `analytics`, `sparkle`).
-3. Both `dist/manifest.json` (local desktop import) and `dist/<id>-<version>.ztplugin.json` (Central Control upload) were generated cleanly.
+3. Both `dist/<id>-<version>.ztp` (local desktop import) and `dist/<id>-<version>.ztplugin.json` (Central Control upload) were generated cleanly.
 
 ## Reference Files
 - [components.md](references/components.md) — All 28+ MD3 UI DSL components, props, and icon tokens
-- [permissions.md](references/permissions.md) — All 17 permissions, strict enforcement rules, built-in actions, and template variables
+- [permissions.md](references/permissions.md) — All 28 permissions, strict enforcement rules, built-in actions, and template variables
 - [runtime-api.md](references/runtime-api.md) — Node.js `runtime.mjs` stdin/stdout protocol (multi-date read-only homework, subject names, check-in summary, dynamic UI)

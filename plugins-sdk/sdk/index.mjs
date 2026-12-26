@@ -2,6 +2,7 @@
  * @zuoyetie/plugin-sdk v3.0.0 — Zero-dependency ESM runtime, manifest validator & .ztp archive helpers.
  */
 import zlib from 'node:zlib';
+import { createHash } from 'node:crypto';
 
 export const PERMISSIONS = Object.freeze([
   'homework:read',
@@ -228,7 +229,7 @@ export function validateManifest(manifest) {
   if (typeof manifest.name !== 'string' || !manifest.name.trim()) {
     errors.push('Missing required "name"');
   }
-  if (typeof manifest.version !== 'string' || !/^\d+\.\d+\.\d+/.test(manifest.version)) {
+  if (typeof manifest.version !== 'string' || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(manifest.version)) {
     errors.push('Invalid "version": expected semver like "1.0.0"');
   }
   if (manifest.icon && !ICON_SET.has(manifest.icon)) {
@@ -346,7 +347,8 @@ export function validateManifest(manifest) {
     if (typeof hook.event !== 'string' || !HOOK_EVENT_SET.has(hook.event)) {
       errors.push(`hooks.${hook.id}: unknown event "${hook.event}"`);
     }
-    const mode = hook.mode || (String(hook.event || '').includes('.before') ? 'before' : 'after');
+    const mode = String(hook.event || '').includes('.before') ? 'before' : 'after';
+    if (hook.mode !== undefined && hook.mode !== mode) errors.push('Hook phase does not match its event');
     if (mode === 'before' && !permSet.has('hooks:intercept')) {
       errors.push(`hooks.${hook.id}: before hook requires "hooks:intercept" permission`);
     }
@@ -375,6 +377,10 @@ export function validateManifest(manifest) {
   });
   checkEntries('syncProviders', 4, (sp) => {
     if (!permSet.has('sync:provider')) errors.push('syncProviders requires "sync:provider" permission');
+    if (sp.settingKeys !== undefined && (!Array.isArray(sp.settingKeys) ||
+        sp.settingKeys.some(k => !Array.isArray(manifest.settings) || !manifest.settings.some(s => s.key === k)))) {
+      errors.push('Unknown sync provider setting key');
+    }
     if (typeof sp.name !== 'string' || !sp.name.trim()) errors.push(`syncProviders.${sp.id}: name is required`);
   });
   if (Array.isArray(manifest.settings)) {
@@ -412,16 +418,36 @@ function crc32(buf) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
+function zipBudget() {
+  const names = new Set();
+  let total = 0;
+  return (name, size) => {
+    const clean = name.replace(/\\/g, '/').replace(/^(\.\/)+/, '');
+    const key = clean.toLowerCase();
+    if (names.has(key) || Buffer.byteLength(clean) > 65535 ||
+        clean.split('/').some(seg => !seg || seg.trim() !== seg || seg.endsWith('.') ||
+          /[\x00-\x1f:<>"|?*]/.test(seg) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(seg))) {
+      throw new Error('Unsafe or duplicate archive path: ' + name);
+    }
+    names.add(key);
+    total += size;
+    if (names.size > 200 || size > 10 * 1024 * 1024 || total > 30 * 1024 * 1024) {
+      throw new Error('Plugin archive exceeds size or entry limits');
+    }
+    return clean;
+  };
+}
+
 export function writeZipBuffer(entriesMap) {
+  const check = zipBudget();
   const keys = Object.keys(entriesMap).sort();
   const bodyChunks = [];
   const cdChunks = [];
   let offset = 0;
   let count = 0;
   for (const name of keys) {
-    const clean = name.replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!clean || clean.includes('..')) continue;
     const raw = Buffer.isBuffer(entriesMap[name]) ? entriesMap[name] : Buffer.from(entriesMap[name]);
+    const clean = check(name, raw.length);
     const nameBuf = Buffer.from(clean, 'utf8');
     const crc = crc32(raw);
     const deflated = zlib.deflateRawSync(raw);
@@ -492,10 +518,18 @@ export function readZipBuffer(buf) {
   const count = buf.readUInt16LE(eocd + 10);
   const cdSize = buf.readUInt32LE(eocd + 12);
   const cdOffset = buf.readUInt32LE(eocd + 16);
-  const out = {};
+  if (buf.length > 32 * 1024 * 1024 || count > 200 || cdOffset + cdSize !== eocd ||
+      buf.readUInt32LE(eocd + 4) !== 0 || buf.readUInt16LE(eocd + 8) !== count) {
+    throw new Error('Invalid archive size or directory');
+  }
+  const check = zipBudget();
+  const out = Object.create(null);
   let cursor = cdOffset;
   for (let i = 0; i < count; i++) {
     if (buf.readUInt32LE(cursor) !== 0x02014b50) throw new Error('Invalid central directory header');
+    const flags = buf.readUInt16LE(cursor + 8);
+    if (flags & 1) throw new Error('Encrypted ZIP entries not supported');
+    const size = buf.readUInt32LE(cursor + 24);
     const method = buf.readUInt16LE(cursor + 10);
     const expectedCrc = buf.readUInt32LE(cursor + 16);
     const compSize = buf.readUInt32LE(cursor + 20);
@@ -506,17 +540,38 @@ export function readZipBuffer(buf) {
     const rawName = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString('utf8');
     cursor += 46 + nameLen + extraLen + commentLen;
     if (rawName.endsWith('/')) continue;
-    const clean = rawName.replace(/\\/g, '/').replace(/^\.\//, '');
-    if (!clean || clean.startsWith('/') || clean.split('/').includes('..')) {
-      throw new Error(`Unsafe archive path: ${rawName}`);
+    const clean = check(rawName, size);
+    if (cursor > eocd || buf.readUInt32LE(localOffset) !== 0x04034b50 ||
+        buf.readUInt16LE(localOffset + 6) !== flags || buf.readUInt16LE(localOffset + 8) !== method) {
+      throw new Error('Invalid local ZIP header');
     }
     const lNameLen = buf.readUInt16LE(localOffset + 26);
     const lExtraLen = buf.readUInt16LE(localOffset + 28);
     const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+    if (dataStart + compSize > cdOffset ||
+        buf.subarray(localOffset + 30, localOffset + 30 + lNameLen).toString('utf8') !== rawName) {
+      throw new Error('Invalid local file range or name');
+    }
     const comp = buf.subarray(dataStart, dataStart + compSize);
-    const raw = method === 0 ? Buffer.from(comp) : method === 8 ? zlib.inflateRawSync(comp) : (() => { throw new Error(`Unsupported compression method ${method}`); })();
-    if (crc32(raw) !== expectedCrc) throw new Error(`CRC32 mismatch for ${clean}`);
+    const raw = method === 0 ? Buffer.from(comp) : method === 8 ? zlib.inflateRawSync(comp, { maxOutputLength: Math.max(1, size) }) : (() => { throw new Error(`Unsupported compression method ${method}`); })();
+    if (raw.length !== size || crc32(raw) !== expectedCrc) throw new Error(`CRC32 mismatch for ${clean}`);
     out[clean] = raw;
   }
-  return out;
+  const keys = Object.keys(out);
+  const prefix = keys[0]?.split('/')[0] + '/';
+  if (!out['manifest.json'] && out[prefix + 'manifest.json'] && keys.every(k => k.startsWith(prefix))) {
+    return validateHashes(Object.fromEntries(keys.map(k => [k.slice(prefix.length), out[k]])));
+  }
+  return validateHashes(out);
+}
+
+function validateHashes(files) {
+  if (!files['package-meta.json']) return files;
+  const hashes = JSON.parse(files['package-meta.json'].toString('utf8')).filesSha256;
+  const keys = Object.keys(files).filter(k => k !== 'package-meta.json');
+  if (!hashes || Object.keys(hashes).length !== keys.length ||
+      keys.some(k => hashes[k] !== createHash('sha256').update(files[k]).digest('hex'))) {
+    throw new Error('Plugin package metadata mismatch');
+  }
+  return files;
 }

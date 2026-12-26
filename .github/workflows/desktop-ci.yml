@@ -40,6 +40,11 @@ jobs:
       - run: node tool/verify_project.cjs
       - run: node --test companions/server/test.mjs
       - run: node plugins-sdk/scripts/validate-plugin.mjs plugins-sdk/examples/study-sprint plugins-sdk/examples/class-schedule plugins-sdk/examples/homework-stats plugins-sdk/examples/study-clock plugins-sdk/examples/custom-board-card --smoke
+      - run: node --test plugins-sdk/scripts/archive.test.mjs
+      - name: Package and validate a plugin archive
+        run: |
+          node plugins-sdk/scripts/pack-plugin.mjs plugins-sdk/examples/study-sprint --out "$RUNNER_TEMP/ztp"
+          node plugins-sdk/scripts/validate-plugin.mjs "$RUNNER_TEMP"/ztp/*.ztp --smoke
       - run: node installer/handoff-test.cjs
       - run: bash installer/launcher-test.sh
       - name: Verify release signing key matches embedded k2 public key
@@ -202,57 +207,17 @@ jobs:
           #!/bin/sh
           set -e
           if [ "$1" != "configure" ]; then exit 0; fi
-          deb_ver=""
-          [ -r /opt/zuoyetie/.version ] && deb_ver=$(tr -d ' \t\r\n' < /opt/zuoyetie/.version)
-          [ -n "$deb_ver" ] || exit 0
-          clean_home() {
-            home_dir="$1"
-            [ -n "$home_dir" ] && [ -d "$home_dir" ] && [ ! -L "$home_dir" ] || return 0
-            uapp="$home_dir/.local/share/zuoyetie/app"
-            ver_file="$uapp/.version"
-            [ -f "$ver_file" ] && [ ! -L "$ver_file" ] && [ ! -L "$uapp" ] || return 0
-            uver=$(tr -d ' \t\r\n' < "$ver_file" 2>/dev/null || true)
-            [ -n "$uver" ] || return 0
-            if dpkg --compare-versions "$uver" lt "$deb_ver" 2>/dev/null; then
-              rm -rf -- "$uapp" "$home_dir/.local/share/zuoyetie/app.prev" 2>/dev/null || true
-              bin_link="$home_dir/.local/bin/zuoyetie"
-              if [ -L "$bin_link" ]; then
-                target=$(readlink -f -- "$bin_link" 2>/dev/null || true)
-                [ "$target" != "$uapp/zuoyetie" ] || rm -f -- "$bin_link" 2>/dev/null || true
-              fi
-              app_entry="$home_dir/.local/share/applications/zuoyetie.desktop"
-              if [ -f "$app_entry" ] && [ ! -L "$app_entry" ] && grep -Fq "$uapp/zuoyetie" "$app_entry" 2>/dev/null; then
-                rm -f -- "$app_entry" 2>/dev/null || true
-              fi
-              for df in \
-                "$home_dir/Desktop/作业帖.desktop" \
-                "$home_dir/Desktop/zuoyetie.desktop" \
-                "$home_dir/桌面/作业帖.desktop" \
-                "$home_dir/桌面/zuoyetie.desktop" \
-                "$home_dir/.config/autostart/zuoyetie.desktop"; do
-                if [ -f "$df" ] && [ ! -L "$df" ] && grep -Fq "$uapp/zuoyetie" "$df" 2>/dev/null; then
-                  if [ -r /usr/share/applications/zuoyetie.desktop ]; then
-                    owner=$(stat -c '%u:%g' "$df" 2>/dev/null || true)
-                    cp -f /usr/share/applications/zuoyetie.desktop "$df" 2>/dev/null || true
-                    chmod +x "$df" 2>/dev/null || true
-                    [ -z "$owner" ] || chown "$owner" "$df" 2>/dev/null || true
-                  fi
-                fi
-              done
-            fi
-          }
-          if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
-            sudo_home=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6 || true)
-            clean_home "$sudo_home"
-          fi
-          if command -v getent >/dev/null 2>&1; then
-            getent passwd | awk -F: '$3 >= 1000 && $3 < 65534 { print $6 }' | while IFS= read -r h; do
-              clean_home "$h"
-            done
-          fi
+          # Never read, delete or rewrite files in a user's home as root.
+          getent passwd | while IFS=: read -r account _ uid _ _ home _; do
+            [ "$uid" -ge 1000 ] && [ "$uid" -lt 65534 ] || continue
+            [ -n "$home" ] && [ "$home" != / ] || continue
+            runuser -u "$account" -- env HOME="$home" /usr/lib/zuoyetie/migrate-user </dev/null ||
+              echo "zuoyetie: could not migrate shortcuts for $account" >&2
+          done
           exit 0
           POSTINST
           chmod 755 "$PKG/DEBIAN/postinst"
+          install -Dm755 installer/deb-migrate-user.sh "$PKG/usr/lib/zuoyetie/migrate-user"
           mkdir -p build/distribution
           OUT_VER="$VER"
           if [ "$GITHUB_REF" = refs/heads/feature/card-studio ]; then
@@ -373,6 +338,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/download-artifact@v6
         with:
           path: artifacts
@@ -390,7 +356,7 @@ jobs:
           grep -Fq "version: $ver+" pubspec.yaml
           grep -Fq "appVersion = '$ver'" lib/core/constants/app_constants.dart
           (cd artifacts/Linux && sha256sum -c *.sha256)
-          (cd artifacts/Windows && tr -d '\r' < "Zuoyetie-$ver-Setup-x64.exe.sha256" | sha256sum -c -)
+          (cd artifacts/Windows && cat *.sha256 | tr -d '\r' | sha256sum -c -)
           ui="Zuoyetie-$ver-ui-screenshots.zip"
           zip -j "$ui" artifacts/UI/*.png
           gh release create "$tag" --verify-tag --latest --notes-file RELEASE_NOTES.md \
@@ -414,7 +380,7 @@ jobs:
           ver="${tag#v}"
           ui="Zuoyetie-$ver-ui-screenshots.zip"
           remote="https://${GITEE_OWNER}:${GITEE_TOKEN}@gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
-          git push "$remote" "HEAD:refs/tags/$tag"
+          git push "$remote" "refs/tags/$tag:refs/tags/$tag"
           node tool/sync-gitee-release.cjs \
             --tag "$tag" \
             --name "作业帖 Zuoyetie $tag" \

@@ -53,9 +53,11 @@ jobs:
           set -euo pipefail
           remote="https://${GITEE_OWNER}:${GITEE_TOKEN}@gitee.com/${GITEE_OWNER}/${GITEE_REPO}.git"
           if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
-            git push --force "$remote" "HEAD:${GITHUB_REF}"
+            source=HEAD
+            if [[ "$GITHUB_REF" == refs/tags/* ]]; then source="$GITHUB_REF"; fi
+            git push "$remote" "$source:$GITHUB_REF"
           else
-            git push "$remote" "refs/remotes/origin/*:refs/heads/*" --tags || true
+            git push "$remote" refs/remotes/origin/main:refs/heads/main --tags
           fi
 
       - name: Mirror release assets to Gitee
@@ -63,9 +65,10 @@ jobs:
         env:
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
         run: |
           set -euo pipefail
-          tag="${{ github.event.release.tag_name || inputs.release_tag }}"
+          tag="$RELEASE_TAG"
           if [ -n "$tag" ]; then
             node tool/sync-gitee-release.cjs --tag "$tag" --from-github "${GITHUB_REPOSITORY}"
           fi

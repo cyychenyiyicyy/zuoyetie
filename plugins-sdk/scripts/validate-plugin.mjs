@@ -28,6 +28,7 @@ for (const target of targets) {
   if (fs.existsSync(resolved) && fs.statSync(resolved).isFile() && /\.(ztp|zytplugin|zip)$/i.test(resolved)) {
     tempExtract = fs.mkdtempSync(path.join(os.tmpdir(), 'zyt-ztp-val-'));
     try {
+      if (fs.statSync(resolved).size > 32 * 1024 * 1024) throw new Error('Archive is too large');
       const entries = readZipBuffer(fs.readFileSync(resolved));
       for (const [rel, data] of Object.entries(entries)) {
         const out = path.join(tempExtract, rel);

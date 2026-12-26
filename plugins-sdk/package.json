@@ -1,6 +1,6 @@
 {
   "name": "@zuoyetie/plugin-sdk",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Official TypeScript & ESM Plugin SDK, JSON Schema, CLI toolkit, and AI Coding Skill for Zuoyetie (作业帖) Classroom Homework Board & Central Control.",
   "type": "module",
   "license": "MIT",

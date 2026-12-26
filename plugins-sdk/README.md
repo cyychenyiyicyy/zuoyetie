@@ -16,11 +16,11 @@
 2. **28 项细粒度显式权限（全平台能力开放 + 敏感权限按版本确认授权）**：
    - 空权限 = 全部拒绝，不支持 `*` 通配符。
    - **完整数据读写**：`homework:read` / `homework:write`、`subjects:read` / `subjects:write`、`checkin:read` / `checkin:write`、`theme:read` / `theme:write`、`settings:read` / `settings:write`。
-   - **生命周期钩子与操作拦截（`hooks:listen` / `hooks:intercept`）**：支持 `cardStyle.beforeSetBackground`、`cardStyle.beforeAddSticker`、`cardStyle.beforeSave`、`homework.beforeAdd/afterAdd/beforeUpdate/afterUpdate/beforeDelete/afterDelete`、`theme.beforeChange/afterChange`、`sync.beforePush/afterPush/onPull`、`app.onStartup`。任意 `before*` 钩子返回 `{ allow: false, rejectTitle, rejectMessage, modalBody }` 即可阻止操作并自动弹窗提示。
-   - **自定义远程连接与云同步引擎（`sync:provider` + `syncProviders`）**：插件可注册专属同步引擎，直接呈现在「设置 → 连接与同步 → 独立同步」中，支持一键测试连接、推送快照、拉取合并作业。
+   - **生命周期钩子与操作拦截（`hooks:listen` / `hooks:intercept`）**：支持 `cardStyle.beforeSetBackground`、`cardStyle.beforeAddSticker`、`cardStyle.beforeSave`、`homework.beforeAdd/afterAdd/beforeUpdate/afterUpdate/beforeDelete/afterDelete`、`theme.beforeChange/afterChange`、`sync.beforePush/afterPush/onPull`、`app.onStartup`。作业事件来自编辑器并要求作业读取权限，主题事件来自主题选择与切换并要求主题读取权限，同步事件来自插件自定义同步操作。拦截钩子返回 `{ allow: false, rejectTitle, rejectMessage, modalBody }` 即可阻止操作。编辑器和主题选择会弹出提示，同步面板会显示失败原因。
+   - **自定义远程连接与云同步引擎（`sync:provider` + `syncProviders`）**：插件可注册专属同步引擎，直接呈现在「设置 → 连接与同步 → 独立同步」中，支持一键测试连接、推送作业快照、拉取合并作业。推送仅发送版本、导出时间及 days。拉取响应的 syncResult.days 应按日期、科目编号分组，每条作业须有稳定的 id 和非空 book。默认替换返回的完整日期，设置 replaceDates 为 false 时按编号合并。未知科目、重复编号、空科目或冲突的本地更改会中止拉取。
    - **全界面插槽（`ui:slots` / `uiSlots`）与组件接管（`ui:override` / `uiOverrides`）**：
      - 10 大扩展插槽：`titleBar.trailing`、`board.top`、`board.bottom`、`subjectCard.header`、`subjectCard.footer`、`dock.leading`、`dock.trailing`、`editor.top`、`editor.footer`、`miniWindow.top`。
-     - 10 大可完整替换组件：`titleBar`、`boardEmpty`、`boardView`、`subjectCard`、`aiOrderCard`、`bottomDock`、`checkinBoard`、`miniWindow`、`syncPanel`、`homeworkEditorExtra`（支持设置中心一键解除接管恢复默认界面）。
+     - 10 大可完整替换组件：`titleBar`、`boardEmpty`、`boardView`、`subjectCard`、`aiOrderCard`、`bottomDock`、`checkinBoard`、`miniWindow`、`syncPanel`、`homeworkEditorExtra`（可按 Ctrl + 逗号进入插件设置并解除本地接管）。
 3. **独立设置页与常驻服务**：
    - [开发指南](services.md) 介绍 `settingsPages`、`backgroundServices`、`serviceCommand` 和进程协议。[自习时钟](examples/study-clock/manifest.json) 演示如何在设置侧栏注册页面、在后台计时、同步底栏和接收按钮命令。
 
@@ -30,7 +30,7 @@
 
 ```text
 plugins-sdk/
-├── package.json                 # @zuoyetie/plugin-sdk v2.0.0
+├── package.json                 # @zuoyetie/plugin-sdk v3.0.0
 ├── LICENSE                      # MIT (Copyright yiyi / cyychenyiyicyy)
 ├── sdk/
 │   ├── index.ts                 # 完整 TypeScript 类型 + ui.* 构建器
@@ -40,13 +40,13 @@ plugins-sdk/
 ├── scripts/
 │   ├── create-plugin.mjs        # 脚手架：5 套教室插件模板一键生成
 │   ├── validate-plugin.mjs      # 校验器：Schema / 权限 / 图标 / 无 Emoji / 运行时冒烟
-│   └── pack-plugin.mjs          # 打包器：输出本地 dist/ 与集控 .ztplugin.json
+│   └── pack-plugin.mjs          # 打包器：输出本地 .ztp 与集控 .ztplugin.json
 ├── skill/                       # 标准开源 AI Agent Skill
 │   ├── SKILL.md                 # AI 助手可直接加载的完整开发工作流
 │   └── references/
 │       ├── components.md        # 28+ MD3 组件与 75+ 图标速查表
-│       ├── permissions.md       # 15 项现行权限 + 2 项预留权限、模板变量与 10 个内置动作
-│       └── runtime-api.md       # Node.js stdin/stdout 动态运行时协议（4 秒超时）
+│       ├── permissions.md       # 28 项权限、模板变量与内置动作
+│       └── runtime-api.md       # Node.js stdin/stdout 动态运行时协议（普通动作默认 6 秒超时）
 ├── AI-PROMPT.md                 # 普通用户直接复制给任意 AI 的一句话写插件提示词
 └── examples/
     ├── study-sprint/            # 自习冲刺（选项卡 + 核对清单 + 私有存储 + Node 运行时）
@@ -69,7 +69,7 @@ node plugins-sdk/scripts/create-plugin.mjs \
 # 2. 校验插件清单并对 runtime.mjs 做冒烟测试
 node plugins-sdk/scripts/validate-plugin.mjs ./my-duty-plugin --smoke
 
-# 3. 打包生成本地导入目录与集控单文件包
+# 3. 打包生成本地 .ztp与集控单文件包
 node plugins-sdk/scripts/pack-plugin.mjs ./my-duty-plugin
 ```
 

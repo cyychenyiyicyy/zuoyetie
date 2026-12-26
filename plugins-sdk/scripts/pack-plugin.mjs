@@ -46,14 +46,16 @@ const filesSha256 = {};
 const textFiles = {};
 
 function collectFiles(dir, relPrefix = '', depth = 0) {
-  if (depth > 6) return;
+  if (depth > 6) throw new Error('Plugin directory too deep');
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
     if (ent.name.startsWith('.') || ent.name === 'node_modules' || ent.name === 'dist') continue;
     const full = path.join(dir, ent.name);
     const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
+    if (full === outDir || rel === 'package-meta.json') continue;
     if (ent.isDirectory()) {
       collectFiles(full, rel, depth + 1);
     } else if (ent.isFile()) {
+      if (fs.statSync(full).size > 10 * 1024 * 1024) throw new Error('Plugin file too large: ' + rel);
       const buf = fs.readFileSync(full);
       archiveEntries[rel] = buf;
       filesSha256[rel] = crypto.createHash('sha256').update(buf).digest('hex');
@@ -75,11 +77,11 @@ if (manifest.runtimeScript) {
     console.error(`runtimeScript escapes plugin directory: ${manifest.runtimeScript}`);
     process.exit(1);
   }
-  if (!fs.existsSync(runtimeSrc)) {
+  if (!Object.hasOwn(archiveEntries, rel)) {
     console.error(`Missing declared runtimeScript: ${runtimeSrc}`);
     process.exit(1);
   }
-  runtimeSource = fs.readFileSync(runtimeSrc, 'utf8');
+  runtimeSource = archiveEntries[rel].toString('utf8');
   runtimeRel = rel;
 }
 

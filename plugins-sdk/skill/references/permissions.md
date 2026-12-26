@@ -1,22 +1,33 @@
-# Zuoyetie Plugin v2.0 — Permissions, Template Variables & Built-in Actions
+# Zuoyetie Plugin v3.0 — Permissions, Template Variables & Built-in Actions
 
-## 1. Permissions Matrix (17 Strictly Enforced Permissions)
+## 1. Permissions Matrix (28 Permissions)
 
-> **Security Invariants (v2.0)**:
+> **Security Invariants (v3.0)**:
 > - Empty `permissions: []` means **deny all** (no wildcard `*`).
-> - Homework & check-in data are **strictly read-only** (`homework:write` and `checkin:write` do not exist and are rejected).
+> - Sensitive operations require explicit, per-version consent or a matching approved managed deployment. Native Node scripts are not sandboxed and require separate approval.
 > - Both runtime actions AND declarative UI components (`homeworkSummary`, `checkinSummary`, `checkboxList`) enforce declared permissions.
 
 | Permission | Purpose | Enforced By Host |
 |---|---|---|
+| homework:write | Create, change or remove homework | Sensitive |
+| subjects:write | Change note presets | Sensitive |
+| checkin:write | Change check-in records | Sensitive |
+| settings:read | Read host preferences | Yes |
+| settings:write | Update AI suggestion visibility and note presets | Sensitive |
+| theme:write | Change theme and scale | Sensitive |
+| ui:slots | Add declarative content in host slots | Yes |
+| ui:override | Replace a host component | Sensitive |
+| hooks:listen | Listen to lifecycle events | Yes |
+| hooks:intercept | Intercept user actions | Sensitive |
+| sync:provider | Register a sync provider, subject to separate homework permissions | Sensitive |
 | `homework:read` | Read active day & recent 7-day homework items + subject display names (`copySummary`, `homeworkSummary`, template `homework.*`, runtime `homework`/`recentDays`/`subjectNames`) | Yes (UI + Action + Runtime) |
-| `subjects:read` | Read subject definitions, books & quick phrases | Yes |
+| `subjects:read` | Read subject display names | Yes |
 | `checkin:read` | Read check-in leave, registered & missing statistics (`checkinSummary`, template `checkin.*`, runtime `checkin`) | Yes (UI + Action + Runtime) |
 | `dock:page` | Register full-screen page(s) in bottom dock switcher | Manifest / UI |
 | `dock:button` | Register quick action button(s) in bottom dock toolbar | Manifest / UI |
 | `dock:capsule` | Register compact live status pill(s) on bottom dock | Manifest / UI |
 | `banner:top` | Reserved slot for top bar info strip | Reserved |
-| `board:widget` | Reserved slot for board area widget | Reserved |
+| `board:widget` | Declare or update board cards | Manifest / UI |
 | `settings:register` | Register settings forms and settingsPages destinations | Manifest / UI |
 | `ui:notify` | Display floating root-overlay snackbar notifications (`notify`) | Yes |
 | `ui:modal` | Open custom MD3 dialogs via `openModal` or `modalBody` | UI |

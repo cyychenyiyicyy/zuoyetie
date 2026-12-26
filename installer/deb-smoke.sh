@@ -18,12 +18,21 @@ ln -s /home/viewer/.local/share/zuoyetie/app/zuoyetie /home/viewer/.local/bin/zu
 printf '[Desktop Entry]\nType=Application\nName=作业帖\nExec="/home/viewer/.local/share/zuoyetie/app/zuoyetie" %%U\n' > /home/viewer/.local/share/applications/zuoyetie.desktop
 cp /home/viewer/.local/share/applications/zuoyetie.desktop /home/viewer/Desktop/作业帖.desktop
 cp /home/viewer/.local/share/applications/zuoyetie.desktop /home/viewer/.config/autostart/zuoyetie.desktop
+sed -i 's/%U/--background/' /home/viewer/.config/autostart/zuoyetie.desktop
 chown -R viewer:viewer /home/viewer
+useradd -m future
+mkdir -p /home/future/.local/share/zuoyetie/app
+printf '99.0.0' > /home/future/.local/share/zuoyetie/app/.version
+touch /home/future/.local/share/zuoyetie/app/zuoyetie
+chown -R future:future /home/future
 apt-get install -y --no-install-recommends ./*.deb
 # Verify postinst cleared the stale 2.0.2 user-dir app while preserving user data!
 test ! -d /home/viewer/.local/share/zuoyetie/app
 test -s /home/viewer/.local/share/zuoyetie/data/data.json
-test ! -e /home/viewer/.local/bin/zuoyetie
+test ! -L /home/viewer/.local/bin/zuoyetie
+test -s /home/viewer/.local/share/zuoyetie/app.prev/.version
+test -s /home/future/.local/share/zuoyetie/app/.version
+grep -Fq -- '--background' /home/viewer/.config/autostart/zuoyetie.desktop
 test ! -e /home/viewer/.local/share/applications/zuoyetie.desktop
 grep -Fq '/opt/zuoyetie/zuoyetie' /home/viewer/Desktop/作业帖.desktop
 grep -Fq '/opt/zuoyetie/zuoyetie' /home/viewer/.config/autostart/zuoyetie.desktop

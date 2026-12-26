@@ -17,7 +17,7 @@
       "description": "Unique namespaced plugin identifier, e.g. community.class-schedule"
     },
     "name": { "type": "string", "minLength": 1, "maxLength": 64 },
-    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+.*$" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[\\w.-]+)?(?:\\+[\\w.-]+)?$" },
     "author": { "type": "string" },
     "description": { "type": "string", "maxLength": 300 },
     "icon": { "type": "string" },

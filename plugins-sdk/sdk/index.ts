@@ -1,5 +1,5 @@
 /**
- * @zuoyetie/plugin-sdk v2.0.0
+ * @zuoyetie/plugin-sdk v3.0.0
  * Full TypeScript types and MD3 declarative UI builders for Zuoyetie (作业帖) plugins.
  * Zero runtime dependencies. Compatible with local import & Central Control remote push.
  */
@@ -399,7 +399,7 @@ export interface PluginBoardCardSpec {
 }
 
 export interface ZuoyetiePluginManifest {
-  schemaVersion: 1 | 2;
+  schemaVersion: 1 | 2 | 3;
   id: string;
   name: string;
   version: string;
@@ -411,6 +411,10 @@ export interface ZuoyetiePluginManifest {
   tags?: string[];
   permissions: PluginPermission[];
   settingsPages?: (PluginDockPageSpec & { settingKeys?: string[] })[];
+  hooks?: PluginHookSpec[];
+  uiSlots?: PluginUiSlotSpec[];
+  uiOverrides?: PluginUiOverrideSpec[];
+  syncProviders?: PluginSyncProviderSpec[];
   backgroundServices?: { id: string; label?: string; intervalSec?: number }[];
   dockPages?: PluginDockPageSpec[];
   dockButtons?: PluginDockButtonSpec[];
@@ -438,11 +442,14 @@ export interface RecentDaySubjectPayload {
 
 export interface PluginRuntimeRequest {
   pluginId: string;
+  hookEvent?: PluginHookEvent;
   actionId: string;
   payload: {
     params: Record<string, unknown> & { form?: Record<string, unknown> };
     activeDate: string;
-    settings: Record<string, unknown>;
+    settings?: Record<string, unknown>;
+    hostPrefs?: Record<string, unknown>;
+    subjects?: Record<string, string>;
     storage?: Record<string, unknown>;
     homeworkCount: number;
     subjectCount: number;
@@ -474,11 +481,22 @@ export type PluginServiceEvent =
 export interface PluginServiceReply {
   ack?: number;
   storagePatches?: Record<string, unknown>;
+  uiSlotUpdates?: Record<string, PluginUiSlotSpec | null>;
+  uiOverrideUpdates?: Record<string, PluginUiOverrideSpec | null>;
   boardCardUpdates?: Record<string, PluginBoardCardSpec | null>;
   notice?: string;
 }
 
 export interface PluginActionResult {
+  allow?: boolean;
+  rejectTitle?: string;
+  rejectMessage?: string;
+  modified?: Record<string, unknown>;
+  addHomework?: Record<string, unknown>;
+  homeworkMutations?: Record<string, unknown>[];
+  checkinMutations?: Record<string, unknown>[];
+  prefsPatches?: Record<string, unknown>;
+  syncResult?: { ok?: boolean; days?: Record<string, Record<string, HomeworkItemPayload[]>>; replaceDates?: boolean };
   notice?: string;
   isError?: boolean;
   copyText?: string;
@@ -490,13 +508,15 @@ export interface PluginActionResult {
   navigateDate?: string;
   pageBodyOverride?: PluginUiNode;
   overridePageKey?: string;
+  uiSlotUpdates?: Record<string, PluginUiSlotSpec | null>;
+  uiOverrideUpdates?: Record<string, PluginUiOverrideSpec | null>;
   boardCardUpdates?: Record<string, PluginBoardCardSpec | null>;
 }
 
 export function definePlugin(
-  manifest: Omit<ZuoyetiePluginManifest, 'schemaVersion'> & { schemaVersion?: 1 | 2 },
+  manifest: Omit<ZuoyetiePluginManifest, 'schemaVersion'> & { schemaVersion?: 1 | 2 | 3 },
 ): ZuoyetiePluginManifest {
-  return { schemaVersion: 2, ...manifest };
+  return { schemaVersion: 3, ...manifest };
 }
 
 /** Ergonomic unified Material Design 3 declarative UI builders matching Zuoyetie tokens. */

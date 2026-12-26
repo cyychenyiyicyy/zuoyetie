@@ -1,14 +1,14 @@
-# Zuoyetie Plugin v2.0 — Node.js Runtime API (`runtime.mjs`)
+# Zuoyetie Plugin v3.0 — Node.js Runtime API (`runtime.mjs`)
 
 For persistent workers and serviceCommand, see [the service protocol](../../services.md). The following section covers one-shot actions.
 
-When a plugin declares `"runtimeScript": "runtime.mjs"` AND `"runtime:node"` in `permissions`, Zuoyetie spawns `node <pluginDir>/runtime.mjs` whenever an action is triggered on desktop.
+When a plugin declares `"runtimeScript": "runtime.mjs"` AND `"runtime:node"` and `"network:fetch"` in `permissions`, Zuoyetie spawns `node <pluginDir>/runtime.mjs` whenever an action is triggered on desktop.
 
 > **Central Control Security Gate**: When a classroom PC is enrolled in Central Control, pushed plugins run in **declarative-only mode by default**. Node.js `runtime.mjs` execution is only enabled if BOTH the effective Central Control policy sets `allowNodePlugins: true` AND the administrator explicitly approves Node runtime for that specific plugin in `/admin/`.
 
 ## Protocol
 - **Transport**: Single JSON object written to `stdin`; single JSON object read from `stdout`.
-- **Timeout**: **4 seconds** hard timeout (matching desktop host `invokeNodePluginRuntime`). Keep execution fast and deterministic.
+- **Timeout**: **6 seconds** for ordinary actions, **8 seconds** by default for hooks (configurable from 500 to 15000 ms) (matching desktop host `invokeNodePluginRuntime`). Keep execution fast and deterministic.
 - **Dependencies**: Zero external npm packages (only Node.js built-ins like `node:fs`, `node:crypto`, `fetch`).
 
 ## Input JSON (`stdin`)
@@ -79,7 +79,7 @@ Permission gating:
 
 ## Output JSON (`stdout` — `PluginActionResult`)
 
-Return any combination of fields (homework/check-in write fields are NOT supported):
+The host checks each field against the granted permissions. For v3 hooks, UI changes, syncResult, homeworkMutations, checkinMutations and prefsPatches, see [PluginActionResult](../../sdk/index.ts). Ordinary actions can return the following fields.
 
 ```json
 {
