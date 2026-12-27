@@ -17,6 +17,7 @@ import 'core/theme/theme_pack.dart';
 import 'data/repositories/local_homework_repository.dart';
 import 'domain/entities/homework_db.dart';
 import 'presentation/screens/main_board_screen.dart';
+import 'presentation/widgets/dialogs/card_studio.dart';
 
 bool get _isProjection =>
     Uri.base.queryParameters['projection'] == 'desktop' &&
@@ -114,7 +115,8 @@ Future<void> main() async {
                 ? null
                 : _BrowserMemoryRepository.savePreferences,
             isReadOnly: () =>
-                _isProjection || !ref.read(unifiedClassSessionProvider).editable,
+                _isProjection ||
+                !ref.read(unifiedClassSessionProvider).editable,
             onBoardEdited: _isProjection
                 ? (_) {}
                 : (nextDb) => ref
@@ -158,6 +160,45 @@ class _UnifiedWebRootState extends ConsumerState<_UnifiedWebRoot> {
     web.window.parent?.postMessage(message.toJS, Uri.base.origin.toJS);
   }
 
+  Future<void> _showFirstBoard() async {
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) web.window.dispatchEvent(web.Event('zyt:board-ready'));
+  }
+
+  BuildContext? _boardContext;
+  bool _editing = false;
+
+  Future<void> _editCard(String id) async {
+    final ctx = _boardContext;
+    final subject = ref.read(homeworkControllerProvider).db.subject(id);
+    if (_editing || ctx == null || !ctx.mounted || subject == null) {
+      _reply('zyt:editor-closed');
+      return;
+    }
+    _editing = true;
+    try {
+      await showDialog<void>(
+        context: ctx,
+        barrierDismissible: false,
+        builder: (_) => CardStudio(
+          subject: subject,
+          onDesignSaved: (style, theme) {
+            final design = style == null
+                ? null
+                : {
+                    'style': style.toJson()..remove('imageFile'),
+                    'theme': theme,
+                  };
+            _reply('zyt:design:${jsonEncode({id: design})}');
+          },
+        ),
+      );
+    } finally {
+      _editing = false;
+      if (mounted) _reply('zyt:editor-closed');
+    }
+  }
+
   Future<void> _project(web.MessageEvent event) async {
     if (!mounted ||
         event.origin != Uri.base.origin ||
@@ -167,6 +208,10 @@ class _UnifiedWebRootState extends ConsumerState<_UnifiedWebRoot> {
     final data = event.data;
     if (data == null || !data.isA<JSString>()) return;
     final raw = (data as JSString).toDart;
+    if (raw.startsWith('zyt:edit:')) {
+      await _editCard(raw.substring('zyt:edit:'.length));
+      return;
+    }
     if (!raw.startsWith('zyt:board:')) return;
     try {
       final snapshot = jsonDecode(
@@ -176,7 +221,7 @@ class _UnifiedWebRootState extends ConsumerState<_UnifiedWebRoot> {
           .read(unifiedClassSessionProvider.notifier)
           .projectDesktop(snapshot, _resolveServerBaseUrl());
       if (!mounted || !ok) return;
-      await WidgetsBinding.instance.endOfFrame;
+      await _showFirstBoard();
       if (mounted) _reply('zyt:painted:${snapshot['serial']}');
     } catch (_) {
       if (mounted) _reply('zyt:failed');
@@ -209,7 +254,8 @@ class _UnifiedWebRootState extends ConsumerState<_UnifiedWebRoot> {
               serverUrl: serverBase,
               preferredClass: preferredClass,
               qrTicket: qrTicket,
-            ),
+            )
+            .whenComplete(_showFirstBoard),
       );
     });
   }
@@ -310,7 +356,12 @@ class _UnifiedWebRootState extends ConsumerState<_UnifiedWebRoot> {
     final sess = ref.watch(unifiedClassSessionProvider);
     return ZuoyetieApp(
       enableSplash: false,
-      overlayBuilder: (sess.needsAuth && !sess.loading)
+      overlayBuilder: _isProjection
+          ? (ctx) {
+              _boardContext = ctx;
+              return const SizedBox.shrink();
+            }
+          : (sess.needsAuth && !sess.loading)
           ? (ctx) => Material(
               color: const Color(0xD8111A15),
               child: Center(

@@ -47,26 +47,71 @@
       font-weight: 700;
       color: #16211b;
     }
-    #boot-sub {
-      font-size: 13px;
-      color: #5b6d62;
-    }
+    #launch-art {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+    #boot-shell.branded #launch-art {display:block}
+    #boot-shell.branded {justify-content:flex-end;padding-bottom:max(7vh,env(safe-area-inset-bottom));box-sizing:border-box}
+    #boot-shell.branded::before {content:"";position:absolute;inset:50% 0 0;background:linear-gradient(transparent,#071c15bf);z-index:1}
+    #boot-shell.branded #boot-logo,#boot-shell.branded #boot-title {display:none}
+    .branded #boot-meter,.branded .boot-line,.branded #boot-retry {z-index:2;color:white}
+    .branded #boot-meter {background:#ffffff50}
+    .branded #boot-meter span {background:#a2ffd3}
+    .boot-line {display:flex;justify-content:space-between;gap:12px;width:min(268px,76vw);font-size:13px;color:#466153;font-variant-numeric:tabular-nums}
+    #boot-meter {width:min(268px,76vw);height:5px;border-radius:10px;overflow:hidden;background:#dbe8e0}
+    #boot-meter span {display:block;background:#087749;width:10%;height:100%;transition:width .24s ease;border-radius:inherit}
+    #boot-shell a {font-size:14px;color:#006d40}
+    @media (prefers-reduced-motion:reduce){#boot-shell,#boot-meter span{transition:none}}
   </style>
 </head>
 <body>
   <div id="boot-shell">
-    <img id="boot-logo" src="favicon.svg" alt="作业帖" />
+    <img id="launch-art" alt="" />
+    <img id="boot-logo" src="favicon.svg" alt="" />
     <div id="boot-title">作业帖</div>
-    <div id="boot-sub">正在打开作业看板…</div>
+    <div id="boot-meter" role="progressbar" aria-label="看板加载阶段" aria-valuenow="1" aria-valuemin="0" aria-valuemax="5"><span></span></div>
+    <div class="boot-line" role="status"><span id="boot-sub">正在加载看板资源</span><span id="boot-count">1 / 5</span></div>
+    <a hidden href="" id="boot-retry">重新加载</a>
   </div>
   <script>
-    window.addEventListener('flutter-first-frame', function () {
-      var el = document.getElementById('boot-shell');
-      if (el) {
-        el.classList.add('done');
-        setTimeout(function () { el.remove(); }, 260);
+    (() => {
+      const shell = document.getElementById('boot-shell');
+      const meter = document.getElementById('boot-meter');
+      const label = document.getElementById('boot-sub');
+      const retry = document.getElementById('boot-retry');
+      retry.href = location.href;
+      const portrait = matchMedia('(orientation: portrait)');
+      const art = document.getElementById('launch-art');
+      function updateSplash() {
+        if (!shell.isConnected || shell.classList.contains('done')) return;
+        art.src = new URL('api/v1/public/splash?orientation=' + (portrait.matches ? 'portrait' : 'landscape'),document.baseURI).href;
       }
-    });
+      art.onload = () => shell.classList.add('branded');
+      art.onerror = () => shell.classList.remove('branded');
+      portrait.addEventListener?.('change',updateSplash);
+      updateSplash();
+      let slow;
+      window.boardStage = (step, message) => {
+        clearTimeout(slow);
+        if (!shell.isConnected) return;
+        label.textContent = message;
+        retry.hidden = step !== 0;
+        if (!step) return;
+        meter.setAttribute('aria-valuenow', step);
+        meter.firstElementChild.style.width = (step === 5 ? 100 : step * 20 - 10) + '%';
+        document.getElementById('boot-count').textContent = step + ' / 5';
+        if (step === 5) {
+          portrait.removeEventListener?.('change',updateSplash);
+          shell.classList.add('done');
+          setTimeout(() => shell.remove(), 260);
+        } else {
+          slow = setTimeout(() => { retry.hidden = false; }, 30000);
+        }
+      };
+      window.boardStage(1, label.textContent);
+      window.addEventListener('error', e => {
+        if (e.target instanceof HTMLScriptElement) window.boardStage(0, '资源加载失败，请检查网络');
+      }, true);
+      window.addEventListener('zyt:board-ready', () => window.boardStage(5, '看板已就绪'), { once:true });
+    })();
   </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>

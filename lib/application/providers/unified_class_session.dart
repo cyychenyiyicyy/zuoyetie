@@ -790,7 +790,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
           ).$1
         : remoteDb;
 
-    var prefs = projecting ? HomeworkDb.blank().prefs : curDb.prefs;
+    var prefs = projecting ? remoteDb.prefs : curDb.prefs;
     final desiredTheme = policy.theme.isNotEmpty
         ? policy.theme
         : (appliedPackId ?? '');
@@ -891,6 +891,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
       checkin: checkin,
       prefs: prefs,
       styles: styles,
+      cardBg: projecting ? remoteDb.cardBg : curDb.cardBg,
       control: syntheticControl,
     );
 

@@ -3,6 +3,8 @@ library;
 
 import 'dart:convert';
 
+import 'card_style.dart';
+
 class CentralPolicy {
   const CentralPolicy({
     this.theme = '',
@@ -17,6 +19,8 @@ class CentralPolicy {
     this.allowCardStudio = true,
     this.cardStylePreset = '',
     this.cardStyleCustom,
+    this.subjectCards = const {},
+    this.subjectBackgrounds = const {},
     this.lockCardStyles = false,
     this.allowAiLab = true,
     this.allowVoiceAi = true,
@@ -52,6 +56,8 @@ class CentralPolicy {
   final bool allowCardStudio;
   final String cardStylePreset; // A2/M13: '' | 'holiday_christmas' | 'classic_green' | 'warm_paper' | 'ocean_blue' | 'custom'
   final Map<String, dynamic>? cardStyleCustom;
+  final Map<String, CardStyle> subjectCards;
+  final Map<String, String> subjectBackgrounds;
   final bool lockCardStyles;
   final bool allowAiLab;
   final bool allowVoiceAi;
@@ -97,6 +103,18 @@ class CentralPolicy {
     final interval = rawInterval is num
         ? rawInterval.toInt().clamp(5, 300)
         : 30;
+    final cards = <String, CardStyle>{};
+    final backgrounds = <String, String>{};
+    final bySubject = raw['subjectCards'];
+    if (bySubject is Map) {
+      for (final entry in bySubject.entries) {
+        final item = entry.value;
+        if (item is! Map || item['style'] is! Map) continue;
+        final id = entry.key.toString();
+        cards[id] = CardStyle.fromJson(item['style']);
+        if (item['theme'] is String) backgrounds[id] = item['theme'] as String;
+      }
+    }
     final rawCustomStyle = raw['cardStyleCustom'];
     final Map<String, dynamic>? customStyle = rawCustomStyle is Map
         ? Map<String, dynamic>.from(rawCustomStyle)
@@ -142,6 +160,8 @@ class CentralPolicy {
       allowCardStudio: raw['allowCardStudio'] != false,
       cardStylePreset: (raw['cardStylePreset'] ?? '').toString().trim(),
       cardStyleCustom: customStyle,
+      subjectCards: cards,
+      subjectBackgrounds: backgrounds,
       lockCardStyles: raw['lockCardStyles'] == true,
       allowAiLab: raw['allowAiLab'] != false,
       allowVoiceAi: raw['allowVoiceAi'] != false,
@@ -177,6 +197,14 @@ class CentralPolicy {
     'autoStartWindow': autoStartWindow,
     'customTitleBadge': customTitleBadge,
     'allowCardStudio': allowCardStudio,
+    if (subjectCards.isNotEmpty)
+      'subjectCards': {
+        for (final e in subjectCards.entries)
+          e.key: {
+            'style': e.value.toJson(),
+            'theme': subjectBackgrounds[e.key],
+          },
+      },
     'cardStylePreset': cardStylePreset,
     if (cardStyleCustom != null) 'cardStyleCustom': cardStyleCustom,
     'lockCardStyles': lockCardStyles,
@@ -320,15 +348,7 @@ class ManagedThemeDirective {
   final String signature;
 
   String canonicalSignPayload() =>
-      'theme:v2:${jsonEncode(<String, dynamic>{
-        'id': id,
-        'name': name,
-        'version': version,
-        'base': base,
-        'sha256': sha256,
-        'mode': mode,
-        'downloadUrl': downloadUrl,
-      })}';
+      'theme:v2:${jsonEncode(<String, dynamic>{'id': id, 'name': name, 'version': version, 'base': base, 'sha256': sha256, 'mode': mode, 'downloadUrl': downloadUrl})}';
 
   factory ManagedThemeDirective.fromJson(dynamic raw) {
     final m = raw is Map ? raw : const <String, dynamic>{};
@@ -496,7 +516,8 @@ class CentralReleaseInfo {
   final String htmlUrl;
   final String publishedAt;
   final List<CentralReleaseAsset> assets;
-  Iterable<CentralReleaseAsset> get usableAssets => assets.where((asset) => asset.usable);
+  Iterable<CentralReleaseAsset> get usableAssets =>
+      assets.where((asset) => asset.usable);
 
   factory CentralReleaseInfo.fromJson(dynamic raw) {
     final m = raw is Map ? raw : const <String, dynamic>{};

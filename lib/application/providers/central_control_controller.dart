@@ -180,6 +180,10 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
 
   Timer? _heartbeatTimer;
   Timer? _displayTimer;
+  Timer? _progressTimer;
+  bool _appearanceSending = false;
+  bool _appearancePending = false;
+  String _appearanceHash = '';
   Timer? _provisioningRetryTimer;
   Timer? _idleInstallTimer;
   http.Client? _sseClient;
@@ -207,7 +211,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
 
     ref.listen(
       homeworkControllerProvider.select(
-        (s) => (s.activeDate, s.mode, s.db.prefs.theme, s.db.prefs.scale),
+        (s) => (s.activeDate, s.mode, s.db.prefs, s.db.styles, s.db.cardBg),
       ),
       (_, _) => displayChanged(),
     );
@@ -368,6 +372,8 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
   }
 
   void _stopLoops() {
+    _appearanceHash = '';
+    _progressTimer?.cancel();
     _displayTimer?.cancel();
     _idleInstallTimer?.cancel();
     _idleInstallTimer = null;
@@ -585,6 +591,11 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
   void reportUpdate(String text, [double? progress]) {
     if (ref.mounted) {
       state = state.copyWith(updateStatus: text, updateProgress: progress);
+      if (!kIsWeb && _progressTimer?.isActive != true) {
+        _progressTimer = Timer(const Duration(seconds: 1), () {
+          if (ref.mounted) unawaited(_sendHeartbeat(telemetryOnly: true));
+        });
+      }
     }
   }
 
@@ -600,7 +611,54 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     );
   }
 
-  Future<void> _sendHeartbeat() async {
+  Future<void> _reportInstallPhase() async {
+    _progressTimer?.cancel();
+    await _sendHeartbeat(telemetryOnly: true)
+        .timeout(const Duration(seconds: 2), onTimeout: () {})
+        .catchError((Object _) {});
+  }
+
+  // Keep image bytes out of heartbeats, public snapshots and the general device list.
+  Future<void> _syncAppearance() async {
+    if (_appearanceSending) {
+      _appearancePending = true;
+      return;
+    }
+    _appearanceSending = true;
+    try {
+      do {
+        _appearancePending = false;
+        if (!ref.mounted) return;
+        final db = ref.read(homeworkControllerProvider).db;
+        final cfg = db.control;
+        if (!cfg.isManagedDevice) return;
+        final pack = ref
+            .read(themeLibraryProvider)
+            .where((p) => p.id == db.prefs.theme && !p.builtIn)
+            .firstOrNull;
+        final body = jsonEncode({
+          ...db.previewAppearance(),
+          if (pack != null) 'themePack': jsonDecode(utf8.decode(pack.encode())),
+        });
+        final digest = base64Encode(
+          (await Sha256().hash(utf8.encode(body))).bytes,
+        );
+        if (!ref.mounted || digest == _appearanceHash) continue;
+        await _repo.sendAppearance(cfg, body);
+        if (ref.mounted &&
+            ref.read(homeworkControllerProvider).db.control.deviceToken ==
+                cfg.deviceToken) {
+          _appearanceHash = digest;
+        }
+      } while (_appearancePending);
+    } catch (_) {
+      // Offline or pre-2.0.6 servers: retry on the regular heartbeat.
+    } finally {
+      _appearanceSending = false;
+    }
+  }
+
+  Future<void> _sendHeartbeat({bool telemetryOnly = false}) async {
     final hwState = ref.read(homeworkControllerProvider);
     final cfg = hwState.db.control;
     if (!cfg.isManagedDevice) return;
@@ -612,6 +670,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       return;
     }
     final pluginState = ref.read(pluginControllerProvider);
+    if (!telemetryOnly) unawaited(_syncAppearance());
     try {
       final res = await _repo.sendHeartbeat(
         cfg,
@@ -623,6 +682,8 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           'machineId': _machineId,
           'macAddress': _macAddress,
           'installType': installType,
+          'updateProgress': state.updateProgress,
+          'updateVersion': cfg.updateDirective.targetVersion,
           'updateStatus': [
             _rejections,
             state.updateStatus.isEmpty
@@ -664,7 +725,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         machineId: _machineId,
         macAddress: _macAddress,
       );
-      if (!ref.mounted) return;
+      if (!ref.mounted || telemetryOnly) return;
       final serverPolVer = res['policyVersion'] is num
           ? (res['policyVersion'] as num).toInt()
           : 0;
@@ -950,7 +1011,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       return;
     }
 
-    final serverUrl = picked.cached && picked.serverDownloadUrl.isNotEmpty
+    final serverUrl = picked.serverDownloadUrl.isNotEmpty
         ? '${cfg.normalizedServerUrl}${picked.serverDownloadUrl}'
         : '';
     final resolvedAsset = UpdateReleaseAsset(
@@ -1096,7 +1157,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
                   downloadUrl: asset.upstreamUrl,
                   size: asset.size,
                   expectedSha256: asset.sha256,
-                  serverDownloadUrl: asset.cached
+                  serverDownloadUrl: asset.serverDownloadUrl.isNotEmpty
                       ? '${cfg.normalizedServerUrl}${asset.serverDownloadUrl}'
                       : '',
                 ),
@@ -1122,7 +1183,8 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       if (!current()) return;
       final forceRequested = forceNow || _forceRestartRequested;
       _forceRestartRequested = false;
-      final atStartup = !startedByUpdater && _sinceLaunch.elapsed.inMinutes < 30;
+      final atStartup =
+          !startedByUpdater && _sinceLaunch.elapsed.inMinutes < 30;
       bool canAutoInstall() {
         if (forceRequested) return true;
         final allowed = dir.canInstall(cfg.adjustedNow(), atStartup: atStartup);
@@ -1158,6 +1220,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
                 : state.updateBannerDismissed,
           );
         }
+        unawaited(_reportInstallPhase());
         _scheduleIdleInstallCheck(cfg, asset, version, local);
         return;
       }
@@ -1199,12 +1262,17 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           flush: true,
         );
       } catch (_) {}
+      await _reportInstallPhase();
       await prepareInstaller(
         file,
         sha256: asset?.sha256 ?? '',
         version: version,
         rollback: local,
       );
+      if (ref.mounted) {
+        reportUpdate('安装程序已就绪 · 等待重启');
+        await _reportInstallPhase();
+      }
       await ref.read(desktopShellControllerProvider.notifier).quitForInstall();
     } catch (e) {
       _preparedSha = '';
@@ -1332,7 +1400,10 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           updateStatus: '当前已是目标版本 v${AppConstants.appVersion}',
           updateProgress: null,
         );
-        return (ok: false, message: '当前已是目标版本 v${AppConstants.appVersion}，无需重启');
+        return (
+          ok: false,
+          message: '当前已是目标版本 v${AppConstants.appVersion}，无需重启',
+        );
       }
 
       final plat = currentPlatform();
@@ -1384,7 +1455,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
                   downloadUrl: picked.upstreamUrl,
                   size: picked.size,
                   expectedSha256: picked.sha256,
-                  serverDownloadUrl: picked.cached
+                  serverDownloadUrl: picked.serverDownloadUrl.isNotEmpty
                       ? '${latestCfg.normalizedServerUrl}${picked.serverDownloadUrl}'
                       : '',
                 ),
@@ -1431,6 +1502,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           flush: true,
         );
       } catch (_) {}
+      await _reportInstallPhase();
       await prepareInstaller(
         file,
         sha256: picked?.sha256 ?? '',
@@ -1439,6 +1511,10 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       );
       if (onBeforeQuit != null) {
         await onBeforeQuit(targetVer);
+      }
+      if (ref.mounted) {
+        reportUpdate('安装程序已就绪 · 等待重启');
+        await _reportInstallPhase();
       }
       await ref.read(desktopShellControllerProvider.notifier).quitForInstall();
       return (ok: true, message: '已开始立即重启更新至 v$targetVer');
@@ -1516,7 +1592,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
             size: a.size,
             sha256Url: a.sha256Url,
             expectedSha256: a.sha256,
-            serverDownloadUrl: a.cached && a.serverDownloadUrl.isNotEmpty
+            serverDownloadUrl: a.serverDownloadUrl.isNotEmpty
                 ? '${cfg.normalizedServerUrl}${a.serverDownloadUrl}'
                 : '',
           ),
@@ -1955,9 +2031,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           _forcedUpdateSnoozeUntil = null;
           if (_downloading) {
             _forceRestartRequested = true;
-            unawaited(
-              _safeAck(cfg, cmd.id, message: '正在下载更新，完成后将立即重启安装'),
-            );
+            unawaited(_safeAck(cfg, cmd.id, message: '正在下载更新，完成后将立即重启安装'));
             break;
           }
           final restartRes = await restartToApplyUpdateNow(

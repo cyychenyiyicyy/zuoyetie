@@ -304,11 +304,9 @@ class HomeworkBoard extends StatelessWidget {
                   subject: db.subject(metric.subjectId)!,
                   items: metric.items,
                   fontPx: mobileFontPx,
-                  style: db.styles[metric.subjectId],
-                  managedStyle:
-                      db.control.isActive &&
-                      db.control.effectivePolicy.cardStylePreset.isNotEmpty,
-                  bgConfig: db.cardBg[metric.subjectId],
+                  style: db.displayStyle(metric.subjectId),
+                  managedStyle: db.hasManagedCard(metric.subjectId),
+                  bgConfig: db.displayBackground(metric.subjectId),
                   isHot: hotSubjectId == metric.subjectId,
                   showStickers: db.prefs.showCardStickers,
                   smartAvoidance: db.prefs.stickerSmartAvoidance,
@@ -368,15 +366,9 @@ class HomeworkBoard extends StatelessWidget {
                               subject: db.subject(metric.subjectId)!,
                               items: metric.items,
                               fontPx: effectiveFontPx,
-                              style: db.styles[metric.subjectId],
-                              managedStyle:
-                                  db.control.isActive &&
-                                  db
-                                      .control
-                                      .effectivePolicy
-                                      .cardStylePreset
-                                      .isNotEmpty,
-                              bgConfig: db.cardBg[metric.subjectId],
+                              style: db.displayStyle(metric.subjectId),
+                              managedStyle: db.hasManagedCard(metric.subjectId),
+                              bgConfig: db.displayBackground(metric.subjectId),
                               isHot: hotSubjectId == metric.subjectId,
                               showStickers: db.prefs.showCardStickers,
                               smartAvoidance: db.prefs.stickerSmartAvoidance,
@@ -470,11 +462,9 @@ class HomeworkBoard extends StatelessWidget {
             subject: db.subject(metric.subjectId)!,
             items: metric.items,
             fontPx: effectiveFontPx,
-            style: db.styles[metric.subjectId],
-            managedStyle:
-                db.control.isActive &&
-                db.control.effectivePolicy.cardStylePreset.isNotEmpty,
-            bgConfig: db.cardBg[metric.subjectId],
+            style: db.displayStyle(metric.subjectId),
+            managedStyle: db.hasManagedCard(metric.subjectId),
+            bgConfig: db.displayBackground(metric.subjectId),
             isHot: hotSubjectId == metric.subjectId,
             showStickers: db.prefs.showCardStickers,
             smartAvoidance: db.prefs.stickerSmartAvoidance,

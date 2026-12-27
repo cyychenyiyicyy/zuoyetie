@@ -56,6 +56,7 @@ class UserPrefs {
   final double? miniY;
   final double? miniWidth;
   final double? miniHeight;
+
   /// User-customized quick note presets (`null` uses [AppConstants.notePresets]).
   final List<String>? customNotePresets;
 
@@ -83,7 +84,9 @@ class UserPrefs {
     final unique = <String>{};
     for (final word in values.whereType<String>()) {
       final trimmed = word.trim();
-      if (trimmed.isNotEmpty && trimmed.characters.length <= 40) unique.add(trimmed);
+      if (trimmed.isNotEmpty && trimmed.characters.length <= 40) {
+        unique.add(trimmed);
+      }
       if (unique.length == 40) break;
     }
     return unique.toList();
@@ -181,7 +184,10 @@ class UserPrefs {
     'autoSyncOnEdit': autoSyncOnEdit,
     'autoRefreshAiOrder': autoRefreshAiOrder,
     if (customNotePresets != null) 'notePresets': customNotePresets,
-    if (miniX != null && miniY != null && miniWidth != null && miniHeight != null)
+    if (miniX != null &&
+        miniY != null &&
+        miniWidth != null &&
+        miniHeight != null)
       'miniBounds': <String, double>{
         'x': miniX!,
         'y': miniY!,
@@ -217,14 +223,22 @@ class UserPrefs {
         my = (mb['y'] as num).toDouble();
       }
       if (mb['w'] is num && (mb['w'] as num).isFinite) {
-        mw = (mb['w'] as num).toDouble().clamp(AppConstants.miniMinWidth, 1200.0);
+        mw = (mb['w'] as num).toDouble().clamp(
+          AppConstants.miniMinWidth,
+          1200.0,
+        );
       }
       if (mb['h'] is num && (mb['h'] as num).isFinite) {
-        mh = (mb['h'] as num).toDouble().clamp(AppConstants.miniMinHeight, 1200.0);
+        mh = (mb['h'] as num).toDouble().clamp(
+          AppConstants.miniMinHeight,
+          1200.0,
+        );
       }
     }
     final rawNotes = raw['notePresets'];
-    final customNotes = rawNotes is List ? normalizeNotePresets(rawNotes) : null;
+    final customNotes = rawNotes is List
+        ? normalizeNotePresets(rawNotes)
+        : null;
     return UserPrefs(
       theme: validTheme,
       startupWindow: StartupWindow.values.firstWhere(
@@ -234,7 +248,9 @@ class UserPrefs {
       autoStart: _readBool(raw['autoStart'], false),
       hideVoiceTip: _readBool(raw['hideVoiceTip'], false),
       showAiOrder: _readBool(raw['showAiOrder'], true),
-      scale: scaleVal.isFinite ? scaleVal.clamp(AppConstants.minScale, AppConstants.maxScale) : AppConstants.defaultScale,
+      scale: scaleVal.isFinite
+          ? scaleVal.clamp(AppConstants.minScale, AppConstants.maxScale)
+          : AppConstants.defaultScale,
       miniX: mx,
       miniY: my,
       miniWidth: mw,
@@ -328,7 +344,8 @@ class SyncConfig {
         authCode.trim().isNotEmpty;
   }
 
-  bool get isConfigured => isWebDavMode ? isWebDavConfigured : isServerConfigured;
+  bool get isConfigured =>
+      isWebDavMode ? isWebDavConfigured : isServerConfigured;
 
   SyncConfig copyWith({
     int? on,
@@ -359,7 +376,8 @@ class SyncConfig {
     'serverUrl': serverUrl,
     'authCode': authCode,
     if (webdavUrl.trim().isNotEmpty) 'webdavUrl': normalizedWebDavUrl,
-    if (webdavUsername.trim().isNotEmpty) 'webdavUsername': webdavUsername.trim(),
+    if (webdavUsername.trim().isNotEmpty)
+      'webdavUsername': webdavUsername.trim(),
     if (webdavPassword.isNotEmpty) 'webdavPassword': webdavPassword,
     if (webdavPath.trim().isNotEmpty) 'webdavPath': webdavPath.trim(),
     'baseline': baseline,
@@ -368,8 +386,11 @@ class SyncConfig {
   factory SyncConfig.fromJson(dynamic raw) {
     if (raw is! Map) return const SyncConfig();
     final rawMode = (raw['mode'] ?? '').toString().trim().toLowerCase();
-    final isWebDav = rawMode == 'webdav' ||
-        (rawMode.isEmpty && raw['webdavUrl'] is String && (raw['webdavUrl'] as String).trim().isNotEmpty);
+    final isWebDav =
+        rawMode == 'webdav' ||
+        (rawMode.isEmpty &&
+            raw['webdavUrl'] is String &&
+            (raw['webdavUrl'] as String).trim().isNotEmpty);
     if (!isWebDav && raw['serverUrl'] is! String) return const SyncConfig();
     return SyncConfig(
       on: raw['on'] == 1 ? 1 : 0,
@@ -385,7 +406,9 @@ class SyncConfig {
       ),
       webdavUsername: (raw['webdavUsername'] ?? '').toString().trim(),
       webdavPassword: (raw['webdavPassword'] ?? '').toString(),
-      webdavPath: (raw['webdavPath'] ?? '/zuoyetie/homework.json').toString().trim(),
+      webdavPath: (raw['webdavPath'] ?? '/zuoyetie/homework.json')
+          .toString()
+          .trim(),
       baseline: raw['baseline'] is Map<String, dynamic>
           ? raw['baseline'] as Map<String, dynamic>
           : const {},
@@ -949,6 +972,46 @@ class HomeworkDb {
   final Map<String, SubjectProfile> profiles;
   final Set<String> archived;
   final Map<String, CardStyle> styles;
+
+  // Subject-specific school designs are overlays. Removing a policy reveals local art.
+  bool hasManagedCard(String id) =>
+      control.isActive &&
+      (control.effectivePolicy.subjectCards.containsKey(id) ||
+          control.effectivePolicy.cardStylePreset.isNotEmpty);
+
+  CardStyle? displayStyle(String id) =>
+      (control.isActive ? control.effectivePolicy.subjectCards[id] : null) ??
+      styles[id];
+
+  CardBgConfig? displayBackground(String id) {
+    if (!control.isActive ||
+        !control.effectivePolicy.subjectCards.containsKey(id)) {
+      return cardBg[id];
+    }
+    return CardBgConfig.fromJson({
+      'on': 1,
+      'theme': control.effectivePolicy.subjectBackgrounds[id],
+    });
+  }
+
+  Map<String, dynamic> previewAppearance() => {
+    'cardStyles': {
+      for (final entry in styles.entries)
+        entry.key: entry.value.toJson()..remove('imageFile'),
+    },
+    'cardBg': {
+      for (final entry in cardBg.entries) entry.key: entry.value.toJson(),
+    },
+    'prefs': {
+      'theme': prefs.theme,
+      'scale': prefs.scale,
+      'showCardStickers': prefs.showCardStickers,
+      'stickerSmartAvoidance': prefs.stickerSmartAvoidance,
+      'highlightUrgentDue': prefs.highlightUrgentDue,
+      'showAnnouncementBar': prefs.showAnnouncementBar,
+      'reduceMotion': prefs.reduceMotion,
+    },
+  };
   // A2 / M13: Classroom's original styles backed up before a school/holiday preset applies,
   // and restored automatically when Central Control clears `cardStylePreset`.
   final Map<String, CardStyle>? localCardStylesBackup;
@@ -992,7 +1055,9 @@ class HomeworkDb {
   bool isAiReady(String type) {
     if (control.isActive) {
       if (!control.aiStatus.enabled) return false;
-      return type == 'asr' ? control.aiStatus.asrReady : control.aiStatus.llmReady;
+      return type == 'asr'
+          ? control.aiStatus.asrReady
+          : control.aiStatus.llmReady;
     }
     return ai.isReady(type);
   }

@@ -711,6 +711,23 @@ class CentralControlRepository {
     );
   }
 
+  Future<void> sendAppearance(
+    CentralControlConfig config,
+    String snapshot,
+  ) async {
+    final response = await _client
+        .put(
+          Uri.parse('${config.normalizedServerUrl}/api/v1/device/appearance'),
+          headers: {
+            ..._deviceHeaders(config),
+            'Content-Type': 'application/json; charset=utf-8',
+          },
+          body: utf8.encode(snapshot),
+        )
+        .timeout(const Duration(seconds: 45));
+    if (response.statusCode != 200) throw Exception('同步外观失败');
+  }
+
   Future<Map<String, dynamic>> sendHeartbeat(
     CentralControlConfig config,
     Map<String, dynamic> telemetry, {
@@ -795,7 +812,9 @@ class CentralControlRepository {
   }) async {
     final res = await _client
         .post(
-          Uri.parse('${config.normalizedServerUrl}/api/v1/device/mobile-access'),
+          Uri.parse(
+            '${config.normalizedServerUrl}/api/v1/device/mobile-access',
+          ),
           headers: <String, String>{
             ..._deviceHeaders(config),
             'Content-Type': 'application/json',

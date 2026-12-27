@@ -30,11 +30,13 @@ class CardStudio extends ConsumerStatefulWidget {
     this.targetSubjects,
     this.chooseStickers,
     this.chooseBackground,
+    this.onDesignSaved,
   });
 
   final Future<List<XFile>> Function()? chooseStickers;
   final Future<XFile?> Function()? chooseBackground;
   final SubjectConfig subject;
+  final void Function(CardStyle? style, String? theme)? onDesignSaved;
 
   /// When non-empty with >1 subject, saving applies this style uniformly to all targets.
   final List<SubjectConfig>? targetSubjects;
@@ -91,8 +93,8 @@ class _StudioState extends ConsumerState<CardStudio> {
     stickerTab = false;
     selected = null;
     _selectedParts.clear();
-    var loaded = db.styles[id] ?? CardStyle.fromJson(null);
-    theme = db.cardBg[id]?.theme;
+    var loaded = db.displayStyle(id) ?? CardStyle.fromJson(null);
+    theme = db.displayBackground(id)?.theme;
     loaded = loaded.editableTheme(theme);
     _draftNotifier.value = loaded;
     caption.text = loaded.caption;
@@ -564,6 +566,11 @@ class _StudioState extends ConsumerState<CardStudio> {
       error = '';
     });
     try {
+      if (widget.onDesignSaved != null) {
+        widget.onDesignSaved!(reset ? null : draft, reset ? null : theme);
+        if (mounted) Navigator.pop(context);
+        return;
+      }
       final hwState = ref.read(homeworkControllerProvider);
       final decision = await ref
           .read(pluginControllerProvider.notifier)
@@ -2046,7 +2053,11 @@ class _StudioState extends ConsumerState<CardStudio> {
                                                 ),
                                                 const SizedBox(height: 8),
                                                 Text(
-                                                  '图片仅保存在本机',
+                                                  widget.onDesignSaved != null
+                                                      ? '保存后随科目样式下发'
+                                                      : hw.db.control.isManagedDevice
+                                                      ? '背景图片会同步到集控管理预览'
+                                                      : '图片仅保存在本机',
                                                   style: TextStyle(
                                                     fontSize: 12,
                                                     color: t.onSurfaceVariant,
