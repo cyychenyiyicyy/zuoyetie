@@ -50,7 +50,7 @@ class StickerAvoidancePlanner {
                 (math.cos(deg * math.pi / 180) +
                     math.sin(deg * math.pi / 180) -
                     1.0) *
-                0.35
+                0.45
           : 0.0;
       final left = leftOut - padding - rotExtra;
       final top = topOut - padding - rotExtra;
@@ -58,6 +58,123 @@ class StickerAvoidancePlanner {
       rects.add(Rect.fromLTWH(left, top, size, size));
     }
     return rects;
+  }
+
+  /// Finds the minimal feasible inner height `H*` for an unbounded card such
+  /// that laying out text against `StickerAvoidancePlanner(innerHeight: H*)`
+  /// yields `heightOf(result) <= H*`.
+  ///
+  /// Guarantees `innerHeight == planner.innerHeight` strictly with zero
+  /// oscillation even when bottom-anchored stickers trigger discrete line-wrap
+  /// discontinuities (e.g. `H0 -> H1` grows, then at `H1` unwraps to `H2 < H1`).
+  static ({
+    double innerHeight,
+    StickerAvoidancePlanner planner,
+    List<Rect> stickerRects,
+    T result,
+  })
+  solveUnboundedLayout<T>({
+    required double initialHeight,
+    required double innerWidth,
+    required double padding,
+    required double font,
+    required List<CardSticker> stickers,
+    required T Function(StickerAvoidancePlanner planner, List<Rect> rects)
+    layout,
+    required double Function(T result) heightOf,
+  }) {
+    ({
+      double innerHeight,
+      StickerAvoidancePlanner planner,
+      List<Rect> stickerRects,
+      T result,
+      double needed,
+    })
+    eval(double h) {
+      final planner = StickerAvoidancePlanner(
+        innerWidth: innerWidth,
+        innerHeight: h,
+        padding: padding,
+        font: font,
+        stickers: stickers,
+      );
+      final rects = planner.computeInnerStickerRects();
+      final res = layout(planner, rects);
+      return (
+        innerHeight: h,
+        planner: planner,
+        stickerRects: rects,
+        result: res,
+        needed: heightOf(res),
+      );
+    }
+
+    var cur = eval(initialHeight);
+    if (cur.needed <= cur.innerHeight + 1e-6) {
+      return (
+        innerHeight: cur.innerHeight,
+        planner: cur.planner,
+        stickerRects: cur.stickerRects,
+        result: cur.result,
+      );
+    }
+
+    var infeasibleLo = cur.innerHeight;
+    ({
+      double innerHeight,
+      StickerAvoidancePlanner planner,
+      List<Rect> stickerRects,
+      T result,
+      double needed,
+    })?
+    best;
+
+    final minStep = math.max(1.0, font * 0.5);
+    var nextH = math.max(cur.needed, cur.innerHeight + minStep);
+    for (var i = 0; i < 8; i++) {
+      cur = eval(nextH);
+      if (cur.needed <= cur.innerHeight + 1e-6) {
+        best = cur;
+        break;
+      }
+      infeasibleLo = math.max(infeasibleLo, cur.innerHeight);
+      nextH = math.max(cur.needed, cur.innerHeight + minStep);
+    }
+
+    var resolved =
+        best ??
+        (() {
+          // Defensive fallback for pathological cascades: add buffer and lock height.
+          final safeH = math.max(cur.innerHeight, cur.needed) + font;
+          final buffered = eval(safeH);
+          final finalH = math.max(buffered.innerHeight, buffered.needed);
+          return (finalH - buffered.innerHeight).abs() > 1e-6
+              ? eval(finalH)
+              : buffered;
+        })();
+
+    // Tighten via bisection when an oscillation discontinuity left extra vertical slack.
+    var lo = infeasibleLo;
+    var hi = resolved.innerHeight;
+    if (hi - resolved.needed > 2.0 && hi - lo > 2.0) {
+      for (var i = 0; i < 6 && hi - lo > 1.5; i++) {
+        final mid = (lo + hi) * 0.5;
+        final probe = eval(mid);
+        if (probe.needed <= probe.innerHeight + 1e-6) {
+          resolved = probe;
+          hi = mid;
+        } else {
+          lo = mid;
+        }
+      }
+    }
+
+    return (
+      innerHeight: resolved.innerHeight,
+      planner: resolved.planner,
+      stickerRects: resolved.stickerRects,
+      result: resolved.result,
+    );
   }
 
   /// Returns the unobstructed horizontal span `[left, right]` for a row or line
@@ -76,7 +193,7 @@ class StickerAvoidancePlanner {
     }
 
     final marginX = font * 0.42;
-    final marginY = font * 0.16;
+    final marginY = font * 0.28;
     final minReadable = math.min(
       innerWidth,
       math.max(innerWidth * 0.42, font * 6.5),

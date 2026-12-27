@@ -227,8 +227,12 @@ class DesignedCard extends StatelessWidget {
                 >
                 rows,
               })
-              solvePass(StickerAvoidancePlanner? planner) {
-                final cachedRects = planner?.computeInnerStickerRects();
+              solvePass(
+                StickerAvoidancePlanner? planner, [
+                List<Rect>? precomputedRects,
+              ]) {
+                final cachedRects =
+                    precomputedRects ?? planner?.computeInnerStickerRects();
                 final rows =
                     <
                       ({
@@ -302,27 +306,37 @@ class DesignedCard extends StatelessWidget {
               var solved = solvePass(null);
               StickerAvoidancePlanner? finalPlanner;
               List<Rect>? finalStickerRects;
+              double? convergedUnboundedHeight;
               if (avoidStickers) {
-                var estHeight = bounded
-                    ? math.max(solved.naturalHeight, bounds.maxHeight)
-                    : solved.naturalHeight;
-                for (var iter = 0; iter < 2; iter++) {
+                if (bounded) {
+                  // Bounded card's StickerCanvas always fills bounds.maxHeight + 2*padPx
+                  // (even when inner content overflows into SingleChildScrollView).
                   final planner = StickerAvoidancePlanner(
                     innerWidth: width,
-                    innerHeight: estHeight,
+                    innerHeight: bounds.maxHeight,
                     padding: padPx,
                     font: font,
                     stickers: activeStickers,
                   );
-                  final next = solvePass(planner);
+                  final rects = planner.computeInnerStickerRects();
                   finalPlanner = planner;
-                  finalStickerRects = planner.computeInnerStickerRects();
-                  solved = next;
-                  final nextHeight = bounded
-                      ? math.max(next.naturalHeight, bounds.maxHeight)
-                      : next.naturalHeight;
-                  if ((nextHeight - estHeight).abs() <= 1.5) break;
-                  estHeight = nextHeight;
+                  finalStickerRects = rects;
+                  solved = solvePass(planner, rects);
+                } else {
+                  final converged =
+                      StickerAvoidancePlanner.solveUnboundedLayout(
+                        initialHeight: solved.naturalHeight,
+                        innerWidth: width,
+                        padding: padPx,
+                        font: font,
+                        stickers: activeStickers,
+                        layout: (planner, rects) => solvePass(planner, rects),
+                        heightOf: (res) => res.naturalHeight,
+                      );
+                  finalPlanner = converged.planner;
+                  finalStickerRects = converged.stickerRects;
+                  solved = converged.result;
+                  convergedUnboundedHeight = converged.innerHeight;
                 }
               }
 
@@ -541,7 +555,10 @@ class DesignedCard extends StatelessWidget {
               final naturalHeight = solved.naturalHeight;
               final targetHeight = bounded
                   ? math.max(naturalHeight, bounds.maxHeight)
-                  : naturalHeight;
+                  : math.max(
+                      naturalHeight,
+                      convergedUnboundedHeight ?? naturalHeight,
+                    );
               final canvas = SizedBox(
                 width: bounds.maxWidth,
                 height: targetHeight,

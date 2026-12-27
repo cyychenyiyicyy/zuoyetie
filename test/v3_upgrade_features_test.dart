@@ -178,6 +178,162 @@ void main() {
       expect(lastDetailRect.overlaps(stickerRect), isFalse);
     });
 
+    test('solveUnboundedLayout eliminates H0->H1->H2 oscillation and locks innerHeight == planner.innerHeight', () {
+      final bottomSticker = CardSticker.builtin('cocoa').move(
+        x: 0.96,
+        y: 0.94,
+        scale: 0.22,
+      );
+      // Step-function simulating discrete wrap oscillation:
+      // below 205px sticker hits row 2 (needs 230px); at/above 205px row 2 unwraps (needs 185px).
+      final converged = StickerAvoidancePlanner.solveUnboundedLayout<double>(
+        initialHeight: 180,
+        innerWidth: 460,
+        padding: 17,
+        font: 17,
+        stickers: <CardSticker>[bottomSticker],
+        layout: (planner, _) => planner.innerHeight < 205 ? 230.0 : 185.0,
+        heightOf: (h) => h,
+      );
+
+      expect(converged.innerHeight, equals(converged.planner.innerHeight));
+      expect(converged.result, lessThanOrEqualTo(converged.innerHeight + 1e-6));
+      expect(converged.innerHeight, greaterThanOrEqualTo(205.0));
+      expect(converged.innerHeight, lessThanOrEqualTo(208.0));
+    });
+
+    testWidgets(
+      'Unbounded DesignedCard (CardStudio & mobile list) guarantees zero overlap between ANY text/due rect and bottom/top stickers',
+      (tester) async {
+        final subject = kSubjectMap['chinese']!;
+        const items = <HomeworkItem>[
+          HomeworkItem(
+            id: 'c1',
+            book: '同步学与练',
+            detail: 'P42-44 现代文阅读',
+            due: '明天交',
+            ts: 1,
+          ),
+          HomeworkItem(
+            id: 'c2',
+            book: '背诵',
+            detail: '《赤壁赋》全篇及重点实词虚词注释整理',
+            due: '明天默写',
+            note: '顶部贴纸下方作业行完整舒展不浪费空间',
+            ts: 2,
+          ),
+          HomeworkItem(
+            id: 'c3',
+            book: '周记',
+            detail: '围绕校园秋景完成 800 字随笔',
+            due: '周五交',
+            ts: 3,
+          ),
+        ];
+
+        final studioStyle = CardStyle.defaultStyle.withStickers(<CardSticker>[
+          CardSticker.builtin('sakura').move(x: 0.98, y: 0.04, scale: 0.16),
+          CardSticker.builtin('cocoa').move(x: 0.96, y: 0.94, scale: 0.22),
+        ]);
+
+        // Test both CardStudio desktop preview width (520, font 17) and narrow mobile card (340, font 15).
+        for (final cfg in const <(double, double)>[
+          (520.0, 17.0),
+          (420.0, 16.0),
+          (340.0, 15.0),
+        ]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.build('light'),
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: Center(
+                    child: SizedBox(
+                      width: cfg.$1,
+                      child: DesignedCard(
+                        style: studioStyle,
+                        subject: subject,
+                        items: items,
+                        font: cfg.$2,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final stickerRects = <Rect>[
+            for (var i = 0; i < studioStyle.stickers.length; i++)
+              tester.getRect(find.byKey(ValueKey('sticker-$i'))),
+          ];
+          expect(stickerRects, hasLength(2));
+
+          // Check EVERY rendered CardPart across header (-1) and all rows (0..items.length-1).
+          final checkedParts = <String>[];
+          for (var row = -1; row < items.length; row++) {
+            for (final part in CardPart.values) {
+              if (part == CardPart.sticker) continue;
+              final f = find.byKey(ValueKey('$row-${part.name}'));
+              if (f.evaluate().isEmpty) continue;
+              final rect = tester.getRect(f);
+              checkedParts.add('$row-${part.name}');
+              for (var si = 0; si < stickerRects.length; si++) {
+                expect(
+                  rect.overlaps(stickerRects[si]),
+                  isFalse,
+                  reason:
+                      'width=${cfg.$1}, font=${cfg.$2}: $row-${part.name} ($rect) overlapped sticker-$si (${stickerRects[si]})',
+                );
+              }
+            }
+          }
+          expect(checkedParts, contains('1-due'));
+          expect(checkedParts, contains('2-due'));
+        }
+
+        // Also verify bottom-left sticker on unbounded card has zero overlap with any part (incl. number badge & book).
+        final leftStyle = CardStyle.defaultStyle.withStickers(<CardSticker>[
+          CardSticker.builtin('corgi').move(x: 0.03, y: 0.96, scale: 0.22),
+        ]);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.build('light'),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: Center(
+                  child: SizedBox(
+                    width: 460,
+                    child: DesignedCard(
+                      style: leftStyle,
+                      subject: subject,
+                      items: items,
+                      font: 16,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final leftStickerRect = tester.getRect(find.byKey(const ValueKey('sticker-0')));
+        for (var row = -1; row < items.length; row++) {
+          for (final part in CardPart.values) {
+            if (part == CardPart.sticker) continue;
+            final f = find.byKey(ValueKey('$row-${part.name}'));
+            if (f.evaluate().isEmpty) continue;
+            expect(
+              tester.getRect(f).overlaps(leftStickerRect),
+              isFalse,
+              reason: 'bottom-left sticker overlapped $row-${part.name}',
+            );
+          }
+        }
+      },
+    );
+
     testWidgets('DesignedCard respects showStickers=false global toggle', (tester) async {
       final style = CardStyle.defaultStyle.withStickers([
         CardSticker.builtin('sakura'),
