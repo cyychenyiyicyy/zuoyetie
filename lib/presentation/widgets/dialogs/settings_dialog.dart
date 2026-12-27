@@ -740,6 +740,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       return Dialog(
         key: const ValueKey('settings-dialog'),
         insetPadding: const EdgeInsets.all(10),
+        clipBehavior: Clip.antiAlias,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 680, maxHeight: 740),
           child: rightWorkspace,
@@ -750,6 +751,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     return Dialog(
       key: const ValueKey('settings-dialog'),
       insetPadding: const EdgeInsets.all(20),
+      clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 980, maxHeight: 740),
         child: Row(
@@ -760,9 +762,6 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
               padding: const EdgeInsets.fromLTRB(12, 18, 12, 14),
               decoration: BoxDecoration(
                 color: t.surfaceContainer,
-                borderRadius: const BorderRadius.horizontal(
-                  left: Radius.circular(16),
-                ),
                 border: Border(
                   right: BorderSide(
                     color: t.outlineVariant.withValues(alpha: 0.45),

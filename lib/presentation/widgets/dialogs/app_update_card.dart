@@ -333,10 +333,81 @@ class _AppUpdateCardState extends ConsumerState<AppUpdateCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          if (control.isActive && updateState.updateStatus.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(updateState.updateStatus),
+          if (control.isActive &&
+              (updateState.updateStatus.isNotEmpty ||
+                  updateState.updateReadyToInstall))
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: updateState.updateReadyToInstall
+                    ? t.primaryContainer.withValues(alpha: 0.45)
+                    : t.surfaceContainer,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: updateState.updateReadyToInstall
+                      ? t.primary.withValues(alpha: 0.35)
+                      : t.outlineVariant.withValues(alpha: 0.5),
+                ),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      updateState.updateStatus.isNotEmpty
+                          ? updateState.updateStatus
+                          : 'v${updateState.readyUpdateVersion} 已下载就绪，可立即重启更新',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: t.onSurface,
+                        fontWeight: updateState.updateReadyToInstall
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                  if (updateState.updateReadyToInstall) ...<Widget>[
+                    const SizedBox(width: 10),
+                    FilledButton.icon(
+                      key: const ValueKey('about-restart-update-btn'),
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: updateState.updateRestarting
+                          ? null
+                          : () async {
+                              final res = await ref
+                                  .read(
+                                    centralControlControllerProvider.notifier,
+                                  )
+                                  .restartToApplyUpdateNow();
+                              if (!res.ok && context.mounted) {
+                                showZuoyetieSnackBar(
+                                  context,
+                                  res.message,
+                                  isError: true,
+                                );
+                              }
+                            },
+                      icon: updateState.updateRestarting
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.restart_alt_rounded, size: 16),
+                      label: Text(
+                        updateState.updateRestarting ? '正在重启...' : '立即重启更新',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           if (res == null && _downloadError.isNotEmpty)
             Text(_downloadError, style: TextStyle(color: t.error)),

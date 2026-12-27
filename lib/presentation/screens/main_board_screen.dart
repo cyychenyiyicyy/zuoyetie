@@ -1035,37 +1035,162 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen>
                 ),
               ),
 
-            if (ccState.updateProgress != null)
+            if (ccState.updateProgress != null ||
+                (ccState.updateReadyToInstall &&
+                    !ccState.updateBannerDismissed))
               Positioned(
                 top: boardTopOffset + 8,
                 right: 16,
-                child: IgnorePointer(
-                  child: Material(
-                    elevation: 3,
+                child: Material(
+                  key: const ValueKey('floating-update-status-card'),
+                  elevation: 3,
+                  shadowColor: Colors.black.withValues(
+                    alpha: t.isDark ? 0.36 : 0.12,
+                  ),
+                  surfaceTintColor: Colors.transparent,
+                  color: t.surfaceContainerHigh,
+                  shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(18),
-                    color: t.surface,
-                    child: SizedBox(
-                      width: 290,
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
+                    side: BorderSide(
+                      color: t.outlineVariant.withValues(alpha: 0.7),
+                    ),
+                  ),
+                  child: SizedBox(
+                    width: 316,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Row(
+                            children: <Widget>[
+                              Icon(
+                                Icons.system_update_alt_rounded,
+                                size: 18,
+                                color: t.primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  ccState.updateReadyToInstall
+                                      ? 'v${ccState.readyUpdateVersion} 更新已就绪'
+                                      : '集控版本更新',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: t.onSurface,
+                                  ),
+                                ),
+                              ),
+                              if (ccState.updateReadyToInstall &&
+                                  !ccState.updateRestarting)
+                                IconButton(
+                                  tooltip: '暂时收起',
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 28,
+                                    minHeight: 28,
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                  onPressed: () => ref
+                                      .read(
+                                        centralControlControllerProvider
+                                            .notifier,
+                                      )
+                                      .dismissUpdateBanner(),
+                                  icon: Icon(
+                                    Icons.close_rounded,
+                                    size: 16,
+                                    color: t.onSurfaceVariant,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          if (ccState.updateStatus.isNotEmpty) ...<Widget>[
+                            const SizedBox(height: 5),
                             Text(
                               ccState.updateStatus,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: t.onSurfaceVariant,
+                                height: 1.4,
                               ),
                             ),
+                          ],
+                          if (ccState.updateProgress != null) ...<Widget>[
                             const SizedBox(height: 8),
-                            LinearProgressIndicator(
-                              value: ccState.updateProgress! < 0
-                                  ? null
-                                  : ccState.updateProgress,
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(999),
+                              child: LinearProgressIndicator(
+                                value: ccState.updateProgress! < 0
+                                    ? null
+                                    : ccState.updateProgress,
+                                minHeight: 5,
+                              ),
                             ),
                           ],
-                        ),
+                          if (ccState.updateReadyToInstall) ...<Widget>[
+                            const SizedBox(height: 10),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: <Widget>[
+                                FilledButton.icon(
+                                  key: const ValueKey(
+                                    'floating-restart-update-btn',
+                                  ),
+                                  style: FilledButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
+                                    ),
+                                  ),
+                                  onPressed: ccState.updateRestarting
+                                      ? null
+                                      : () async {
+                                          final res = await ref
+                                              .read(
+                                                centralControlControllerProvider
+                                                    .notifier,
+                                              )
+                                              .restartToApplyUpdateNow();
+                                          if (!res.ok && context.mounted) {
+                                            showZuoyetieSnackBar(
+                                              context,
+                                              res.message,
+                                              isError: true,
+                                            );
+                                          }
+                                        },
+                                  icon: ccState.updateRestarting
+                                      ? const SizedBox(
+                                          width: 14,
+                                          height: 14,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.restart_alt_rounded,
+                                          size: 16,
+                                        ),
+                                  label: Text(
+                                    ccState.updateRestarting
+                                        ? '正在重启更新...'
+                                        : '立即重启更新',
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ),

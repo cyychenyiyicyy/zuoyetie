@@ -577,8 +577,9 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
     final dialogShadowColor = Colors.black.withValues(
       alpha: t.isDark ? 0.34 : 0.10,
     );
+    final dialogRadius = t.pack.number('chrome', 'dialogRadius', 28);
     final dialogShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(28),
+      borderRadius: BorderRadius.circular(dialogRadius),
       side: BorderSide(
         color: t.outlineVariant.withValues(alpha: t.isDark ? 0.65 : 0.8),
       ),
@@ -889,7 +890,10 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
         insetPadding: const EdgeInsets.all(14),
         backgroundColor: Colors.transparent,
         elevation: 0,
+        shadowColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(side: BorderSide.none),
+        clipBehavior: Clip.none,
         child: leftCard,
       );
     }
@@ -926,7 +930,10 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
       insetPadding: const EdgeInsets.all(16),
       backgroundColor: Colors.transparent,
       elevation: 0,
+      shadowColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(side: BorderSide.none),
+      clipBehavior: Clip.none,
       child: SizedBox(
         height: splitHeight,
         child: Row(

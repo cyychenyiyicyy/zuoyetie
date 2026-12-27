@@ -131,16 +131,28 @@ process.stdin.once('end',()=>process.exit(0));
     },
   );
 
-  test('startup and overnight maintenance windows', () {
+  test('startup, idle, immediate, and overnight maintenance windows', () {
     const startup = CentralUpdateDirective();
+    const idle = CentralUpdateDirective(timing: 'idle');
     const window = CentralUpdateDirective(timing: 'window');
+    const immediate = CentralUpdateDirective(timing: 'immediate');
     final noon = DateTime(2026, 12, 19, 12);
+
     expect(startup.canInstall(noon, atStartup: true), isTrue);
     expect(startup.canInstall(noon, atStartup: false), isFalse);
-    expect(window.canInstall(noon, atStartup: true), isFalse);
-    const immediate = CentralUpdateDirective(timing: 'immediate');
+    expect(startup.bypassesIdleWait, isFalse);
+
+    // idle timing works at any time of day, still respecting idle detection
+    expect(idle.canInstall(noon, atStartup: true), isTrue);
+    expect(idle.canInstall(noon, atStartup: false), isTrue);
+    expect(idle.bypassesIdleWait, isFalse);
+
+    // immediate timing installs immediately without maintenance-window or idle wait
     expect(immediate.canInstall(noon, atStartup: true), isTrue);
-    expect(immediate.canInstall(noon, atStartup: false), isFalse);
+    expect(immediate.canInstall(noon, atStartup: false), isTrue);
+    expect(immediate.bypassesIdleWait, isTrue);
+
+    expect(window.canInstall(noon, atStartup: true), isFalse);
     expect(
       window.canInstall(DateTime(2026, 12, 19, 23), atStartup: false),
       isTrue,
@@ -153,6 +165,16 @@ process.stdin.once('end',()=>process.exit(0));
       window.canInstall(DateTime(2026, 12, 19, 7), atStartup: false),
       isFalse,
     );
+
+    // Idle wait detector checks kBoardIdleRestartDelay (2 minutes)
+    resetBoardInputForTest();
+    expect(boardInUse, isFalse);
+    expect(boardIdleRemaining(), Duration.zero);
+    recordBoardInput();
+    expect(boardInUse, isTrue);
+    expect(boardIdleRemaining() > Duration.zero, isTrue);
+    expect(boardIdleRemaining() <= kBoardIdleRestartDelay, isTrue);
+    resetBoardInputForTest();
   });
   test(
     'Node signatures bind policy, announcements, permissions, asset and device',

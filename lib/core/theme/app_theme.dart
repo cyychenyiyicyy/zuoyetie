@@ -117,6 +117,7 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 3,
         shadowColor: Colors.black.withValues(alpha: t.isDark ? 0.34 : 0.10),
+        clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(
             pack.number('chrome', 'dialogRadius', 28),

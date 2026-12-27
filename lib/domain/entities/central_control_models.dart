@@ -566,10 +566,17 @@ class CentralUpdateDirective {
     return 'update:v2:${jsonEncode(payload)}';
   }
 
+  /// Whether this timing mode allows automatic installation at [now]
+  /// (idle detection is evaluated separately via [bypassesIdleWait]).
+  /// - `immediate`: always allowed (restarts immediately once downloaded, no window/idle wait).
+  /// - `idle`: allowed at any time of day once the board is idle.
+  /// - `startup`: only during the initial cold startup window.
+  /// - `window`: only inside `[windowStart, windowEnd)`.
+  /// - `confirm`: never auto-installed silently (uses confirmation dialog).
   bool canInstall(DateTime now, {required bool atStartup}) {
+    if (timing == 'immediate' || timing == 'idle') return true;
     if (timing == 'startup') return atStartup;
-    if (timing == 'immediate' && atStartup) return true;
-    if (timing != 'immediate' && timing != 'window') return false;
+    if (timing != 'window') return false;
     final time =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     final after = time.compareTo(windowStart) >= 0;
@@ -578,6 +585,9 @@ class CentralUpdateDirective {
         ? after || before
         : after && before;
   }
+
+  /// Whether automatic install proceeds immediately after download without waiting for idle.
+  bool get bypassesIdleWait => timing == 'immediate';
 
   factory CentralUpdateDirective.fromJson(dynamic raw) {
     if (raw is! Map) return const CentralUpdateDirective();

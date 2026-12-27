@@ -14,9 +14,22 @@ String get installType =>
     : '用户目录';
 bool get startedByUpdater =>
     !kIsWeb && (Platform.environment['ZUOYETIE_HEALTH'] ?? '').isNotEmpty;
+/// Continuous idle duration required before an automatic update restarts the board
+/// when the active policy waits for an idle classroom (`idle` / `window` / `startup`).
+const Duration kBoardIdleRestartDelay = Duration(minutes: 2);
+
 Stopwatch? _lastInput;
 void recordBoardInput() => _lastInput = Stopwatch()..start();
-bool get boardInUse => _lastInput != null && _lastInput!.elapsed.inMinutes < 5;
+void resetBoardInputForTest() => _lastInput = null;
+
+/// Remaining idle wait time before background auto-restart is allowed.
+Duration boardIdleRemaining([Duration delay = kBoardIdleRestartDelay]) {
+  if (_lastInput == null) return Duration.zero;
+  final left = delay - _lastInput!.elapsed;
+  return left.isNegative ? Duration.zero : left;
+}
+
+bool get boardInUse => boardIdleRemaining() > Duration.zero;
 bool _marking = false;
 Future<void> markBoardHealthy() async {
   if (_marking || !startedByUpdater) return;

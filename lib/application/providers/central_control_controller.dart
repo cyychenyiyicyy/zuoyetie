@@ -32,6 +32,13 @@ class CentralControlRuntimeState {
     this.sseConnected = false,
     this.updateStatus = '',
     this.updateProgress,
+    this.updateReadyToInstall = false,
+    this.readyUpdateVersion = '',
+    this.readyUpdateFilePath = '',
+    this.readyUpdateSha256 = '',
+    this.readyUpdateIsRollback = false,
+    this.updateRestarting = false,
+    this.updateBannerDismissed = false,
     this.syncingState = false,
     this.lastError = '',
     this.pendingPopups = const <CentralCommand>[],
@@ -51,6 +58,13 @@ class CentralControlRuntimeState {
   final bool sseConnected;
   final String updateStatus;
   final double? updateProgress;
+  final bool updateReadyToInstall;
+  final String readyUpdateVersion;
+  final String readyUpdateFilePath;
+  final String readyUpdateSha256;
+  final bool readyUpdateIsRollback;
+  final bool updateRestarting;
+  final bool updateBannerDismissed;
   final bool syncingState;
   final String lastError;
   final List<CentralCommand> pendingPopups;
@@ -73,6 +87,14 @@ class CentralControlRuntimeState {
     bool? sseConnected,
     String? updateStatus,
     double? updateProgress,
+    bool? updateReadyToInstall,
+    String? readyUpdateVersion,
+    String? readyUpdateFilePath,
+    String? readyUpdateSha256,
+    bool? readyUpdateIsRollback,
+    bool clearReadyUpdate = false,
+    bool? updateRestarting,
+    bool? updateBannerDismissed,
     bool? syncingState,
     String? lastError,
     List<CentralCommand>? pendingPopups,
@@ -95,6 +117,25 @@ class CentralControlRuntimeState {
       updateProgress: updateStatus == null
           ? this.updateProgress
           : updateProgress,
+      updateReadyToInstall: clearReadyUpdate
+          ? false
+          : (updateReadyToInstall ?? this.updateReadyToInstall),
+      readyUpdateVersion: clearReadyUpdate
+          ? ''
+          : (readyUpdateVersion ?? this.readyUpdateVersion),
+      readyUpdateFilePath: clearReadyUpdate
+          ? ''
+          : (readyUpdateFilePath ?? this.readyUpdateFilePath),
+      readyUpdateSha256: clearReadyUpdate
+          ? ''
+          : (readyUpdateSha256 ?? this.readyUpdateSha256),
+      readyUpdateIsRollback: clearReadyUpdate
+          ? false
+          : (readyUpdateIsRollback ?? this.readyUpdateIsRollback),
+      updateRestarting: updateRestarting ?? this.updateRestarting,
+      updateBannerDismissed: clearReadyUpdate
+          ? false
+          : (updateBannerDismissed ?? this.updateBannerDismissed),
       syncingState: syncingState ?? this.syncingState,
       lastError: lastError ?? this.lastError,
       pendingPopups: pendingPopups ?? this.pendingPopups,
@@ -140,11 +181,13 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
   Timer? _heartbeatTimer;
   Timer? _displayTimer;
   Timer? _provisioningRetryTimer;
+  Timer? _idleInstallTimer;
   http.Client? _sseClient;
   String _activeSessionKey = '';
   bool _provisioningChecked = false;
   int _provisioningAttempts = 0;
   DateTime? _forcedUpdateSnoozeUntil;
+  bool _forceRestartRequested = false;
   final List<String> _handledCommandOrder = <String>[];
   final Set<String> _handledCommandIds = <String>{};
   final Random _jitterRng = Random();
@@ -234,6 +277,8 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         sseConnected: false,
         forcedUpdateRequired: false,
         clearForcedUpdateAsset: true,
+        clearReadyUpdate: true,
+        updateRestarting: false,
         pendingPopups: const <CentralCommand>[],
       );
       return;
@@ -324,6 +369,8 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
 
   void _stopLoops() {
     _displayTimer?.cancel();
+    _idleInstallTimer?.cancel();
+    _idleInstallTimer = null;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     _sseClient?.close();
@@ -759,10 +806,16 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         await _clearFailedUpdate();
       }
       if (state.updateProgress != null) reportUpdate('已撤回更新');
-      if (state.forcedUpdateRequired) {
+      _idleInstallTimer?.cancel();
+      _idleInstallTimer = null;
+      if (state.forcedUpdateRequired ||
+          state.updateReadyToInstall ||
+          state.updateRestarting) {
         state = state.copyWith(
           forcedUpdateRequired: false,
           clearForcedUpdateAsset: true,
+          clearReadyUpdate: true,
+          updateRestarting: false,
         );
       }
       return;
@@ -818,10 +871,16 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         ? cmp != 0
         : (dir.mode == 'latest' && cmp > 0);
     if (!needsUpdate) {
-      if (state.forcedUpdateRequired) {
+      _idleInstallTimer?.cancel();
+      _idleInstallTimer = null;
+      if (state.forcedUpdateRequired ||
+          state.updateReadyToInstall ||
+          state.updateRestarting) {
         state = state.copyWith(
           forcedUpdateRequired: false,
           clearForcedUpdateAsset: true,
+          clearReadyUpdate: true,
+          updateRestarting: false,
         );
       }
       return;
@@ -921,13 +980,74 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     );
   }
 
+  void dismissUpdateBanner() {
+    if (ref.mounted && state.updateReadyToInstall) {
+      state = state.copyWith(updateBannerDismissed: true);
+    }
+  }
+
+  void _scheduleIdleInstallCheck(
+    CentralControlConfig cfg,
+    CentralReleaseAsset? asset,
+    String version,
+    bool local,
+  ) {
+    _idleInstallTimer?.cancel();
+    final dir = cfg.updateDirective;
+    final atStartup = !startedByUpdater && _sinceLaunch.elapsed.inMinutes < 30;
+    final shouldPoll =
+        dir.timing == 'idle' ||
+        dir.timing == 'window' ||
+        (dir.timing == 'startup' && atStartup);
+    if (!shouldPoll) return;
+    final remaining = boardIdleRemaining();
+    final wait = remaining > Duration.zero
+        ? remaining + const Duration(seconds: 2)
+        : const Duration(seconds: 30);
+    _idleInstallTimer = Timer(wait, () {
+      _idleInstallTimer = null;
+      if (!ref.mounted || _downloading || state.updateRestarting) return;
+      final latestCfg = ref.read(homeworkControllerProvider).db.control;
+      if (!latestCfg.isActive ||
+          latestCfg.deviceToken != cfg.deviceToken ||
+          latestCfg.updateDirective.signature != dir.signature) {
+        return;
+      }
+      unawaited(_silentUpdate(latestCfg, asset, version, local, false));
+    });
+  }
+
+  String _formatWaitingStatus(
+    CentralUpdateDirective dir,
+    String version, {
+    required bool atStartup,
+    required bool inAllowedTiming,
+  }) {
+    if (dir.timing == 'startup' && !atStartup) {
+      return 'v$version 已下载就绪 · 等待下次启动（可立即重启更新）';
+    }
+    if (dir.timing == 'window' && !inAllowedTiming) {
+      return 'v$version 已下载就绪 · 等待维护时段 ${dir.windowStart}-${dir.windowEnd}（可立即重启）';
+    }
+    if (!dir.bypassesIdleWait && boardInUse) {
+      final secs = boardIdleRemaining().inSeconds.clamp(
+        1,
+        kBoardIdleRestartDelay.inSeconds,
+      );
+      final waitLabel = secs >= 60 ? '约 ${(secs / 60).ceil()} 分钟' : '约 $secs 秒';
+      return 'v$version 已下载就绪 · 无人操作$waitLabel后自动重启（可立即重启）';
+    }
+    return 'v$version 已下载就绪 · 可点击立即重启更新';
+  }
+
   Future<void> _silentUpdate(
     CentralControlConfig cfg,
     CentralReleaseAsset? asset,
     String version,
     bool local,
-    bool boot,
-  ) async {
+    bool boot, {
+    bool forceNow = false,
+  }) async {
     _downloading = true;
     final dir = cfg.updateDirective;
     bool current() =>
@@ -942,8 +1062,9 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
                 .signature ==
             dir.signature;
     try {
-      if (Platform.environment['ZUOYETIE_RECOVERED'] == version ||
-          (startedByUpdater && _sinceLaunch.elapsed.inSeconds < 10)) {
+      if (!forceNow &&
+          (Platform.environment['ZUOYETIE_RECOVERED'] == version ||
+              (startedByUpdater && _sinceLaunch.elapsed.inSeconds < 10))) {
         return;
       }
       final data = await ref
@@ -966,7 +1087,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           }
         }
         if (_preparedSha != asset.sha256 || !await existing.exists()) {
-          if (boot) reportUpdate('正在连接集控 · v$version', -1);
+          reportUpdate('正在连接集控 · v$version', -1);
           final result = await ref
               .read(updateRepositoryProvider)
               .downloadReleaseAsset(
@@ -990,7 +1111,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
                   final value = progress.fraction;
                   reportUpdate(
                     '后台下载 v$version · ${value == null ? "${progress.receivedBytes ~/ 1024} KB" : "${(value * 100).floor()}%"}',
-                    boot ? value ?? -1 : null,
+                    value ?? -1,
                   );
                 },
               );
@@ -999,18 +1120,49 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         }
       }
       if (!current()) return;
-      bool due() =>
-          !boardInUse &&
-          dir.canInstall(
-            cfg.adjustedNow(),
-            atStartup: !startedByUpdater && _sinceLaunch.elapsed.inMinutes < 30,
-          );
-      if (!due()) {
-        reportUpdate(
-          'v$version 已就绪 · ${dir.timing == "startup" ? "等待空闲或下次启动" : "等待允许重启时段且无人操作"}',
+      final forceRequested = forceNow || _forceRestartRequested;
+      _forceRestartRequested = false;
+      final atStartup = !startedByUpdater && _sinceLaunch.elapsed.inMinutes < 30;
+      bool canAutoInstall() {
+        if (forceRequested) return true;
+        final allowed = dir.canInstall(cfg.adjustedNow(), atStartup: atStartup);
+        if (!allowed) return false;
+        return dir.bypassesIdleWait || !boardInUse;
+      }
+
+      final isNewReadyVersion =
+          !state.updateReadyToInstall || state.readyUpdateVersion != version;
+      if (!canAutoInstall()) {
+        final inAllowedTiming = dir.canInstall(
+          cfg.adjustedNow(),
+          atStartup: atStartup,
         );
+        final waitText = _formatWaitingStatus(
+          dir,
+          version,
+          atStartup: atStartup,
+          inAllowedTiming: inAllowedTiming,
+        );
+        if (ref.mounted) {
+          state = state.copyWith(
+            updateStatus: waitText,
+            updateProgress: null,
+            updateReadyToInstall: true,
+            readyUpdateVersion: version,
+            readyUpdateFilePath: file,
+            readyUpdateSha256: (asset?.sha256 ?? '').toLowerCase(),
+            readyUpdateIsRollback: local,
+            updateRestarting: false,
+            updateBannerDismissed: isNewReadyVersion
+                ? false
+                : state.updateBannerDismissed,
+          );
+        }
+        _scheduleIdleInstallCheck(cfg, asset, version, local);
         return;
       }
+      _idleInstallTimer?.cancel();
+      _idleInstallTimer = null;
       // Recheck after download to honor revocations, class changes and time windows.
       final fresh = await _repo.fetchDeviceState(
         cfg,
@@ -1018,12 +1170,24 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         macAddress: _macAddress,
       );
       if (!current() ||
-          !due() ||
+          !canAutoInstall() ||
           fresh.config.updateDirective.signature != dir.signature) {
         reportUpdate('更新计划已变更，暂缓安装');
         return;
       }
-      reportUpdate('校验运行库 · 即将重启至 v$version', -1);
+      if (ref.mounted) {
+        state = state.copyWith(
+          updateStatus: '校验运行库 · 即将重启至 v$version',
+          updateProgress: -1,
+          updateReadyToInstall: true,
+          readyUpdateVersion: version,
+          readyUpdateFilePath: file,
+          readyUpdateSha256: (asset?.sha256 ?? '').toLowerCase(),
+          readyUpdateIsRollback: local,
+          updateRestarting: true,
+          updateBannerDismissed: false,
+        );
+      }
       await ref.read(homeworkControllerProvider.notifier).flushPendingWrites();
       try {
         final pending = await _pendingUpdateFile();
@@ -1045,7 +1209,249 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     } catch (e) {
       _preparedSha = '';
       _retryAfter = DateTime.now().add(const Duration(minutes: 10));
-      if (current()) reportUpdate('更新失败 v$version · $e');
+      if (current()) {
+        state = state.copyWith(
+          updateStatus: '更新失败 v$version · $e',
+          updateProgress: null,
+          updateRestarting: false,
+        );
+      }
+    } finally {
+      _downloading = false;
+    }
+  }
+
+  /// Immediately verifies, downloads if needed, and restarts into the active
+  /// Central Control target update without waiting for idle or maintenance window.
+  Future<({bool ok, String message})> restartToApplyUpdateNow({
+    Future<void> Function(String version)? onBeforeQuit,
+  }) async {
+    if (kIsWeb) {
+      return (ok: false, message: '网页端不支持本地重启更新');
+    }
+    if (state.updateRestarting) {
+      return (ok: true, message: '正在准备重启应用更新');
+    }
+    if (_downloading) {
+      _forceRestartRequested = true;
+      if (ref.mounted) {
+        state = state.copyWith(
+          updateBannerDismissed: false,
+          updateStatus: '收到立即重启请求 · 下载完成后将立刻重启安装',
+          updateProgress: state.updateProgress ?? -1,
+        );
+      }
+      return (ok: true, message: '正在下载更新，完成后将立即重启安装');
+    }
+
+    final cfg = ref.read(homeworkControllerProvider).db.control;
+    if (!cfg.isManagedDevice) {
+      return (ok: false, message: '当前设备未加入集控中心');
+    }
+
+    _retryAfter = null;
+    _forcedUpdateSnoozeUntil = null;
+    _idleInstallTimer?.cancel();
+    _idleInstallTimer = null;
+    _downloading = true;
+
+    if (ref.mounted) {
+      state = state.copyWith(
+        updateRestarting: true,
+        updateBannerDismissed: false,
+        updateStatus: '正在校验更新并准备立即重启...',
+        updateProgress: -1,
+      );
+    }
+
+    try {
+      await _ensureHardwareIdentity();
+      final snap = await _repo.fetchDeviceState(
+        cfg,
+        machineId: _machineId,
+        macAddress: _macAddress,
+      );
+      if (!ref.mounted) {
+        return (ok: false, message: '设备状态已卸载');
+      }
+      final latestCfg = snap.config;
+      await ref
+          .read(homeworkControllerProvider.notifier)
+          .updateCentralControlConfig(latestCfg);
+      final dir = latestCfg.updateDirective;
+      final rel = dir.release;
+      if (!latestCfg.isActive ||
+          !dir.isForced ||
+          (rel == null && dir.mode != 'rollback') ||
+          latestCfg.serverSigningPublicKey.isEmpty) {
+        state = state.copyWith(
+          updateRestarting: false,
+          clearReadyUpdate: true,
+          updateStatus: '集控当前未下发有效更新',
+          updateProgress: null,
+        );
+        return (ok: false, message: '集控当前未下发有效更新');
+      }
+      final sigOk = await CentralControlRepository.verifyEd25519Signature(
+        publicKeyBase64: latestCfg.serverSigningPublicKey,
+        payload: dir.canonicalSignPayload(),
+        signatureBase64: dir.signature,
+      );
+      if (!sigOk) {
+        state = state.copyWith(
+          updateRestarting: false,
+          updateStatus: '更新指令签名校验失败，已拒绝重启',
+          updateProgress: null,
+        );
+        return (ok: false, message: '更新指令签名校验失败');
+      }
+      final targetVer = dir.targetVersion.isNotEmpty
+          ? dir.targetVersion
+          : rel?.version ?? '';
+      if (targetVer.isEmpty) {
+        state = state.copyWith(
+          updateRestarting: false,
+          clearReadyUpdate: true,
+          updateStatus: '未指定目标版本',
+          updateProgress: null,
+        );
+        return (ok: false, message: '未指定目标版本');
+      }
+      final cmp = SignedUpdateRepository.compareVersions(
+        targetVer,
+        AppConstants.appVersion,
+      );
+      final isRollback = dir.mode == 'rollback';
+      final needsUpdate = (dir.mode == 'pinned' || isRollback)
+          ? cmp != 0
+          : (dir.mode == 'latest' && cmp > 0);
+      if (!needsUpdate) {
+        state = state.copyWith(
+          updateRestarting: false,
+          clearReadyUpdate: true,
+          updateStatus: '当前已是目标版本 v${AppConstants.appVersion}',
+          updateProgress: null,
+        );
+        return (ok: false, message: '当前已是目标版本 v${AppConstants.appVersion}，无需重启');
+      }
+
+      final plat = currentPlatform();
+      final picked = rel?.usableAssets
+          .where(
+            (a) =>
+                a.platform == plat &&
+                a.sha256.isNotEmpty &&
+                a.name.toLowerCase().endsWith(
+                  plat == 'windows' ? '.zip' : '.tar.gz',
+                ),
+          )
+          .firstOrNull;
+      final usePrevious = isRollback && await hasPreviousVersion(targetVer);
+      if (picked == null && !usePrevious) {
+        state = state.copyWith(
+          updateRestarting: false,
+          updateStatus: '未提供可用的 $plat 安装包，请管理员先缓存对应版本',
+          updateProgress: null,
+        );
+        return (ok: false, message: '未提供可用的 $plat 安装包');
+      }
+
+      final data = await ref
+          .read(homeworkRepositoryProvider)
+          .getDataDirectoryPath();
+      final cache = p.join(data, 'updates');
+      var file = '';
+      if (!usePrevious && picked != null) {
+        file = p.join(cache, p.basename(picked.name));
+        final existing = File(file);
+        var shaOk = false;
+        if (await existing.exists() && await existing.length() == picked.size) {
+          final hash = await fileSha256(existing);
+          final actual = hash.bytes
+              .map((b) => b.toRadixString(16).padLeft(2, '0'))
+              .join();
+          if (actual.toLowerCase() == picked.sha256.toLowerCase()) {
+            _preparedSha = actual;
+            shaOk = true;
+          }
+        }
+        if (!shaOk) {
+          final result = await ref
+              .read(updateRepositoryProvider)
+              .downloadReleaseAsset(
+                asset: UpdateReleaseAsset(
+                  name: picked.name,
+                  downloadUrl: picked.upstreamUrl,
+                  size: picked.size,
+                  expectedSha256: picked.sha256,
+                  serverDownloadUrl: picked.cached
+                      ? '${latestCfg.normalizedServerUrl}${picked.serverDownloadUrl}'
+                      : '',
+                ),
+                destinationDir: cache,
+                authBearerToken: latestCfg.deviceToken,
+                assetId: picked.id,
+                preferServerDownload: dir.preferServerDownload,
+                serverSigningPublicKey: latestCfg.serverSigningPublicKey,
+                onProgress: (progress) {
+                  if (!ref.mounted) return;
+                  final value = progress.fraction;
+                  reportUpdate(
+                    '正在下载 v$targetVer · ${value == null ? "${progress.receivedBytes ~/ 1024} KB" : "${(value * 100).floor()}%"}',
+                    value ?? -1,
+                  );
+                },
+              );
+          file = result.filePath;
+          _preparedSha = result.sha256Hex;
+        }
+      }
+
+      if (!ref.mounted) {
+        return (ok: false, message: '设备状态已卸载');
+      }
+      state = state.copyWith(
+        updateStatus: '校验运行库 · 正在立即重启至 v$targetVer',
+        updateProgress: -1,
+        updateReadyToInstall: true,
+        readyUpdateVersion: targetVer,
+        readyUpdateFilePath: file,
+        readyUpdateSha256: (picked?.sha256 ?? '').toLowerCase(),
+        readyUpdateIsRollback: usePrevious,
+        updateRestarting: true,
+      );
+      await ref.read(homeworkControllerProvider.notifier).flushPendingWrites();
+      try {
+        final pending = await _pendingUpdateFile();
+        await pending.writeAsString(
+          jsonEncode(<String, dynamic>{
+            'version': targetVer,
+            'sha256': (picked?.sha256 ?? '').toLowerCase(),
+          }),
+          flush: true,
+        );
+      } catch (_) {}
+      await prepareInstaller(
+        file,
+        sha256: picked?.sha256 ?? '',
+        version: targetVer,
+        rollback: usePrevious,
+      );
+      if (onBeforeQuit != null) {
+        await onBeforeQuit(targetVer);
+      }
+      await ref.read(desktopShellControllerProvider.notifier).quitForInstall();
+      return (ok: true, message: '已开始立即重启更新至 v$targetVer');
+    } catch (e) {
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      if (ref.mounted) {
+        state = state.copyWith(
+          updateRestarting: false,
+          updateStatus: '立即重启更新失败 · $msg',
+          updateProgress: null,
+        );
+      }
+      return (ok: false, message: '立即重启更新失败：$msg');
     } finally {
       _downloading = false;
     }
@@ -1544,6 +1950,26 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           await _evaluateForcedUpdate(cfg, onlineReachable: true);
           unawaited(_safeAck(cfg, cmd.id, message: '已检查更新'));
           break;
+        case 'restart_update':
+          _retryAfter = null;
+          _forcedUpdateSnoozeUntil = null;
+          if (_downloading) {
+            _forceRestartRequested = true;
+            unawaited(
+              _safeAck(cfg, cmd.id, message: '正在下载更新，完成后将立即重启安装'),
+            );
+            break;
+          }
+          final restartRes = await restartToApplyUpdateNow(
+            onBeforeQuit: (ver) =>
+                _safeAck(cfg, cmd.id, message: '已开始立即重启更新至 v$ver'),
+          );
+          if (!restartRes.ok) {
+            unawaited(
+              _safeAck(cfg, cmd.id, ok: false, message: restartRes.message),
+            );
+          }
+          break;
         case 'unenroll':
           await _handleRemoteRevoked(
             (cmd.payload['reason'] ?? '管理员已解除该设备的集控绑定').toString(),
@@ -1611,6 +2037,10 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
         syncingState: false,
         forcedUpdateRequired: false,
         clearForcedUpdateAsset: true,
+        clearReadyUpdate: true,
+        updateRestarting: false,
+        updateStatus: '',
+        updateProgress: null,
         pendingPopups: const <CentralCommand>[],
         revokedNotice: reason,
       );
@@ -1816,6 +2246,10 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       sseConnected: false,
       forcedUpdateRequired: false,
       clearForcedUpdateAsset: true,
+      clearReadyUpdate: true,
+      updateRestarting: false,
+      updateStatus: '',
+      updateProgress: null,
       pendingPopups: const <CentralCommand>[],
     );
   }

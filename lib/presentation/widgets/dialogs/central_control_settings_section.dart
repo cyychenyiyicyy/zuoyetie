@@ -8,7 +8,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../application/providers/central_control_controller.dart';
 import '../../../application/providers/homework_controller.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
+import '../../../data/repositories/signed_update_repository.dart';
 import '../../../domain/entities/central_control_models.dart';
 import '../../common/modal_dialog_helper.dart';
 import '../../common/zuoyetie_snackbar.dart';
@@ -695,8 +697,9 @@ class _CentralControlSettingsSectionState
                   status: upd.isForced
                       ? '${upd.mode == "rollback" ? "回退" : "更新"}至 ${upd.targetVersion.isEmpty ? "集控指定版本" : "v${upd.targetVersion}"} · ${switch (upd.timing) {
                           "startup" => "下次启动自动安装",
-                          "immediate" => "空闲且在允许时段内自动安装",
-                          "window" => "${upd.windowStart} 至 ${upd.windowEnd} 自动安装",
+                          "immediate" => "下载完成后立即重启更新",
+                          "idle" => "空闲时自动重启（无人操作约 2 分钟）",
+                          "window" => "${upd.windowStart} 至 ${upd.windowEnd} 无人自动安装",
                           _ => "需要老师确认",
                         }}'
                       : '自动更新已关闭，可手动检查',
@@ -707,8 +710,62 @@ class _CentralControlSettingsSectionState
                     icon: Icons.history_rounded,
                     title: '更新进度与结果',
                     status: ccState.updateStatus,
-                    active: ccState.updateProgress != null,
+                    active:
+                        ccState.updateProgress != null ||
+                        ccState.updateReadyToInstall,
                   ),
+                if (ccState.updateReadyToInstall ||
+                    (upd.isForced &&
+                        upd.timing != 'confirm' &&
+                        upd.targetVersion.isNotEmpty &&
+                        SignedUpdateRepository.compareVersions(
+                              upd.targetVersion,
+                              AppConstants.appVersion,
+                            ) !=
+                            0)) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: <Widget>[
+                      FilledButton.icon(
+                        key: const ValueKey('central-restart-update-btn'),
+                        onPressed: ccState.updateRestarting
+                            ? null
+                            : () async {
+                                final res = await ref
+                                    .read(
+                                      centralControlControllerProvider.notifier,
+                                    )
+                                    .restartToApplyUpdateNow();
+                                if (!res.ok && context.mounted) {
+                                  showZuoyetieSnackBar(
+                                    context,
+                                    res.message,
+                                    isError: true,
+                                  );
+                                }
+                              },
+                        icon: ccState.updateRestarting
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.restart_alt_rounded, size: 17),
+                        label: Text(
+                          ccState.updateRestarting
+                              ? '正在准备重启更新...'
+                              : (ccState.updateReadyToInstall
+                                    ? '立即重启并应用 v${ccState.readyUpdateVersion}'
+                                    : '立即下载并重启更新至 v${upd.targetVersion}'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
