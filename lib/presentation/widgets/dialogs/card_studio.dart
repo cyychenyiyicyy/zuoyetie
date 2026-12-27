@@ -12,6 +12,7 @@ import '../../../application/providers/plugin_controller.dart';
 import '../../../core/constants/bubble_themes.dart';
 import '../../../core/constants/subjects.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
+import '../../../core/utils/card_readability.dart';
 import '../../../domain/entities/card_style.dart';
 import '../../../domain/entities/homework_item.dart';
 import '../../common/modal_dialog_helper.dart';
@@ -60,8 +61,12 @@ class _StudioState extends ConsumerState<CardStudio> {
 
   bool sample = false;
   bool saving = false;
+  bool _loadedFromDb = false;
   String error = '';
   final caption = TextEditingController();
+  Uint8List? _sampledImageRef;
+  ImageLuminanceStats? _imageStats;
+  int _sampleSeq = 0;
 
   List<SubjectConfig> get _targets {
     final list = widget.targetSubjects;
@@ -76,6 +81,7 @@ class _StudioState extends ConsumerState<CardStudio> {
   void initState() {
     super.initState();
     _draftNotifier = ValueNotifier<CardStyle>(CardStyle.fromJson(null));
+    _loadedFromDb = ref.read(homeworkControllerProvider).loaded;
     load(widget.subject.id);
   }
 
@@ -90,6 +96,154 @@ class _StudioState extends ConsumerState<CardStudio> {
     loaded = loaded.editableTheme(theme);
     _draftNotifier.value = loaded;
     caption.text = loaded.caption;
+    _refreshImageStats(loaded.image);
+  }
+
+  void _refreshImageStats(Uint8List? bytes) {
+    if (identical(bytes, _sampledImageRef)) return;
+    _sampledImageRef = bytes;
+    if (bytes == null) {
+      if (_imageStats != null && mounted) {
+        setState(() => _imageStats = null);
+      } else {
+        _imageStats = null;
+      }
+      return;
+    }
+    final seq = ++_sampleSeq;
+    unawaited(
+      CardReadabilityAnalyzer.sampleImageStats(bytes).then((stats) {
+        if (!mounted || seq != _sampleSeq) return;
+        setState(() => _imageStats = stats);
+      }),
+    );
+  }
+
+  Widget _buildReadabilityBanner(
+    ZuoyetieTokens t,
+    CardStyle currentDraft,
+    BubbleThemeSpec? spec,
+  ) {
+    if (!identical(currentDraft.image, _sampledImageRef)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _refreshImageStats(currentDraft.image);
+      });
+    }
+    final report = CardReadabilityAnalyzer.evaluate(
+      style: currentDraft,
+      subject: widget.subject,
+      tokens: t,
+      bubbleTheme: spec,
+      imageStats: _imageStats,
+    );
+    final isPoor = report.level == ReadabilityLevel.poor;
+    final isWarn = report.level == ReadabilityLevel.warning;
+    final Color bg;
+    final Color border;
+    final Color fg;
+    final IconData icon;
+    if (isPoor) {
+      bg = t.errorContainer.withValues(alpha: 0.55);
+      border = t.error.withValues(alpha: 0.45);
+      fg = t.onErrorContainer;
+      icon = Icons.contrast_rounded;
+    } else if (isWarn) {
+      bg = const Color(0xFFFFF4E0).withValues(alpha: t.isDark ? 0.16 : 0.92);
+      border = const Color(0xFFD98A1B).withValues(alpha: 0.5);
+      fg = t.isDark ? const Color(0xFFFFD58F) : const Color(0xFF7A4800);
+      icon = Icons.visibility_outlined;
+    } else {
+      bg = t.primaryContainer.withValues(alpha: 0.42);
+      border = t.primary.withValues(alpha: 0.30);
+      fg = t.onPrimaryContainer;
+      icon = Icons.verified_outlined;
+    }
+
+    return Container(
+      key: const ValueKey('card-readability-banner'),
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          Icon(icon, size: 18, color: fg),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Text(
+                      report.badgeLabel,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: fg,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      report.contrastSummary,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: fg.withValues(alpha: 0.85),
+                      ),
+                    ),
+                  ],
+                ),
+                if (!report.passed) ...<Widget>[
+                  const SizedBox(height: 2),
+                  Text(
+                    report.issues.isNotEmpty
+                        ? '${report.issues.first.message}。建议：${report.suggestions.first}'
+                        : report.suggestions.first,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: fg.withValues(alpha: 0.92),
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (!report.passed) ...<Widget>[
+            const SizedBox(width: 8),
+            FilledButton.tonal(
+              key: const ValueKey('card-readability-autofix-btn'),
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+              ),
+              onPressed: () {
+                final fixed = CardReadabilityAnalyzer.autoFix(
+                  style: currentDraft,
+                  subject: widget.subject,
+                  tokens: t,
+                  bubbleTheme: spec,
+                  imageStats: _imageStats,
+                );
+                setState(() => draft = fixed);
+              },
+              child: const Text('一键优化配色', style: TextStyle(fontSize: 12)),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   @override
@@ -449,6 +603,7 @@ class _StudioState extends ConsumerState<CardStudio> {
           ..imageFile = null;
         error = '';
       });
+      _refreshImageStats(pngBytes);
     } catch (_) {
       if (mounted) {
         setState(() => error = '无法载入，请选用 15 MB 以内的有效 PNG/JPG/WebP 图片。');
@@ -1396,7 +1551,7 @@ class _StudioState extends ConsumerState<CardStudio> {
             1,
             (v) => changeSticker(i, layer.move(opacity: v)),
           ),
-          toggle('为贴纸留出右侧空间', 'reserveSpace', currentDraft.reserveSpace),
+          toggle('文字自动避让贴纸', 'reserveSpace', currentDraft.reserveSpace),
         ],
         const SizedBox(height: 16),
         const Text('内置贴纸', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -1409,10 +1564,24 @@ class _StudioState extends ConsumerState<CardStudio> {
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
+    ref.listen<HomeworkState>(homeworkControllerProvider, (prev, next) {
+      if (!_loadedFromDb && next.loaded) {
+        _loadedFromDb = true;
+        setState(() => load(widget.subject.id));
+      }
+    });
     final hw = ref.watch(homeworkControllerProvider);
+    if (!_loadedFromDb && hw.loaded) {
+      _loadedFromDb = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => load(widget.subject.id));
+      });
+    }
     final subject = widget.subject;
     final screenW = MediaQuery.sizeOf(context).width;
-    final showDrawer = drawerOpen ?? screenW >= 1060;
+    final isCompactStudio = screenW < 820;
+    final showDrawer = !isCompactStudio && (drawerOpen ?? screenW >= 1060);
+    final readabilityEnabled = hw.db.prefs.cardReadabilityCheck;
     final real = hw.db.itemsFor(hw.activeDate, subject.id);
     final examples = sample || real.isEmpty;
     final spec = kBubbleThemeMap[theme];
@@ -1553,9 +1722,85 @@ class _StudioState extends ConsumerState<CardStudio> {
               ),
               const SizedBox(height: 12),
 
-              // 4-Zone Canva x Photoshop Workspace
+              // 4-Zone Canva x Photoshop Workspace (collapses cleanly on narrow viewports)
               Expanded(
-                child: Row(
+                child: isCompactStudio
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          Expanded(
+                            flex: 5,
+                            child: Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: t.surfaceContainer,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: t.outlineVariant.withValues(alpha: 0.65),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: <Widget>[
+                                  Expanded(
+                                    child: SingleChildScrollView(
+                                      child: ValueListenableBuilder<CardStyle>(
+                                        valueListenable: _draftNotifier,
+                                        builder: (context, currentDraft, _) =>
+                                            DesignedCard(
+                                              style: currentDraft,
+                                              subject: subject,
+                                              font: 15,
+                                              theme: spec,
+                                              selected: p,
+                                              selectedParts: _selectedParts,
+                                              stickerIndex: stickerIndex,
+                                              onStickerSelect: selectSticker,
+                                              onStickerChange: changeSticker,
+                                              items: previewItems,
+                                              onSelect: selectPart,
+                                            ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (readabilityEnabled)
+                                    ValueListenableBuilder<CardStyle>(
+                                      valueListenable: _draftNotifier,
+                                      builder: (context, currentDraft, _) =>
+                                          _buildReadabilityBanner(
+                                            t,
+                                            currentDraft,
+                                            spec,
+                                          ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Expanded(
+                            flex: 6,
+                            child: ValueListenableBuilder<CardStyle>(
+                              valueListenable: _draftNotifier,
+                              child: sharedGallery,
+                              builder: (context, currentDraft, galleryChild) =>
+                                  ListView(
+                                    padding: EdgeInsets.zero,
+                                    children: <Widget>[
+                                      colors('底色', 'fill', currentDraft.fill, forceSurface: true),
+                                      colors('强调色', 'accent', currentDraft.accent, forceSurface: true),
+                                      slider('背景浓度', 'texture', currentDraft.texture, 0, 1),
+                                      slider('圆角', 'radius', currentDraft.radius, 0, 48),
+                                      toggle('文字自动避让贴纸', 'reserveSpace', currentDraft.reserveSpace),
+                                      const SizedBox(height: 8),
+                                      galleryChild!,
+                                    ],
+                                  ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     // Zone 1: Far-left Canva Tool Rail
@@ -1721,6 +1966,16 @@ class _StudioState extends ConsumerState<CardStudio> {
                                 ],
                               ),
                             ),
+                            if (readabilityEnabled)
+                              ValueListenableBuilder<CardStyle>(
+                                valueListenable: _draftNotifier,
+                                builder: (context, currentDraft, _) =>
+                                    _buildReadabilityBanner(
+                                      t,
+                                      currentDraft,
+                                      spec,
+                                    ),
+                              ),
                           ],
                         ),
                       ),

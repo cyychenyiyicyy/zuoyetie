@@ -13,6 +13,7 @@ import '../../data/repositories/server_cloud_sync_repository.dart';
 import '../../domain/entities/card_style.dart';
 import '../../domain/entities/central_control_models.dart';
 import '../../domain/entities/homework_db.dart';
+import '../../domain/entities/subject_profile.dart';
 import 'homework_controller.dart';
 
 class UnifiedClassItem {
@@ -153,6 +154,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
   Timer? _pollTimer;
   int _boardRequestSeq = 0;
   int _sseEpoch = 0;
+  int _conflictRetries = 0;
   bool _pushing = false;
   HomeworkDb? _pendingPushDb;
   Map<String, dynamic> _baseline = const <String, dynamic>{};
@@ -536,6 +538,37 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
     }
   }
 
+  /// Fully disconnects from the remote server, clears persisted credentials,
+  /// and restores local offline storage (used by Android "切回本地").
+  Future<void> disconnectToLocalMode() async {
+    final base = state.serverUrl;
+    final legacy = state.legacyV1;
+    final headers = _authHeaders();
+    _stopLiveSync();
+    _pushTimer?.cancel();
+    _pushTimer = null;
+    _pendingPushDb = null;
+    _conflictRetries = 0;
+    _boardRequestSeq++;
+
+    if (base.isNotEmpty && !legacy) {
+      try {
+        await _http
+            .post(
+              Uri.parse('$base/api/v1/public/logout'),
+              headers: headers,
+            )
+            .timeout(const Duration(seconds: 5));
+      } catch (_) {}
+    }
+
+    state = const UnifiedSessionState();
+    await _persistSession();
+    if (ref.mounted) {
+      await ref.read(homeworkControllerProvider.notifier).reloadLocalFromDisk();
+    }
+  }
+
   /// Selects a class by ID or slug, fetches its board/policy/themePack, and starts live SSE.
   Future<void> selectClass(String classIdOrSlug) async {
     final base = state.serverUrl;
@@ -564,12 +597,12 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
     await _fetchActiveBoard(reqSeq: ++_boardRequestSeq);
   }
 
-  Future<void> _fetchActiveBoard({required int reqSeq}) async {
+  Future<bool> _fetchActiveBoard({required int reqSeq}) async {
     final base = state.serverUrl;
     final refKey = state.activeClassId.isNotEmpty
         ? state.activeClassId
         : state.activeClassSlug;
-    if (base.isEmpty || refKey.isEmpty) return;
+    if (base.isEmpty || refKey.isEmpty) return false;
 
     try {
       final res = await _http
@@ -580,7 +613,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
             headers: _authHeaders(),
           )
           .timeout(const Duration(seconds: 15));
-      if (!ref.mounted || reqSeq != _boardRequestSeq) return;
+      if (!ref.mounted || reqSeq != _boardRequestSeq) return false;
 
       if (res.statusCode == 403 || res.statusCode == 401) {
         _stopLiveSync();
@@ -600,14 +633,14 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
               syncStatusText: '需要解锁',
               clearUndo: true,
             );
-        return;
+        return false;
       }
       if (res.statusCode != 200) {
         state = state.copyWith(
           loading: false,
           error: '读取班级看板失败（HTTP ${res.statusCode}）',
         );
-        return;
+        return false;
       }
 
       final body = _decodeMap(res.bodyBytes);
@@ -636,15 +669,28 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
             utf8.encode(jsonEncode(body['themePack'])),
           );
           final pack = await ThemePack.decode(packBytes);
+          if (!ref.mounted || reqSeq != _boardRequestSeq) return false;
           await ref.read(themeLibraryProvider.notifier).syncManagedPack(pack);
+          if (!ref.mounted || reqSeq != _boardRequestSeq) return false;
           appliedPackId = pack.id;
         } catch (_) {}
       }
 
       final remoteDb = HomeworkDb.fromJson(boardMap);
+      final prevBaselineDb = HomeworkDb.fromJson(_baseline);
       _baseline = ServerCloudSyncRepository.payload(remoteDb);
       final policy = CentralPolicy.fromJson(policyMap);
       final curDb = ref.read(homeworkControllerProvider).db;
+
+      // Preserve in-flight local edits when a background poll/SSE arrives mid-push.
+      final hasLocalEdits = _pushing || _pendingPushDb != null;
+      final mergedBoard = hasLocalEdits
+          ? ServerCloudSyncRepository.mergeRemoteDays(
+              _pendingPushDb ?? curDb,
+              remoteDb,
+              previous: prevBaselineDb,
+            ).$1
+          : remoteDb;
 
       var prefs = curDb.prefs;
       final desiredTheme = policy.theme.isNotEmpty
@@ -658,6 +704,43 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
         prefs = prefs.copyWith(scale: policy.scale!);
       }
 
+      var checkin = mergedBoard.checkin;
+      if (policy.seatCount != null || policy.excludedSeats != null) {
+        checkin = checkin.copyWith(
+          seatConfig: checkin.seatConfig.copyWith(
+            seatCount: policy.seatCount ?? checkin.seatConfig.seatCount,
+            excludedSeats:
+                policy.excludedSeats ?? checkin.seatConfig.excludedSeats,
+          ),
+        );
+      }
+
+      var profiles = mergedBoard.profiles;
+      final archived = {...mergedBoard.archived};
+      if (policy.managedSubjects != null &&
+          policy.managedSubjects!.isNotEmpty) {
+        final mergedProfiles = Map<String, SubjectProfile>.from(profiles);
+        for (final raw in policy.managedSubjects!) {
+          final parsed = SubjectProfile.parse(raw);
+          if (parsed != null) {
+            mergedProfiles[parsed.id] = parsed;
+            archived.remove(parsed.id);
+          }
+        }
+        profiles = mergedProfiles;
+      }
+
+      var words = curDb.words;
+      if (policy.managedWords != null && policy.managedWords!.isNotEmpty) {
+        final mergedWords = Map<String, List<String>>.from(words);
+        for (final e in policy.managedWords!.entries) {
+          if (e.value.isNotEmpty) {
+            mergedWords[e.key] = List<String>.from(e.value);
+          }
+        }
+        words = mergedWords;
+      }
+
       var styles = curDb.styles;
       final presetId = policy.cardStylePreset.trim();
       if (presetId.isNotEmpty) {
@@ -668,7 +751,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
         if (targetStyle != null) {
           final allIds = <String>{
             for (final s in kSubjects) s.id,
-            ...remoteDb.profiles.keys,
+            ...profiles.keys,
           };
           styles = <String, CardStyle>{for (final id in allIds) id: targetStyle};
         }
@@ -695,10 +778,11 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
       );
 
       final nextDb = curDb.copyWith(
-        days: remoteDb.days,
-        profiles: remoteDb.profiles,
-        archived: remoteDb.archived,
-        checkin: remoteDb.checkin,
+        days: mergedBoard.days,
+        profiles: profiles,
+        archived: archived,
+        words: words,
+        checkin: checkin,
         prefs: prefs,
         styles: styles,
         control: syntheticControl,
@@ -723,20 +807,22 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
             syncStatus: SyncIndicatorStatus.ok,
             syncStatusText: editable ? '$clsName · 可编辑' : '$clsName · 实时同步',
           );
+      return true;
     } catch (_) {
-      if (!ref.mounted || reqSeq != _boardRequestSeq) return;
+      if (!ref.mounted || reqSeq != _boardRequestSeq) return false;
       state = state.copyWith(loading: false, error: '刷新看板失败，将在后台自动重试');
       _syncControllerReady();
+      return false;
     }
   }
 
   /// Called by HomeworkController._commit whenever the user edits homework/checkin.
-  void schedulePushBoard(HomeworkDb nextDb) {
+  void schedulePushBoard(HomeworkDb nextDb, {Duration? delay}) {
     if (!state.editable) return;
     _pendingPushDb = nextDb;
     _pushTimer?.cancel();
     _pushTimer = Timer(
-      const Duration(milliseconds: 180),
+      delay ?? const Duration(milliseconds: 180),
       () => unawaited(_flushPush()),
     );
   }
@@ -752,6 +838,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
       syncStatus: SyncIndicatorStatus.syncing,
       syncStatusText: '正在同步…',
     );
+    var retryBackoffMs = 180;
     try {
       final base = state.serverUrl;
       final payload = <String, dynamic>{
@@ -773,6 +860,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
         final body = _decodeMap(res.bodyBytes);
         final rev = (body['revision'] as num?)?.toInt() ?? (state.revision + 1);
         _baseline = ServerCloudSyncRepository.payload(sentDb);
+        _conflictRetries = 0;
         state = state.copyWith(revision: rev);
         hwCtrl.applyExternalSnapshot(
           db: ref.read(homeworkControllerProvider).db,
@@ -780,17 +868,30 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
           syncStatusText: '${state.activeClassName} · 已同步',
         );
       } else if (res.statusCode == 409) {
-        // Pull fresh server board and merge local changes cleanly
-        await _fetchActiveBoard(reqSeq: ++_boardRequestSeq);
-        final fresh = ref.read(homeworkControllerProvider).db;
-        final merged = ServerCloudSyncRepository.mergeRemoteDays(
-          sentDb,
-          fresh,
-          previous: HomeworkDb.fromJson(_baseline),
-        ).$1;
-        hwCtrl.applyExternalSnapshot(db: merged);
-        _pendingPushDb = merged;
+        // Pull fresh server board and merge local changes cleanly (capped retries)
+        final fetched = await _fetchActiveBoard(reqSeq: ++_boardRequestSeq);
+        if (!ref.mounted) return;
+        if (fetched && _conflictRetries < 3) {
+          _conflictRetries++;
+          retryBackoffMs = 350 * _conflictRetries;
+          final fresh = ref.read(homeworkControllerProvider).db;
+          final merged = ServerCloudSyncRepository.mergeRemoteDays(
+            sentDb,
+            fresh,
+            previous: HomeworkDb.fromJson(_baseline),
+          ).$1;
+          hwCtrl.applyExternalSnapshot(db: merged);
+          _pendingPushDb = merged;
+        } else {
+          _conflictRetries = 0;
+          hwCtrl.applyExternalSnapshot(
+            db: ref.read(homeworkControllerProvider).db,
+            syncStatus: SyncIndicatorStatus.error,
+            syncStatusText: '同步冲突，请重试',
+          );
+        }
       } else if (res.statusCode == 401 || res.statusCode == 403) {
+        _conflictRetries = 0;
         state = state.copyWith(editable: false, error: '编辑权限已失效，请重新验证');
         hwCtrl.applyExternalSnapshot(
           db: ref.read(homeworkControllerProvider).db,
@@ -815,7 +916,10 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
     } finally {
       _pushing = false;
       if (_pendingPushDb != null && ref.mounted) {
-        schedulePushBoard(_pendingPushDb!);
+        schedulePushBoard(
+          _pendingPushDb!,
+          delay: Duration(milliseconds: retryBackoffMs),
+        );
       }
     }
   }

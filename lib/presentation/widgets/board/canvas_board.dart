@@ -75,6 +75,7 @@ class CanvasBoard extends StatelessWidget {
                               index: i,
                               font: font,
                               hot: hot == s.id,
+                              highlightUrgentDue: db.prefs.highlightUrgentDue,
                               onTap: () => open(s.id),
                             ),
                           ...extraCards,
@@ -218,6 +219,7 @@ class _BoundCard extends StatelessWidget {
     required this.font,
     required this.hot,
     required this.onTap,
+    this.highlightUrgentDue = true,
   });
   final SubjectConfig subject;
   final List<HomeworkItem> items;
@@ -225,6 +227,7 @@ class _BoundCard extends StatelessWidget {
   final double font;
   final bool hot;
   final VoidCallback onTap;
+  final bool highlightUrgentDue;
 
   @override
   Widget build(BuildContext context) {
@@ -353,9 +356,13 @@ class _BoundCard extends StatelessWidget {
                                       text: '  ${item.due}',
                                       style: typography(
                                         CardPart.due,
-                                        t.dueColor(
-                                          DetailParser.classifyDue(item.due),
-                                        ),
+                                        highlightUrgentDue
+                                            ? t.dueColor(
+                                                DetailParser.classifyDue(
+                                                  item.due,
+                                                ),
+                                              )
+                                            : ink.withValues(alpha: .74),
                                       ),
                                     ),
                                 ],

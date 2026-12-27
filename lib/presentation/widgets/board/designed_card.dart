@@ -9,6 +9,7 @@ import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../domain/entities/homework_item.dart';
 import '../../../domain/entities/card_style.dart';
 
+import 'sticker_avoidance.dart';
 import 'sticker_canvas.dart';
 import 'theme_backdrop.dart';
 import '../../../core/theme/theme_canvas.dart';
@@ -33,6 +34,9 @@ class DesignedCard extends StatelessWidget {
     this.stickerIndex,
     this.onStickerSelect,
     this.onStickerChange,
+    this.showStickers = true,
+    this.smartAvoidance = true,
+    this.highlightUrgentDue = true,
   });
   final CardStyle style;
   final SubjectConfig subject;
@@ -51,6 +55,9 @@ class DesignedCard extends StatelessWidget {
   final int? stickerIndex;
   final ValueChanged<int>? onStickerSelect;
   final void Function(int, CardSticker)? onStickerChange;
+  final bool showStickers;
+  final bool smartAvoidance;
+  final bool highlightUrgentDue;
 
   @override
   Widget build(BuildContext context) {
@@ -112,17 +119,18 @@ class DesignedCard extends StatelessWidget {
           padding: EdgeInsets.all(style.padding * font),
           child: LayoutBuilder(
             builder: (context, bounds) {
-              // Keep new stickers clear of text even when a different board
-              // width or a print preview changes the row wrapping.
-              final reserved =
-                  style.reserveSpace && style.stickers.any((v) => v.visible);
-              final outer = bounds.maxWidth + 2 * style.padding * font;
-              final width = reserved
-                  ? math.max(
-                      bounds.maxWidth * .74,
-                      bounds.maxWidth - outer * .18,
-                    )
-                  : bounds.maxWidth;
+              final padPx = style.padding * font;
+              final activeStickers = showStickers
+                  ? style.stickers.where((v) => v.visible).toList()
+                  : const <CardSticker>[];
+              final avoidStickers =
+                  smartAvoidance &&
+                  style.reserveSpace &&
+                  activeStickers.isNotEmpty;
+              final width = bounds.maxWidth;
+              final outer = width + 2 * padPx;
+              final bounded =
+                  bounds.hasBoundedHeight && bounds.maxHeight.isFinite;
               final order = CardPart.values.toList()
                 ..sort((a, b) {
                   final cmp = style.elements[a]!.layer.compareTo(
@@ -130,20 +138,19 @@ class DesignedCard extends StatelessWidget {
                   );
                   return cmp == 0 ? a.index.compareTo(b.index) : cmp;
                 });
-              final layers = <Widget>[];
-              final controls = <Widget>[];
-              var top = 0.0;
-              var height = 0.0;
               final baseTextStyle = DefaultTextStyle.of(context).style;
               final scaler = MediaQuery.textScalerOf(context);
-              for (var row = -1; row < items.length; row++) {
+
+              Map<CardPart, String> textsForRow(int row) {
                 final item = row < 0 ? null : items[row];
-                final texts = <CardPart, String>{
+                return <CardPart, String>{
                   CardPart.icon: 'icon',
                   CardPart.title: subject.name,
                   CardPart.count: '${items.length} 项',
                   CardPart.caption: style.caption,
-                  CardPart.sticker: (theme != null) ? 'sticker' : '',
+                  CardPart.sticker: (showStickers && theme != null)
+                      ? 'sticker'
+                      : '',
                   if (item != null) ...{
                     CardPart.number: '${row + 1}',
                     CardPart.book: item.book,
@@ -154,9 +161,13 @@ class DesignedCard extends StatelessWidget {
                     CardPart.source: item.isFromAiLab ? 'AI 识别' : '',
                   },
                 };
-                var end = top;
-                final placed = <CardPart, Widget>{};
-                final styles = <CardPart, TextStyle>{};
+              }
+
+              Map<CardPart, TextStyle> stylesForRow(
+                int row,
+                Map<CardPart, String> texts,
+              ) {
+                final map = <CardPart, TextStyle>{};
                 for (final p in order) {
                   final spec = style.elements[p]!;
                   final text = texts[p] ?? '';
@@ -170,33 +181,163 @@ class DesignedCard extends StatelessWidget {
                             p == CardPart.number)
                       ? accent
                       : p == CardPart.due
-                      ? t.dueColor(DetailParser.classifyDue(text))
+                      ? (highlightUrgentDue
+                            ? t.dueColor(DetailParser.classifyDue(text))
+                            : ink.withValues(alpha: .74))
                       : (p == CardPart.note ||
                             p == CardPart.source ||
                             p == CardPart.count)
                       ? ink.withValues(alpha: .66)
                       : ink;
                   final size = font * spec.size;
-                  styles[p] = baseTextStyle.copyWith(
+                  map[p] = baseTextStyle.copyWith(
                     fontSize: size,
                     color: color,
                     fontWeight: spec.bold ? FontWeight.w700 : FontWeight.w500,
                     height: 1.32,
                   );
                 }
-                final layout = CardRowLayout(
-                  width: width,
-                  font: font,
-                  scaler: scaler,
-                  style: style,
-                  texts: texts,
-                  styles: styles,
+                return map;
+              }
+
+              double computeNaturalFloor() {
+                if (!avoidStickers) return 2 * font;
+                final maxSide = activeStickers.fold<double>(
+                  0.0,
+                  (acc, s) => math.max(acc, outer * s.scale),
                 );
-                if (row < 0) {
-                  layout.header();
-                } else {
-                  layout.entry();
+                return math.max(
+                  2 * font,
+                  maxSide + padPx * 0.4 - 2 * padPx,
+                );
+              }
+
+              ({
+                double naturalHeight,
+                List<
+                  ({
+                    int row,
+                    double top,
+                    double end,
+                    double nextTop,
+                    Map<CardPart, String> texts,
+                    Map<CardPart, TextStyle> styles,
+                    CardRowLayout layout,
+                  })
+                >
+                rows,
+              })
+              solvePass(StickerAvoidancePlanner? planner) {
+                final cachedRects = planner?.computeInnerStickerRects();
+                final rows =
+                    <
+                      ({
+                        int row,
+                        double top,
+                        double end,
+                        double nextTop,
+                        Map<CardPart, String> texts,
+                        Map<CardPart, TextStyle> styles,
+                        CardRowLayout layout,
+                      })
+                    >[];
+                var top = 0.0;
+                var height = 0.0;
+                for (var row = -1; row < items.length; row++) {
+                  final texts = textsForRow(row);
+                  final styles = stylesForRow(row, texts);
+                  final rowTop = top;
+                  final layout = CardRowLayout(
+                    width: width,
+                    font: font,
+                    scaler: scaler,
+                    style: style,
+                    texts: texts,
+                    styles: styles,
+                    bandSpanFor: planner == null
+                        ? null
+                        : (relTop, relBottom) => planner.safeSpanForBand(
+                            rowTop + relTop,
+                            rowTop + relBottom,
+                            cachedRects: cachedRects,
+                          ),
+                  );
+                  if (row < 0) {
+                    layout.header();
+                  } else {
+                    layout.entry();
+                  }
+                  var end = top;
+                  for (final p in styles.keys) {
+                    final rect = layout.box(p);
+                    final bottom = top + rect.bottom;
+                    height = math.max(height, bottom);
+                    if (p != CardPart.sticker) end = math.max(end, bottom);
+                  }
+                  final nextTop = row < 0
+                      ? math.max(
+                          end + (style.caption.isEmpty ? 0 : font * .4),
+                          style.heading * font,
+                        )
+                      : end + style.gap * font;
+                  rows.add((
+                    row: row,
+                    top: rowTop,
+                    end: end,
+                    nextTop: nextTop,
+                    texts: texts,
+                    styles: styles,
+                    layout: layout,
+                  ));
+                  top = nextTop;
                 }
+                final floor = computeNaturalFloor();
+                return (
+                  naturalHeight: math.max(height, floor),
+                  rows: rows,
+                );
+              }
+
+              // Pass 1: initial layout (or exact layout when no sticker avoidance).
+              var solved = solvePass(null);
+              StickerAvoidancePlanner? finalPlanner;
+              List<Rect>? finalStickerRects;
+              if (avoidStickers) {
+                var estHeight = bounded
+                    ? math.max(solved.naturalHeight, bounds.maxHeight)
+                    : solved.naturalHeight;
+                for (var iter = 0; iter < 2; iter++) {
+                  final planner = StickerAvoidancePlanner(
+                    innerWidth: width,
+                    innerHeight: estHeight,
+                    padding: padPx,
+                    font: font,
+                    stickers: activeStickers,
+                  );
+                  final next = solvePass(planner);
+                  finalPlanner = planner;
+                  finalStickerRects = planner.computeInnerStickerRects();
+                  solved = next;
+                  final nextHeight = bounded
+                      ? math.max(next.naturalHeight, bounds.maxHeight)
+                      : next.naturalHeight;
+                  if ((nextHeight - estHeight).abs() <= 1.5) break;
+                  estHeight = nextHeight;
+                }
+              }
+
+              final layers = <Widget>[];
+              final controls = <Widget>[];
+              for (final entry in solved.rows) {
+                final row = entry.row;
+                final top = entry.top;
+                final end = entry.end;
+                final nextTop = entry.nextTop;
+                final texts = entry.texts;
+                final styles = entry.styles;
+                final layout = entry.layout;
+                final placed = <CardPart, Widget>{};
+
                 for (final p in styles.keys) {
                   final spec = style.elements[p]!;
                   final text = texts[p]!;
@@ -214,9 +355,7 @@ class DesignedCard extends StatelessWidget {
                   late final Widget child;
                   if (p == CardPart.sticker || p == CardPart.icon) {
                     if (p == CardPart.sticker) {
-                      {
-                        child = theme!.sticker(spec.opacity);
-                      }
+                      child = theme!.sticker(spec.opacity);
                     } else {
                       needsOpacityLayer = hasAlpha;
                       child = DecoratedBox(
@@ -374,45 +513,32 @@ class DesignedCard extends StatelessWidget {
                       ),
                     );
                   }
-                  height = math.max(height, y + h);
-                  if (p != CardPart.sticker) end = math.max(end, y + h);
                 }
                 for (final p in order) {
                   if (placed[p] != null) layers.add(placed[p]!);
                 }
-                top = row < 0
-                    ? math.max(
-                        end + (style.caption.isEmpty ? 0 : font * .4),
-                        style.heading * font,
-                      )
-                    : end + style.gap * font;
                 if (style.divider && row >= 0 && row < items.length - 1) {
+                  final divY = (end + nextTop) / 2;
+                  final divSpan = finalPlanner == null
+                      ? HorizontalSpan(left: 0, right: width)
+                      : finalPlanner.safeSpanForBand(
+                          divY - 1,
+                          divY + 1,
+                          cachedRects: finalStickerRects,
+                        );
                   layers.add(
                     Positioned(
-                      left: layout.inset,
-                      right: bounds.maxWidth - width,
-                      top: (end + top) / 2,
+                      left: math.max(layout.inset, divSpan.left),
+                      right: math.max(0.0, width - divSpan.right),
+                      top: divY,
                       height: 1,
                       child: ColoredBox(color: ink.withValues(alpha: .09)),
                     ),
                   );
                 }
               }
-              final visibleStickers = style.stickers
-                  .where((v) => v.visible)
-                  .length;
-              final naturalHeight = math.max(
-                height,
-                reserved && visibleStickers > 1
-                    ? math.max(
-                        font * 2,
-                        outer * (visibleStickers > 2 ? .54 : .38) -
-                            2 * style.padding * font,
-                      )
-                    : 2 * font,
-              );
-              final bounded =
-                  bounds.hasBoundedHeight && bounds.maxHeight.isFinite;
+
+              final naturalHeight = solved.naturalHeight;
               final targetHeight = bounded
                   ? math.max(naturalHeight, bounds.maxHeight)
                   : naturalHeight;
@@ -432,7 +558,7 @@ class DesignedCard extends StatelessWidget {
       ],
     );
 
-    final fullStack = style.stickers.isEmpty
+    final fullStack = (!showStickers || style.stickers.isEmpty)
         ? bodyStack
         : Stack(
             children: [

@@ -14,9 +14,14 @@ import '../../application/providers/homework_controller.dart';
 import '../../application/providers/plugin_controller.dart';
 import '../../application/providers/plugin_services.dart';
 import '../../core/constants/app_constants.dart';
+import '../../core/constants/bubble_themes.dart';
+import '../../core/constants/subjects.dart';
 import '../../core/theme/zuoyetie_tokens.dart';
+import '../../core/utils/card_readability.dart';
 import '../../core/utils/date_utils.dart';
+import '../../domain/entities/card_style.dart';
 import '../../domain/entities/central_control_models.dart';
+import '../../domain/entities/homework_db.dart';
 import '../../domain/entities/plugin_models.dart';
 import '../common/modal_dialog_helper.dart';
 import '../common/zuoyetie_snackbar.dart';
@@ -30,6 +35,7 @@ import '../widgets/plugins/plugin_ui_renderer.dart';
 
 import '../widgets/dialogs/ai_lab_dialog.dart';
 import '../widgets/dialogs/calendar_dialog.dart';
+import '../widgets/dialogs/card_studio.dart';
 import '../widgets/dialogs/homework_editor_dialog.dart';
 import '../widgets/dialogs/mobile_access_qr_dialog.dart';
 import '../widgets/dialogs/settings_dialog.dart';
@@ -59,6 +65,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
   final FocusNode _shortcutFocus = FocusNode();
 
   bool _setupChecked = false;
+  bool _readabilityChecked = false;
   bool _ringOpen = false;
   bool _zoomPopoverOpen = false;
   bool _checkinEditing = false;
@@ -390,7 +397,12 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
         });
         return KeyEventResult.handled;
       }
-    } else if (key == LogicalKeyboardKey.arrowLeft) {
+      return KeyEventResult.ignored;
+    }
+    if (!ref.read(homeworkControllerProvider).db.prefs.enableKeyboardShortcuts) {
+      return KeyEventResult.ignored;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft) {
       ctrl.shiftDate(-1);
       return KeyEventResult.handled;
     } else if (key == LogicalKeyboardKey.arrowRight) {
@@ -465,6 +477,100 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     }
   }
 
+  Future<void> _checkLegacyCardReadability(HomeworkDb db) async {
+    if (!mounted ||
+        !db.prefs.cardReadabilityCheck ||
+        _locked ||
+        db.styles.isEmpty) {
+      return;
+    }
+    if (db.control.isActive &&
+        (db.control.effectivePolicy.lockCardStyles ||
+            !db.control.effectivePolicy.allowCardStudio)) {
+      return;
+    }
+    final tokens = ZuoyetieTokens.of(context);
+    final findings =
+        <({SubjectConfig subject, CardStyle style, BubbleThemeSpec? theme, CardReadabilityReport report})>[];
+
+    for (final entry in db.styles.entries) {
+      final sub = db.subject(entry.key);
+      if (sub == null || db.archived.contains(sub.id)) continue;
+      final bgCfg = db.cardBg[sub.id];
+      final bubble = (bgCfg?.enabled ?? false)
+          ? kBubbleThemeMap[bgCfg!.theme]
+          : null;
+      final report = await CardReadabilityAnalyzer.evaluateAsync(
+        style: entry.value,
+        subject: sub,
+        tokens: tokens,
+        bubbleTheme: bubble,
+      );
+      if (!mounted) return;
+      if (!report.passed) {
+        findings.add((
+          subject: sub,
+          style: entry.value,
+          theme: bubble,
+          report: report,
+        ));
+      }
+    }
+
+    if (!mounted || findings.isEmpty) return;
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+
+    await showZuoyetieDialog<void>(
+      context: context,
+      builder: (dialogCtx) => _LegacyCardReadabilityDialog(
+        findings: findings,
+        onOpenStudio: (sub) {
+          Navigator.of(dialogCtx).pop();
+          unawaited(
+            showZuoyetieDialog<void>(
+              context: context,
+              barrierDismissible: false,
+              builder: (_) => CardStudio(subject: sub),
+            ),
+          );
+        },
+        onAutoFixAll: () async {
+          Navigator.of(dialogCtx).pop();
+          final ctrl = ref.read(homeworkControllerProvider.notifier);
+          for (final f in findings) {
+            final stats = f.style.image != null && f.style.texture > 0.01
+                ? await CardReadabilityAnalyzer.sampleImageStats(f.style.image)
+                : null;
+            final fixed = CardReadabilityAnalyzer.autoFix(
+              style: f.style,
+              subject: f.subject,
+              tokens: tokens,
+              bubbleTheme: f.theme,
+              imageStats: stats,
+            );
+            await ctrl.saveStyle(f.subject.id, fixed, f.theme?.id);
+          }
+          if (mounted) {
+            showZuoyetieSnackBar(
+              context,
+              '已为 ${findings.length} 张卡片自动优化文字对比度',
+              icon: Icons.verified_rounded,
+            );
+          }
+        },
+        onDisableCheck: () async {
+          Navigator.of(dialogCtx).pop();
+          await ref
+              .read(homeworkControllerProvider.notifier)
+              .updatePrefs((p) => p.copyWith(cardReadabilityCheck: false));
+          if (mounted) {
+            showZuoyetieSnackBar(context, '已关闭卡片可读性检查，可随时在「设置 → 外观与显示」重新开启');
+          }
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final hwState = ref.watch(homeworkControllerProvider);
@@ -521,7 +627,10 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     ref.listen<UndoSnapshot?>(
       homeworkControllerProvider.select((s) => s.pendingUndo),
       (prev, next) {
-        if (next != null && next != prev && mounted) {
+        if (next != null &&
+            next != prev &&
+            mounted &&
+            ref.read(homeworkControllerProvider).db.prefs.showUndoNotifications) {
           showZuoyetieSnackBar(
             context,
             next.label,
@@ -545,6 +654,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) unawaited(openSetup(context, first: true));
         });
+      } else if (!_readabilityChecked) {
+        _readabilityChecked = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_checkLegacyCardReadability(hwState.db));
+        });
       }
     }
     if (shellState.isMiniMode) {
@@ -565,7 +679,8 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
       for (final e in hwState.activeDayMap.entries) e.key: e.value.length,
     };
     final centralCfg = hwState.db.control;
-    final activeAnnouncements = centralCfg.isActive
+    final activeAnnouncements =
+        (centralCfg.isActive && hwState.db.prefs.showAnnouncementBar)
         ? centralCfg.announcements
               .where(
                 (a) =>
@@ -651,6 +766,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                                       activeDate: hwState.activeDate,
                                       previewScale: dragScale ?? committedScale,
                                       hotSubjectId: hwState.hotSubjectId,
+                                      readOnly: _locked,
                                       onOpenSubject: _openSubjectEditor,
                                       onOpenRingPicker: _toggleRing,
                                       onCopyYesterday: _copyYesterday,
@@ -962,10 +1078,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                     onNextDay: () => hwCtrl.shiftDate(1),
                     onOpenCalendar: _openCalendar,
                     readOnly: _locked,
-                    onOpenSyncSettings: kIsWeb
+                    onOpenSyncSettings:
+                        (kIsWeb || ref.read(externalSyncHookProvider) != null)
                         ? _access
                         : () => _openSettings(
-                            initialTab: centralCfg.isActive ? 10 : 2,
+                            initialTab: centralCfg.isManagedDevice ? 10 : 2,
                           ),
                     onOpenAiLab: () {
                       if (centralCfg.isActive &&
@@ -990,7 +1107,10 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                         );
                         return;
                       }
-                      if (hwState.activeTotalCount > 0 &&
+                      if (hwState.activeTotalCount <= 0) return;
+                      final needConfirm =
+                          hwState.db.prefs.confirmBeforeClearDay;
+                      if (!needConfirm ||
                           await confirmAction(
                             context,
                             '清空当日作业？',
@@ -1026,7 +1146,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                     showWindowTools: kIsWeb || shellState.isDesktopSupported,
                     showMobileAccess:
                         !kIsWeb &&
-                        centralCfg.isActive &&
+                        centralCfg.isManagedDevice &&
                         centralCfg.classId.isNotEmpty,
                     onOpenMobileAccess: _openMobileAccessQr,
                     onToggleFullScreen: shellCtrl.toggleFullScreen,
@@ -1181,4 +1301,198 @@ class _AccessState extends ConsumerState<_BrowserAccess> {
       ],
     ),
   );
+}
+
+class _LegacyCardReadabilityDialog extends StatelessWidget {
+  const _LegacyCardReadabilityDialog({
+    required this.findings,
+    required this.onOpenStudio,
+    required this.onAutoFixAll,
+    required this.onDisableCheck,
+  });
+
+  final List<
+    ({
+      SubjectConfig subject,
+      CardStyle style,
+      BubbleThemeSpec? theme,
+      CardReadabilityReport report,
+    })
+  >
+  findings;
+  final ValueChanged<SubjectConfig> onOpenStudio;
+  final VoidCallback onAutoFixAll;
+  final VoidCallback onDisableCheck;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ZuoyetieTokens.of(context);
+    return Dialog(
+      key: const ValueKey('legacy-readability-dialog'),
+      insetPadding: const EdgeInsets.all(24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 540, maxHeight: 560),
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD98A1B).withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.contrast_rounded,
+                      color: Color(0xFFB56E0C),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          '部分已保存卡片可读性偏低',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: t.onSurface,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '检测到 ${findings.length} 张旧卡片文字与背景对比度不足，教室后排观看可能较吃力，建议适当调整配色或背景浓度。',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: t.onSurfaceVariant,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: findings.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, idx) {
+                    final f = findings[idx];
+                    final reason = f.report.issues.isNotEmpty
+                        ? f.report.issues.first.message
+                        : f.report.contrastSummary;
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: t.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: t.outlineVariant.withValues(alpha: 0.6),
+                        ),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          CircleAvatar(
+                            radius: 17,
+                            backgroundColor: t
+                                .accent(f.subject)
+                                .withValues(alpha: 0.14),
+                            child: Icon(
+                              f.subject.icon,
+                              size: 18,
+                              color: t.subjectIconForeground(
+                                t.accent(f.subject),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Row(
+                                  children: <Widget>[
+                                    Text(
+                                      f.subject.name,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800,
+                                        color: t.onSurface,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      f.report.contrastSummary,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: t.error,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  reason,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: t.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton(
+                            onPressed: () => onOpenStudio(f.subject),
+                            child: const Text('去调整'),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: <Widget>[
+                  TextButton(
+                    key: const ValueKey('legacy-readability-disable-btn'),
+                    onPressed: onDisableCheck,
+                    child: const Text('关闭此检查'),
+                  ),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('暂不调整'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    key: const ValueKey('legacy-readability-autofix-all-btn'),
+                    onPressed: onAutoFixAll,
+                    icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
+                    label: const Text('一键优化全部'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

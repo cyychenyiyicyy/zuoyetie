@@ -371,7 +371,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
           );
           await windowManager.setSize(target.size);
           await windowManager.setBounds(target);
-          await windowManager.setAlwaysOnTop(state.isMiniPinned);
+          await windowManager.setAlwaysOnTop(prefs.miniAlwaysOnTop);
         } else {
           final latestMini = await windowManager.getBounds();
           _savedMiniBounds = latestMini;
@@ -421,6 +421,7 @@ class DesktopShellController extends Notifier<DesktopShellState>
 
     state = state.copyWith(
       isMiniMode: enterMini,
+      isMiniPinned: enterMini ? prefs.miniAlwaysOnTop : state.isMiniPinned,
       isFullScreen: enterMini ? false : _savedFullscreen,
       isMaximized: enterMini ? false : _savedWasMaximized,
     );

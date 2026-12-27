@@ -19,6 +19,9 @@ class SubjectCard extends StatelessWidget {
     this.bgConfig,
     this.style,
     this.isHot = false,
+    this.showStickers = true,
+    this.smartAvoidance = true,
+    this.highlightUrgentDue = true,
   });
 
   final SubjectConfig subject;
@@ -28,6 +31,9 @@ class SubjectCard extends StatelessWidget {
   final CardBgConfig? bgConfig;
   final CardStyle? style;
   final bool isHot;
+  final bool showStickers;
+  final bool smartAvoidance;
+  final bool highlightUrgentDue;
 
   @override
   Widget build(BuildContext context) {
@@ -51,6 +57,9 @@ class SubjectCard extends StatelessWidget {
           : null,
       onTap: onTap,
       hot: isHot,
+      showStickers: showStickers,
+      smartAvoidance: smartAvoidance,
+      highlightUrgentDue: highlightUrgentDue,
     );
     return PluginOverrideHost(
       target: 'subjectCard',

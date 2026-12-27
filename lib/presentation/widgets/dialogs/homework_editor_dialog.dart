@@ -355,7 +355,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                 : UsageEvent.keypad,
           );
     }
-    if (again) {
+    if (again || (!isEdit && afterState.db.prefs.keepEditorOpenAfterAdd)) {
       _cancelEdit();
     } else {
       Navigator.pop(context);
@@ -1585,14 +1585,16 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
         const SizedBox(height: 8),
 
         // Lesson list
-        Container(
+        SizedBox(
           height: 220,
-          decoration: BoxDecoration(
+          child: Material(
             color: t.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: t.outlineVariant),
-          ),
-          child: filtered.isEmpty
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: t.outlineVariant),
+            ),
+            child: filtered.isEmpty
               ? Center(
                   child: Text(
                     '无匹配课时，可切换到点选课时号',
@@ -1654,6 +1656,7 @@ class _HomeworkEditorDialogState extends ConsumerState<HomeworkEditorDialog> {
                     );
                   },
                 ),
+          ),
         ),
       ],
     );

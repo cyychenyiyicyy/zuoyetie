@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart' show FontLoader;
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/browser_client.dart';
 import 'package:http/http.dart' as http;
@@ -12,6 +12,7 @@ import 'package:web/web.dart' as web;
 import 'app.dart';
 import 'application/providers/homework_controller.dart';
 import 'application/providers/unified_class_session.dart';
+import 'core/theme/theme_pack.dart';
 import 'data/repositories/local_homework_repository.dart';
 import 'domain/entities/homework_db.dart';
 import 'presentation/screens/main_board_screen.dart';
@@ -67,8 +68,11 @@ String _consumeQrTicketFromHash() {
   return ticket;
 }
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await ThemePack.loadBundled(rootBundle);
+  } catch (_) {}
   runApp(
     ProviderScope(
       overrides: [

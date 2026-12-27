@@ -29,6 +29,7 @@ class HomeworkBoard extends StatelessWidget {
     required this.onOpenOverview,
     this.onHideAiOrder,
     this.hotSubjectId,
+    this.readOnly = false,
     this.pluginBoardCards = const <RegisteredBoardCard>[],
     this.pluginController,
     this.onPluginAction,
@@ -43,6 +44,7 @@ class HomeworkBoard extends StatelessWidget {
   final VoidCallback onOpenOverview;
   final VoidCallback? onHideAiOrder;
   final String? hotSubjectId;
+  final bool readOnly;
   final List<RegisteredBoardCard> pluginBoardCards;
   final PluginController? pluginController;
   final PluginBoardActionCallback? onPluginAction;
@@ -212,6 +214,7 @@ class HomeworkBoard extends StatelessWidget {
         fallback: _EmptyBoardHero(
           db: db,
           activeDate: activeDate,
+          readOnly: readOnly || (kIsWeb && !db.sync.enabled && !db.control.isActive),
           onOpenSubject: onOpenSubject,
           onOpenRingPicker: onOpenRingPicker,
           onCopyYesterday: onCopyYesterday,
@@ -305,6 +308,9 @@ class HomeworkBoard extends StatelessWidget {
                   style: db.styles[metric.subjectId],
                   bgConfig: db.cardBg[metric.subjectId],
                   isHot: hotSubjectId == metric.subjectId,
+                  showStickers: db.prefs.showCardStickers,
+                  smartAvoidance: db.prefs.stickerSmartAvoidance,
+                  highlightUrgentDue: db.prefs.highlightUrgentDue,
                   onTap: () => onOpenSubject(metric.subjectId),
                 ),
                 SizedBox(height: gutter * 0.8),
@@ -398,6 +404,9 @@ class HomeworkBoard extends StatelessWidget {
             style: db.styles[metric.subjectId],
             bgConfig: db.cardBg[metric.subjectId],
             isHot: hotSubjectId == metric.subjectId,
+            showStickers: db.prefs.showCardStickers,
+            smartAvoidance: db.prefs.stickerSmartAvoidance,
+            highlightUrgentDue: db.prefs.highlightUrgentDue,
             onTap: () => onOpenSubject(metric.subjectId),
           ),
         ),
@@ -553,6 +562,7 @@ class _EmptyBoardHero extends StatelessWidget {
   const _EmptyBoardHero({
     required this.db,
     required this.activeDate,
+    required this.readOnly,
     required this.onOpenSubject,
     required this.onOpenRingPicker,
     required this.onCopyYesterday,
@@ -562,6 +572,7 @@ class _EmptyBoardHero extends StatelessWidget {
 
   final HomeworkDb db;
   final String activeDate;
+  final bool readOnly;
   final ValueChanged<String> onOpenSubject;
   final VoidCallback onOpenRingPicker;
   final VoidCallback onCopyYesterday;
@@ -626,7 +637,7 @@ class _EmptyBoardHero extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Text(
-                kIsWeb && !db.sync.enabled
+                readOnly
                     ? '作业更新后会自动显示'
                     : weekTotal > 0
                     ? '本周已累计布置 $weekTotal 项作业，点击下方科目直接录入'
@@ -640,7 +651,7 @@ class _EmptyBoardHero extends StatelessWidget {
                 runSpacing: 12,
                 alignment: WrapAlignment.center,
                 children: <Widget>[
-                  if (!kIsWeb || db.sync.enabled)
+                  if (!readOnly)
                     FilledButton.icon(
                       onPressed: onOpenRingPicker,
                       icon: const Icon(Icons.add_rounded),
@@ -654,7 +665,7 @@ class _EmptyBoardHero extends StatelessWidget {
                         ),
                       ),
                     ),
-                  if (yesterdayCount > 0 && (!kIsWeb || db.sync.enabled))
+                  if (yesterdayCount > 0 && !readOnly)
                     FilledButton.tonalIcon(
                       onPressed: onCopyYesterday,
                       icon: const Icon(Icons.content_copy_rounded),
@@ -688,7 +699,7 @@ class _EmptyBoardHero extends StatelessWidget {
                 runSpacing: 12,
                 alignment: WrapAlignment.center,
                 children: <Widget>[
-                  if (!kIsWeb || db.sync.enabled)
+                  if (!readOnly)
                     for (final s in db.subjects)
                       _QuickSubjectTile(
                         subject: s,

@@ -38,9 +38,25 @@ check('assets: 250 textbook lessons', lessonTotal === 250, `found ${lessonTotal}
 
 const art = fs.readFileSync(path.join(ROOT,'lib/core/constants/bubble_themes.dart'),'utf8');
 const assets = fs.readFileSync(path.join(ROOT,'pubspec.yaml'),'utf8');
-check('assets: 20 drawn themes, legacy WebP excluded, offline author avatar included',
-  (art.match(/^  BubbleThemeSpec\(/gm)||[]).length === 20 && art.includes('extends CustomPainter') &&
-  assets.includes('assets/icons/author_avatar.png') && !/bg-tex|^\s*- assets\/(icons\/)?\s*$/m.test(assets));
+const stickerIds = [...art.matchAll(/id:\s*'([a-z]+)'/g)].map((m) => m[1]);
+const stickersDir = path.join(ROOT, 'assets', 'stickers');
+let validStickerPngs = 0;
+for (const sid of stickerIds) {
+  const fp = path.join(stickersDir, `${sid}.png`);
+  if (fs.existsSync(fp)) {
+    const buf = fs.readFileSync(fp);
+    if (buf.length > 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) {
+      validStickerPngs++;
+    }
+  }
+}
+check('assets: 20 built-in transparent PNG stickers, legacy WebP excluded, offline author avatar included',
+  (art.match(/^  BubbleThemeSpec\(/gm)||[]).length === 20 &&
+  validStickerPngs === 20 &&
+  assets.includes('assets/stickers/') &&
+  assets.includes('assets/icons/author_avatar.png') &&
+  !/bg-tex|^\s*- assets\/(icons\/)?\s*$/m.test(assets),
+  `found ${validStickerPngs}/20 valid PNGs`);
 
 // 2. Native runner architectural guards
 const linuxMain = fs.readFileSync(path.join(ROOT, 'linux', 'runner', 'my_application.cc'), 'utf8');

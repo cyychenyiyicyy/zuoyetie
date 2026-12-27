@@ -35,6 +35,12 @@ class _ZuoyetieAppState extends ConsumerState<ZuoyetieApp> {
     final loaded = ref.watch(
       homeworkControllerProvider.select((s) => s.loaded),
     );
+    final reduceMotion = ref.watch(
+      homeworkControllerProvider.select((s) => s.db.prefs.reduceMotion),
+    );
+    final showSplashPref = ref.watch(
+      homeworkControllerProvider.select((s) => s.db.prefs.showSplashAnimation),
+    );
 
     final server = ref.watch(
       homeworkControllerProvider.select((s) {
@@ -48,6 +54,8 @@ class _ZuoyetieAppState extends ConsumerState<ZuoyetieApp> {
     );
 
     final packs = ref.watch(themeLibraryProvider);
+    final shouldShowSplash =
+        widget.enableSplash && showSplashPref && !_splashDone;
     return MaterialApp(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
@@ -57,13 +65,23 @@ class _ZuoyetieAppState extends ConsumerState<ZuoyetieApp> {
       theme: AppTheme.forPack(
         packs.firstWhere((p) => p.id == themeId, orElse: () => packs.first),
       ),
+      builder: (ctx, child) {
+        if (!reduceMotion || child == null) {
+          return child ?? const SizedBox.shrink();
+        }
+        final mq = MediaQuery.of(ctx);
+        return MediaQuery(
+          data: mq.copyWith(disableAnimations: true),
+          child: child,
+        );
+      },
       home: Builder(
         builder: (homeCtx) => Stack(
           fit: StackFit.expand,
           children: <Widget>[
             const MainBoardScreen(),
             if (widget.overlayBuilder != null) widget.overlayBuilder!(homeCtx),
-            if (widget.enableSplash && !_splashDone)
+            if (shouldShowSplash)
               ZuoyetieSplashOverlay(
                 isReady: loaded,
                 imageUrl: server.isEmpty

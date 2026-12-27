@@ -1555,6 +1555,157 @@ void main() {
         '42-v3-quick-note-custom.png',
       );
 
+      // 9. New Transparent PNG Stickers + Precise Spatial Avoidance (full-width rows above/below, wrapped rows beside)
+      final todayKey = ZuoyetieDateUtils.todayKey();
+      final avoidanceDb = _samplePopulatedDb('light').copyWith(
+        styles: <String, CardStyle>{
+          'math': CardStyle.defaultStyle.withStickers(<CardSticker>[
+            CardSticker.builtin('mint').move(x: 0.98, y: 0.96, scale: 0.21),
+          ]),
+          'chinese': CardStyle.defaultStyle.withStickers(<CardSticker>[
+            CardSticker.builtin('sakura').move(x: 0.98, y: 0.04, scale: 0.20),
+          ]),
+          'english': CardStyle.defaultStyle.withStickers(<CardSticker>[
+            CardSticker.builtin('corgi').move(x: 0.03, y: 0.96, scale: 0.20),
+          ]),
+          'physics': CardStyle.defaultStyle.withStickers(<CardSticker>[
+            CardSticker.builtin('night').move(x: 0.97, y: 0.95, scale: 0.21),
+          ]),
+          'biology': CardStyle.defaultStyle.withStickers(<CardSticker>[
+            CardSticker.builtin('matcha').move(x: 0.97, y: 0.95, scale: 0.21),
+          ]),
+        },
+        days: <String, Map<String, List<HomeworkItem>>>{
+          todayKey: <String, List<HomeworkItem>>{
+            'math': const <HomeworkItem>[
+              HomeworkItem(id: 'm1', book: '同步练习册', detail: 'P18-20 课后基础与巩固题全部完成', due: '明天交', ts: 1),
+              HomeworkItem(id: 'm2', book: '导学案', detail: '5.4.1 正弦函数、余弦函数的图象与性质', due: '晚自习交', ts: 2),
+              HomeworkItem(id: 'm3', book: '校本作业', detail: '第五章综合提升卷第1-12题，红笔订正错题', due: '明早交', note: '贴纸上方行占满整卡宽度，仅贴纸旁行精准避让', ts: 3),
+            ],
+            'chinese': const <HomeworkItem>[
+              HomeworkItem(id: 'c1', book: '同步学与练', detail: 'P42-44 现代文阅读', due: '明天交', ts: 1),
+              HomeworkItem(id: 'c2', book: '背诵', detail: '《赤壁赋》全篇及重点实词虚词注释整理', due: '明天默写', note: '顶部贴纸下方作业行完整舒展不浪费空间', ts: 2),
+              HomeworkItem(id: 'c3', book: '周记', detail: '围绕校园秋景完成 800 字随笔', due: '周五交', ts: 3),
+            ],
+            'english': const <HomeworkItem>[
+              HomeworkItem(id: 'e1', book: '阳光课堂', detail: 'P30-31 完形填空与阅读理解两篇', due: '明天交', ts: 1),
+              HomeworkItem(id: 'e2', book: '背诵', detail: 'Unit 4 全部核心词汇与重点句型', due: '明天早读听写', note: '左下贴纸仅避让底行左侧区域', ts: 2),
+            ],
+            'physics': const <HomeworkItem>[
+              HomeworkItem(id: 'p1', book: '优化学案', detail: 'P55-56 牛顿第二定律综合应用', due: '今天放学前交', note: '画清受力分析图，保留完整解题步骤', ts: 1),
+            ],
+            'biology': const <HomeworkItem>[
+              HomeworkItem(id: 'b1', book: '名校学案', detail: 'P21 细胞呼吸过程图与对比表格', due: '下周一交', ts: 1),
+            ],
+          },
+        },
+      );
+      final kAvoidance = await mountScene(
+        sceneId: '43-v3-stickers-and-avoidance',
+        size: const Size(1440, 900),
+        db: avoidanceDb,
+        home: const MainBoardScreen(),
+      );
+      await _captureToFile(tester, kAvoidance, '43-v3-stickers-and-avoidance.png');
+
+      // 10. Card Studio: Transparent PNG Stickers + Live Readability Check Warning
+      final lowContrastStyle = CardStyle.defaultStyle
+          .change('fill', 0xFFFFFFFF)
+          .change('color', 0xFFD4DAD6, part: CardPart.detail)
+          .withStickers(<CardSticker>[
+            CardSticker.builtin('cocoa').move(x: 0.96, y: 0.94, scale: 0.22),
+          ]);
+      final kStudioReadability = await mountScene(
+        sceneId: '44-v3-card-studio-readability',
+        size: const Size(1440, 900),
+        db: avoidanceDb.copyWith(styles: {'chinese': lowContrastStyle}),
+        home: Scaffold(
+          body: Center(child: CardStudio(subject: kSubjectMap['chinese']!)),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('studio-rail-stickers')));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 600)),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('card-readability-autofix-btn')),
+        findsOneWidget,
+      );
+      await _captureToFile(
+        tester,
+        kStudioReadability,
+        '44-v3-card-studio-readability.png',
+      );
+
+      // 11. Legacy Saved Card Readability Reminder Dialog on Load
+      final kLegacyReminder = await mountScene(
+        sceneId: '45-v3-legacy-readability-reminder',
+        size: const Size(1440, 900),
+        db: avoidanceDb.copyWith(
+          prefs: const UserPrefs(cardReadabilityCheck: true),
+          styles: <String, CardStyle>{
+            'chinese': lowContrastStyle,
+            'math': CardStyle.defaultStyle
+                .change('fill', 0xFF1A2420)
+                .change('color', 0xFF2B3A34, part: CardPart.detail),
+          },
+        ),
+        home: const MainBoardScreen(),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await _captureToFile(
+        tester,
+        kLegacyReminder,
+        '45-v3-legacy-readability-reminder.png',
+      );
+
+      // 12. Standardized Settings Page (显示与装饰 + 交互与窗口)
+      final kSettingsStd1 = await mountScene(
+        sceneId: '46-v3-settings-display',
+        size: const Size(1440, 900),
+        db: _samplePopulatedDb('light'),
+        home: const Scaffold(
+          body: Center(
+            child: SettingsDialog(
+              initialSection: SettingsSection.appearance,
+              initialSubTab: 0,
+            ),
+          ),
+        ),
+      );
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('settings-readability-check-toggle')),
+        220,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await _captureToFile(
+        tester,
+        kSettingsStd1,
+        '46-v3-settings-display.png',
+      );
+
+      final kSettingsStd2 = await mountScene(
+        sceneId: '47-v3-settings-interaction',
+        size: const Size(1440, 900),
+        db: _samplePopulatedDb('light'),
+        home: const Scaffold(
+          body: Center(
+            child: SettingsDialog(
+              initialSection: SettingsSection.appearance,
+              initialSubTab: 2,
+            ),
+          ),
+        ),
+      );
+      await _captureToFile(
+        tester,
+        kSettingsStd2,
+        '47-v3-settings-interaction.png',
+      );
+
       await tester.pumpWidget(const SizedBox.shrink());
     },
     skip: !enabled,

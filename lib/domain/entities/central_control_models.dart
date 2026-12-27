@@ -725,6 +725,10 @@ class CentralControlConfig {
       normalizedServerUrl.isNotEmpty &&
       deviceToken.trim().isNotEmpty;
 
+  /// True only for real classroom devices enrolled with a device token—false
+  /// for synthetic Web/Android unified viewer sessions (`deviceToken == 'web-view'`).
+  bool get isManagedDevice => isActive && deviceToken.trim() != 'web-view';
+
   String get displayServiceTitle {
     final org = orgName.trim().isNotEmpty ? orgName.trim() : '集控服务';
     final cls = className.trim();

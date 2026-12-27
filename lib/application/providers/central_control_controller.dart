@@ -206,12 +206,14 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
   }
 
   Future<void> _onLoadedOrConfigChanged() async {
-    if (kIsWeb || !ref.mounted) return;
+    if (kIsWeb || ref.read(externalSyncHookProvider) != null || !ref.mounted) {
+      return;
+    }
     await _ensureHardwareIdentity();
     if (!ref.mounted) return;
     final hwState = ref.read(homeworkControllerProvider);
     final cfg = hwState.db.control;
-    if (!cfg.isActive) {
+    if (!cfg.isManagedDevice) {
       _stopLoops();
       _activeSessionKey = '';
       // H2: NEVER silently re-enroll via zero-touch if user/admin explicitly unenrolled!
@@ -1181,7 +1183,19 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       }
 
       if (directive.mode == 'lock' || directive.mode == 'apply') {
-        themeToActivate = directive.id;
+        themeToActivate ??= directive.id;
+      }
+    }
+
+    if (ref.mounted && removedIds.isNotEmpty) {
+      final activeTheme = ref.read(homeworkControllerProvider).db.prefs.theme;
+      final stillExists = ref
+          .read(themeLibraryProvider)
+          .any((p) => p.id == activeTheme);
+      if (!stillExists) {
+        await ref
+            .read(homeworkControllerProvider.notifier)
+            .setTheme('light', bypassLock: true);
       }
     }
 

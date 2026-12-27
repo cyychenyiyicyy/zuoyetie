@@ -29,14 +29,23 @@ class BubbleThemeSpec {
   final Color lightBg;
   final Color darkBg;
 
+  String get stickerAssetPath => 'assets/stickers/$id.png';
+
   Widget texture(double opacity) => Opacity(
     opacity: opacity,
-    child: CustomPaint(painter: _BubbleArt(this, false), size: Size.infinite),
+    child: CustomPaint(painter: _BubbleTexture(this), size: Size.infinite),
   );
-  Widget sticker([double opacity = 1]) => Opacity(
-    opacity: opacity,
-    child: CustomPaint(painter: _BubbleArt(this, true), size: Size.infinite),
+
+  Widget sticker([double opacity = 1, int? cacheSize]) => Image.asset(
+    stickerAssetPath,
+    fit: BoxFit.contain,
+    cacheWidth: cacheSize,
+    opacity: opacity < 0.999 ? AlwaysStoppedAnimation<double>(opacity) : null,
+    filterQuality: FilterQuality.medium,
+    gaplessPlayback: true,
+    errorBuilder: (_, _, _) => const Icon(Icons.auto_awesome_rounded),
   );
+
   Color bgForTheme(String themeId) => themeId == 'dark' ? darkBg : lightBg;
 }
 
@@ -247,15 +256,18 @@ String? resolveBubbleThemeId(String? theme, String? legacyArt) {
   return null;
 }
 
-// The 100-unit drawing space keeps badges crisp at card, picker and poster sizes.
-class _BubbleArt extends CustomPainter {
-  _BubbleArt(this.spec, this.badge);
+/// Draws the subtle translucent floating-bubble texture for themed cards.
+/// Built-in stickers themselves are rendered from transparent PNG assets in
+/// `assets/stickers/<id>.png`.
+class _BubbleTexture extends CustomPainter {
+  _BubbleTexture(this.spec);
   final BubbleThemeSpec spec;
-  final bool badge;
+
   @override
   void paint(Canvas c, Size size) {
     if (size.isEmpty) return;
     final i = kBubbleThemes.indexOf(spec);
+    if (i < 0) return;
     const colors = [
       0xffec9952,
       0xffb17b51,
@@ -279,7 +291,6 @@ class _BubbleArt extends CustomPainter {
       0xff6ac273,
     ];
     final hue = Color(colors[i]);
-    const ink = Color(0xff473e43);
     final paint = Paint();
     void oval(double x, double y, double w, double h, Color color) {
       c.drawOval(
@@ -288,168 +299,33 @@ class _BubbleArt extends CustomPainter {
       );
     }
 
-    void shape(Path path, Color color) =>
-        c.drawPath(path, paint..color = color);
     c.save();
-    if (!badge) {
-      c.clipRect(Offset.zero & size);
-      final unit = size.shortestSide;
-      for (var n = 0; n < 16; n++) {
-        final x = ((i * 19 + n * 71) % 101) / 100 * size.width;
-        final y = ((i * 43 + n * 29) % 103) / 102 * size.height;
-        final d = unit * (.09 + ((i + n * 7) % 8) * .065);
-        oval(
-          x,
-          y,
-          d,
-          d,
-          n.isEven
-              ? hue.withValues(alpha: .17)
-              : Colors.white.withValues(alpha: .53),
-        );
-        oval(
-          x - d * .2,
-          y - d * .25,
-          d * .17,
-          d * .11,
-          Colors.white.withValues(alpha: .55),
-        );
-      }
-      c.restore();
-      return;
-    }
-    final scale = size.shortestSide / 100;
-    c.translate(
-      (size.width - 100 * scale) / 2,
-      (size.height - 100 * scale) / 2,
-    );
-    c.scale(scale);
-    oval(50, 89, 65, 8, ink.withValues(alpha: .11));
-    const cream = Color(0xfffff8e8);
-    final id = spec.id;
-    if (spec.series == BubbleSeries.animal || id == 'night') {
-      for (final sign in [-1, 1]) {
-        final x = 50 + sign * 25.0;
-        if (['mint', 'peach', 'corgi', 'night', 'grape'].contains(id)) {
-          shape(
-            Path()
-              ..moveTo(x - sign * 18, 37)
-              ..quadraticBezierTo(x + sign * 11, 0, x + sign * 10, 19)
-              ..lineTo(x + sign * 10, 49)
-              ..close(),
-            hue,
-          );
-          oval(x + sign * 3, 29, 10, 12, const Color(0xffffc4aa));
-        } else if (id != 'ocean') {
-          final bunny = id == 'sakura';
-          oval(
-            x,
-            bunny ? 25 : 39,
-            id == 'elephant'
-                ? 44
-                : bunny
-                ? 18
-                : 29,
-            bunny
-                ? 48
-                : id == 'elephant'
-                ? 50
-                : 30,
-            hue,
-          );
-          oval(
-            x,
-            bunny ? 25 : 39,
-            bunny ? 8 : 17,
-            bunny ? 29 : 17,
-            const Color(0xffffc4aa),
-          );
-        }
-      }
-      oval(50, 55, 76, 66, id == 'matcha' ? cream : hue);
-      oval(50, 64, 54, 40, cream);
-      if (id == 'mint' || id == 'corgi') oval(50, 42, 12, 32, cream);
-      if (id == 'matcha' || id == 'grape') {
-        for (final x in [35.0, 65.0]) {
-          oval(x, 53, 22, 26, id == 'matcha' ? ink : cream);
-        }
-      }
-      if (id == 'elephant') oval(50, 76, 15, 37, hue);
-      if (id == 'ocean') oval(50, 64, 15, 9, Colors.orange);
-    } else if (id == 'mushroom') {
-      oval(50, 63, 40, 54, cream);
-      oval(50, 34, 86, 40, hue);
-      for (final x in [26.0, 50.0, 74.0]) {
-        oval(x, x == 50 ? 25 : 36, 13, 12, cream);
-      }
-    } else if (id == 'clover') {
-      for (final x in [32.0, 68.0]) {
-        for (final y in [34.0, 68.0]) {
-          oval(x, y, 45, 45, hue);
-        }
-      }
-    } else if (id == 'sky') {
-      oval(47, 41, 50, 52, hue);
-      oval(50, 58, 92, 44, hue);
-    } else if (id == 'soda' || id == 'cocoa') {
-      oval(77, 52, 40, 38, hue);
-      oval(77, 52, 24, 22, cream);
-      shape(
-        Path()
-          ..moveTo(14, 24)
-          ..lineTo(86, 24)
-          ..lineTo(74, 85)
-          ..lineTo(26, 85)
-          ..close(),
-        hue,
+    c.clipRect(Offset.zero & size);
+    final unit = size.shortestSide;
+    for (var n = 0; n < 16; n++) {
+      final x = ((i * 19 + n * 71) % 101) / 100 * size.width;
+      final y = ((i * 43 + n * 29) % 103) / 102 * size.height;
+      final d = unit * (.09 + ((i + n * 7) % 8) * .065);
+      oval(
+        x,
+        y,
+        d,
+        d,
+        n.isEven
+            ? hue.withValues(alpha: .17)
+            : Colors.white.withValues(alpha: .53),
       );
-      oval(50, 24, 72, 16, cream);
-      oval(50, 24, 64, 11, hue);
-    } else {
-      if (id == 'candy') {
-        for (final x in [14.0, 86.0]) {
-          oval(x, 51, 25, 43, hue);
-        }
-      }
-      if (id == 'aurora' || id == 'lemon') {
-        for (var n = 0; n < 8; n++) {
-          c.save();
-          c.translate(50, 50);
-          c.rotate(n * .7854);
-          oval(0, -40, 10, 19, hue);
-          c.restore();
-        }
-      }
-      if (id == 'cactus') {
-        oval(17, 51, 23, 38, hue);
-        oval(84, 43, 22, 47, hue);
-      }
-      oval(50, 52, 66, 68, hue);
-      if (id == 'berry' || id == 'cactus') {
-        oval(41, 17, 28, 12, Colors.green);
-        oval(60, 14, 21, 16, Colors.green);
-      }
-    }
-    final eyeY = id == 'mushroom' ? 63.0 : 52.0;
-    for (final sign in [-1, 1]) {
-      final x = 50 + sign * (id == 'mushroom' ? 10.0 : 15.0);
-      oval(x, eyeY, 7, 10, id == 'matcha' ? cream : ink);
-      oval(x - 1, eyeY - 2, 2, 3, Colors.white);
-      oval(x + sign * 4, eyeY + 9, 9, 5, const Color(0x99ff8790));
-    }
-    if (!['ocean', 'elephant'].contains(id)) {
-      shape(
-        Path()
-          ..moveTo(44, eyeY + 8)
-          ..quadraticBezierTo(50, eyeY + 18, 56, eyeY + 8)
-          ..close(),
-        ink,
+      oval(
+        x - d * .2,
+        y - d * .25,
+        d * .17,
+        d * .11,
+        Colors.white.withValues(alpha: .55),
       );
     }
     c.restore();
   }
 
   @override
-  bool shouldRepaint(_BubbleArt oldDelegate) =>
-      spec != oldDelegate.spec || badge != oldDelegate.badge;
+  bool shouldRepaint(_BubbleTexture oldDelegate) => spec != oldDelegate.spec;
 }

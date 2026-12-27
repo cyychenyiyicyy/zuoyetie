@@ -28,6 +28,21 @@ class UserPrefs {
     this.miniWidth,
     this.miniHeight,
     this.customNotePresets,
+    this.cardReadabilityCheck = true,
+    this.showCardStickers = true,
+    this.stickerSmartAvoidance = true,
+    this.reduceMotion = false,
+    this.showSplashAnimation = true,
+    this.keepEditorOpenAfterAdd = false,
+    this.rememberRecentPages = true,
+    this.highlightUrgentDue = true,
+    this.showUndoNotifications = true,
+    this.confirmBeforeClearDay = true,
+    this.showAnnouncementBar = true,
+    this.enableKeyboardShortcuts = true,
+    this.miniAlwaysOnTop = true,
+    this.autoSyncOnEdit = true,
+    this.autoRefreshAiOrder = true,
   });
 
   final StartupWindow startupWindow;
@@ -43,6 +58,23 @@ class UserPrefs {
   final double? miniHeight;
   /// User-customized quick note presets (`null` uses [AppConstants.notePresets]).
   final List<String>? customNotePresets;
+
+  // User-controllable standardized feature switches
+  final bool cardReadabilityCheck;
+  final bool showCardStickers;
+  final bool stickerSmartAvoidance;
+  final bool reduceMotion;
+  final bool showSplashAnimation;
+  final bool keepEditorOpenAfterAdd;
+  final bool rememberRecentPages;
+  final bool highlightUrgentDue;
+  final bool showUndoNotifications;
+  final bool confirmBeforeClearDay;
+  final bool showAnnouncementBar;
+  final bool enableKeyboardShortcuts;
+  final bool miniAlwaysOnTop;
+  final bool autoSyncOnEdit;
+  final bool autoRefreshAiOrder;
 
   List<String> get effectiveNotePresets =>
       customNotePresets ?? AppConstants.notePresets;
@@ -70,6 +102,21 @@ class UserPrefs {
     double? miniHeight,
     List<String>? customNotePresets,
     bool clearCustomNotePresets = false,
+    bool? cardReadabilityCheck,
+    bool? showCardStickers,
+    bool? stickerSmartAvoidance,
+    bool? reduceMotion,
+    bool? showSplashAnimation,
+    bool? keepEditorOpenAfterAdd,
+    bool? rememberRecentPages,
+    bool? highlightUrgentDue,
+    bool? showUndoNotifications,
+    bool? confirmBeforeClearDay,
+    bool? showAnnouncementBar,
+    bool? enableKeyboardShortcuts,
+    bool? miniAlwaysOnTop,
+    bool? autoSyncOnEdit,
+    bool? autoRefreshAiOrder,
   }) {
     return UserPrefs(
       theme: theme ?? this.theme,
@@ -88,6 +135,26 @@ class UserPrefs {
       customNotePresets: clearCustomNotePresets
           ? null
           : (customNotePresets ?? this.customNotePresets),
+      cardReadabilityCheck: cardReadabilityCheck ?? this.cardReadabilityCheck,
+      showCardStickers: showCardStickers ?? this.showCardStickers,
+      stickerSmartAvoidance:
+          stickerSmartAvoidance ?? this.stickerSmartAvoidance,
+      reduceMotion: reduceMotion ?? this.reduceMotion,
+      showSplashAnimation: showSplashAnimation ?? this.showSplashAnimation,
+      keepEditorOpenAfterAdd:
+          keepEditorOpenAfterAdd ?? this.keepEditorOpenAfterAdd,
+      rememberRecentPages: rememberRecentPages ?? this.rememberRecentPages,
+      highlightUrgentDue: highlightUrgentDue ?? this.highlightUrgentDue,
+      showUndoNotifications:
+          showUndoNotifications ?? this.showUndoNotifications,
+      confirmBeforeClearDay:
+          confirmBeforeClearDay ?? this.confirmBeforeClearDay,
+      showAnnouncementBar: showAnnouncementBar ?? this.showAnnouncementBar,
+      enableKeyboardShortcuts:
+          enableKeyboardShortcuts ?? this.enableKeyboardShortcuts,
+      miniAlwaysOnTop: miniAlwaysOnTop ?? this.miniAlwaysOnTop,
+      autoSyncOnEdit: autoSyncOnEdit ?? this.autoSyncOnEdit,
+      autoRefreshAiOrder: autoRefreshAiOrder ?? this.autoRefreshAiOrder,
     );
   }
 
@@ -98,6 +165,21 @@ class UserPrefs {
     'startupWindow': startupWindow.name,
     'autoStart': autoStart,
     'scale': double.parse(scale.toStringAsFixed(2)),
+    'cardReadabilityCheck': cardReadabilityCheck,
+    'showCardStickers': showCardStickers,
+    'stickerSmartAvoidance': stickerSmartAvoidance,
+    'reduceMotion': reduceMotion,
+    'showSplashAnimation': showSplashAnimation,
+    'keepEditorOpenAfterAdd': keepEditorOpenAfterAdd,
+    'rememberRecentPages': rememberRecentPages,
+    'highlightUrgentDue': highlightUrgentDue,
+    'showUndoNotifications': showUndoNotifications,
+    'confirmBeforeClearDay': confirmBeforeClearDay,
+    'showAnnouncementBar': showAnnouncementBar,
+    'enableKeyboardShortcuts': enableKeyboardShortcuts,
+    'miniAlwaysOnTop': miniAlwaysOnTop,
+    'autoSyncOnEdit': autoSyncOnEdit,
+    'autoRefreshAiOrder': autoRefreshAiOrder,
     if (customNotePresets != null) 'notePresets': customNotePresets,
     if (miniX != null && miniY != null && miniWidth != null && miniHeight != null)
       'miniBounds': <String, double>{
@@ -107,6 +189,13 @@ class UserPrefs {
         'h': miniHeight!,
       },
   };
+
+  static bool _readBool(dynamic value, bool fallback) {
+    if (value == null) return fallback;
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    return fallback;
+  }
 
   factory UserPrefs.fromJson(dynamic raw) {
     if (raw is! Map) return const UserPrefs();
@@ -142,17 +231,30 @@ class UserPrefs {
         (v) => v.name == raw['startupWindow'],
         orElse: () => StartupWindow.normal,
       ),
-      autoStart: raw['autoStart'] == true,
-      hideVoiceTip: raw['hideVoiceTip'] == true,
-      showAiOrder: raw['showAiOrder'] == null
-          ? true
-          : (raw['showAiOrder'] == true || raw['showAiOrder'] == 1),
+      autoStart: _readBool(raw['autoStart'], false),
+      hideVoiceTip: _readBool(raw['hideVoiceTip'], false),
+      showAiOrder: _readBool(raw['showAiOrder'], true),
       scale: scaleVal.clamp(AppConstants.minScale, AppConstants.maxScale),
       miniX: mx,
       miniY: my,
       miniWidth: mw,
       miniHeight: mh,
       customNotePresets: customNotes,
+      cardReadabilityCheck: _readBool(raw['cardReadabilityCheck'], true),
+      showCardStickers: _readBool(raw['showCardStickers'], true),
+      stickerSmartAvoidance: _readBool(raw['stickerSmartAvoidance'], true),
+      reduceMotion: _readBool(raw['reduceMotion'], false),
+      showSplashAnimation: _readBool(raw['showSplashAnimation'], true),
+      keepEditorOpenAfterAdd: _readBool(raw['keepEditorOpenAfterAdd'], false),
+      rememberRecentPages: _readBool(raw['rememberRecentPages'], true),
+      highlightUrgentDue: _readBool(raw['highlightUrgentDue'], true),
+      showUndoNotifications: _readBool(raw['showUndoNotifications'], true),
+      confirmBeforeClearDay: _readBool(raw['confirmBeforeClearDay'], true),
+      showAnnouncementBar: _readBool(raw['showAnnouncementBar'], true),
+      enableKeyboardShortcuts: _readBool(raw['enableKeyboardShortcuts'], true),
+      miniAlwaysOnTop: _readBool(raw['miniAlwaysOnTop'], true),
+      autoSyncOnEdit: _readBool(raw['autoSyncOnEdit'], true),
+      autoRefreshAiOrder: _readBool(raw['autoRefreshAiOrder'], true),
     );
   }
 }
@@ -897,7 +999,7 @@ class HomeworkDb {
 
   /// Whether cloud homework synchronization is actively enabled (either via Central Control takeover or manual sync).
   bool get isEffectiveSyncActive =>
-      control.isActive || (sync.enabled && sync.isConfigured);
+      control.isManagedDevice || (sync.enabled && sync.isConfigured);
 
   factory HomeworkDb.blank() => const HomeworkDb();
 

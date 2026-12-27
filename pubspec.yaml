@@ -36,6 +36,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/books/
+    - assets/stickers/
     - assets/themes/
     - assets/icons/author_avatar.png
     - assets/icons/brand.svg

@@ -4,9 +4,11 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/entities/card_style.dart';
+import 'sticker_avoidance.dart';
 
 /// Measures the actual glyphs at the board's font scale before pairing fields.
-/// Positions are relative to the top of a header or one homework entry.
+/// Positions are relative to the top of a header or one homework entry, with
+/// optional per-line horizontal band avoidance for stickers.
 class CardRowLayout {
   static const int _maxCacheEntries = 512;
   static final LinkedHashMap<_MeasureKey, Size> _measureCache =
@@ -19,6 +21,7 @@ class CardRowLayout {
     required this.style,
     required this.texts,
     required this.styles,
+    this.bandSpanFor,
   });
 
   final double width, font;
@@ -26,7 +29,19 @@ class CardRowLayout {
   final CardStyle style;
   final Map<CardPart, String> texts;
   final Map<CardPart, TextStyle> styles;
+
+  /// Optional callback returning the unobstructed `[left, right]` span for a
+  /// line occupying relative `[relTop, relBottom]` inside this row.
+  final HorizontalSpan Function(double relTop, double relBottom)? bandSpanFor;
+
   final boxes = <CardPart, Rect>{};
+
+  HorizontalSpan _spanFor(double relTop, double relBottom) {
+    final fn = bandSpanFor;
+    if (fn == null) return HorizontalSpan(left: 0, right: width);
+    return fn(relTop, relBottom);
+  }
+
   double get iconSide =>
       math.min(width * .17, font * style.elements[CardPart.icon]!.size);
   double get inset =>
@@ -97,88 +112,243 @@ class CardRowLayout {
     boxes[p] = Offset(x, y + (lineHeight - dimensions.height) / 2) & dimensions;
   }
 
+  /// Resolves a band's effective `(bandLeft, contentLeft, bandRight, bandUsable)`
+  /// while preserving the natural left `inset` alignment whenever a left-side
+  /// sticker does not push past `inset`.
+  ({double bandLeft, double contentLeft, double bandRight, double bandUsable})
+  _lineBounds(double relTop, double relBottom) {
+    final span = _spanFor(relTop, relBottom);
+    final bandLeft = span.left;
+    final bandRight = math.max(bandLeft + font * 4.0, span.right);
+    final contentLeft = math.max(inset, bandLeft);
+    final bandUsable = math.max(1.0, bandRight - contentLeft);
+    return (
+      bandLeft: bandLeft,
+      contentLeft: contentLeft,
+      bandRight: bandRight,
+      bandUsable: bandUsable,
+    );
+  }
+
   void header() {
     final icon = has(CardPart.icon) ? Size.square(iconSide) : Size.zero;
-    final count = measure(CardPart.count, usable * .33);
-    final right = width - (count.isEmpty ? 0 : count.width + gap);
-    final available = math.max(1.0, right - inset);
-    final art = measure(CardPart.sticker, available * .23);
-    final title = measure(
+    final approxHeaderH = math.max(
+      icon.height,
+      font * style.elements[CardPart.title]!.size * 1.35,
+    );
+    var b = _lineBounds(0, approxHeaderH);
+    var count = measure(CardPart.count, b.bandUsable * .33);
+    var right = b.bandRight - (count.isEmpty ? 0 : count.width + gap);
+    var available = math.max(1.0, right - b.contentLeft);
+    var art = measure(CardPart.sticker, available * .23);
+    var title = measure(
       CardPart.title,
       math.max(1, available - (art.isEmpty ? 0 : art.width + gap)),
     );
-    final h = [
+    var h = [
       icon.height,
       title.height,
       count.height,
       art.height,
     ].reduce(math.max);
-    place(CardPart.icon, 0, 0, icon, h);
-    place(CardPart.title, inset, 0, title, h);
-    place(CardPart.sticker, inset + title.width + gap, 0, art, h);
-    place(CardPart.count, width - count.width, 0, count, h);
-    final caption = measure(CardPart.caption, usable);
-    place(CardPart.caption, inset, h + font * .16, caption, caption.height);
+
+    // Re-check band span if wrapped header grew taller and entered a sticker band.
+    if (bandSpanFor != null && h > approxHeaderH + 1.0) {
+      final b2 = _lineBounds(0, h);
+      if ((b2.bandLeft - b.bandLeft).abs() > 0.5 ||
+          (b2.bandRight - b.bandRight).abs() > 0.5) {
+        b = b2;
+        count = measure(CardPart.count, b.bandUsable * .33);
+        right = b.bandRight - (count.isEmpty ? 0 : count.width + gap);
+        available = math.max(1.0, right - b.contentLeft);
+        art = measure(CardPart.sticker, available * .23);
+        title = measure(
+          CardPart.title,
+          math.max(1, available - (art.isEmpty ? 0 : art.width + gap)),
+        );
+        h = [
+          icon.height,
+          title.height,
+          count.height,
+          art.height,
+        ].reduce(math.max);
+      }
+    }
+
+    final iconX = b.bandLeft > 0.5
+        ? math.max(0.0, b.contentLeft - iconSide - font * .35)
+        : 0.0;
+    place(CardPart.icon, iconX, 0, icon, h);
+    place(CardPart.title, b.contentLeft, 0, title, h);
+    place(CardPart.sticker, b.contentLeft + title.width + gap, 0, art, h);
+    place(CardPart.count, b.bandRight - count.width, 0, count, h);
+
+    if (has(CardPart.caption)) {
+      final capTop = h + font * .16;
+      final capApproxH = font * style.elements[CardPart.caption]!.size * 1.4;
+      final cb = _lineBounds(capTop, capTop + capApproxH);
+      final caption = measure(CardPart.caption, cb.bandUsable);
+      place(CardPart.caption, cb.contentLeft, capTop, caption, caption.height);
+    }
   }
 
   void entry() {
-    final number = measure(CardPart.number, iconSide);
-    final badge = Size(
-      math.min(iconSide, math.max(number.width, 1.13 * font)),
-      number.height,
-    );
-    final book = measure(CardPart.book, usable);
-    final detail = measure(CardPart.detail, usable);
-    final due = measure(CardPart.due, usable);
-    final lesson = measure(CardPart.lesson, usable);
-    final note = measure(CardPart.note, usable);
-    final source = measure(CardPart.source, usable);
-    final afterBook = book.isEmpty ? 0.0 : book.width + gap;
-    final inline = detail.isEmpty || afterBook + detail.width <= usable;
-    final span = inline && !detail.isEmpty
-        ? afterBook + detail.width
-        : book.width;
-    final fitsDue = inline && span + gap + due.width <= usable;
-    final first = [
-      number.height,
-      book.height,
-      if (inline) detail.height,
-      if (fitsDue) due.height,
-    ].reduce(math.max);
-    place(CardPart.number, (iconSide - badge.width) / 2, 0, badge, first);
-    place(CardPart.book, inset, 0, book, first);
-    if (inline) place(CardPart.detail, inset + afterBook, 0, detail, first);
-    if (fitsDue) place(CardPart.due, width - due.width, 0, due, first);
-    var bottom = first;
-    final trailing = [
-      if (!fitsDue && !due.isEmpty) (CardPart.due, due),
-      if (!source.isEmpty) (CardPart.source, source),
+    final approxFirstH = font *
+        math.max(
+          style.elements[CardPart.book]!.size,
+          style.elements[CardPart.detail]!.size,
+        ) *
+        1.4;
+    var b1 = _lineBounds(0, approxFirstH);
+
+    // Helper to lay out line 1 within b1
+    ({
+      Size number,
+      Size badge,
+      Size book,
+      Size detail,
+      Size due,
+      double afterBook,
+      bool inline,
+      bool fitsDue,
+      double firstH,
+    }) solveLine1(
+      ({double bandLeft, double contentLeft, double bandRight, double bandUsable})
+      bounds,
+    ) {
+      final number = measure(CardPart.number, iconSide);
+      final badge = Size(
+        math.min(iconSide, math.max(number.width, 1.13 * font)),
+        number.height,
+      );
+      final book = measure(CardPart.book, bounds.bandUsable);
+      final detail = measure(CardPart.detail, bounds.bandUsable);
+      final due = measure(CardPart.due, bounds.bandUsable);
+      final afterBook = book.isEmpty ? 0.0 : book.width + gap;
+      final inline =
+          detail.isEmpty || afterBook + detail.width <= bounds.bandUsable;
+      final span = inline && !detail.isEmpty
+          ? afterBook + detail.width
+          : book.width;
+      final fitsDue = inline && span + gap + due.width <= bounds.bandUsable;
+      final firstH = [
+        number.height,
+        book.height,
+        if (inline) detail.height,
+        if (fitsDue) due.height,
+      ].reduce(math.max);
+      return (
+        number: number,
+        badge: badge,
+        book: book,
+        detail: detail,
+        due: due,
+        afterBook: afterBook,
+        inline: inline,
+        fitsDue: fitsDue,
+        firstH: firstH,
+      );
+    }
+
+    var l1 = solveLine1(b1);
+    if (bandSpanFor != null && l1.firstH > approxFirstH + 1.0) {
+      final b1Next = _lineBounds(0, l1.firstH);
+      if ((b1Next.bandLeft - b1.bandLeft).abs() > 0.5 ||
+          (b1Next.bandRight - b1.bandRight).abs() > 0.5) {
+        b1 = b1Next;
+        l1 = solveLine1(b1);
+      }
+    }
+
+    final badgeX = b1.bandLeft > 0.5
+        ? b1.bandLeft
+        : (iconSide - l1.badge.width) / 2;
+    final line1ContentLeft = b1.bandLeft > 0.5 && has(CardPart.number)
+        ? math.max(b1.contentLeft, badgeX + l1.badge.width + font * .35)
+        : b1.contentLeft;
+    place(CardPart.number, badgeX, 0, l1.badge, l1.firstH);
+    place(CardPart.book, line1ContentLeft, 0, l1.book, l1.firstH);
+    if (l1.inline) {
+      place(
+        CardPart.detail,
+        line1ContentLeft + l1.afterBook,
+        0,
+        l1.detail,
+        l1.firstH,
+      );
+    }
+    if (l1.fitsDue) {
+      place(
+        CardPart.due,
+        b1.bandRight - l1.due.width,
+        0,
+        l1.due,
+        l1.firstH,
+      );
+    }
+
+    var bottom = l1.firstH;
+    final trailingKeys = <CardPart>[
+      if (!l1.fitsDue && has(CardPart.due)) CardPart.due,
+      if (has(CardPart.source)) CardPart.source,
     ];
-    for (final (p, size) in [
-      if (!inline) (CardPart.detail, detail),
-      (CardPart.lesson, lesson),
-      (CardPart.note, note),
-    ]) {
+    final bodyParts = <CardPart>[
+      if (!l1.inline && has(CardPart.detail)) CardPart.detail,
+      if (has(CardPart.lesson)) CardPart.lesson,
+      if (has(CardPart.note)) CardPart.note,
+    ];
+
+    for (final p in bodyParts) {
+      final lineTop = bottom > 0 ? bottom + font * .24 : 0.0;
+      final approxH = font * style.elements[p]!.size * 1.4;
+      var lb = _lineBounds(lineTop, lineTop + approxH);
+      var size = measure(p, lb.bandUsable);
+      if (bandSpanFor != null && size.height > approxH + 1.0) {
+        final lb2 = _lineBounds(lineTop, lineTop + size.height);
+        if ((lb2.bandLeft - lb.bandLeft).abs() > 0.5 ||
+            (lb2.bandRight - lb.bandRight).abs() > 0.5) {
+          lb = lb2;
+          size = measure(p, lb.bandUsable);
+        }
+      }
       if (size.isEmpty) continue;
+
+      Size? trailSize;
+      if (trailingKeys.isNotEmpty) {
+        trailSize = measure(trailingKeys.first, lb.bandUsable);
+      }
       final pair =
-          trailing.isNotEmpty &&
-          size.width + gap + trailing.first.$2.width <= usable;
-      final h = pair
-          ? math.max(size.height, trailing.first.$2.height)
-          : size.height;
-      if (bottom > 0) bottom += font * .24;
-      place(p, inset, bottom, size, h);
+          trailSize != null &&
+          !trailSize.isEmpty &&
+          size.width + gap + trailSize.width <= lb.bandUsable;
+      final h = pair ? math.max(size.height, trailSize.height) : size.height;
+      bottom = lineTop;
+      place(p, lb.contentLeft, bottom, size, h);
       if (pair) {
-        final (key, box) = trailing.removeAt(0);
-        place(key, width - box.width, bottom, box, h);
+        final key = trailingKeys.removeAt(0);
+        place(key, lb.bandRight - trailSize.width, bottom, trailSize, h);
       }
       bottom += h;
     }
-    for (final (p, size) in trailing) {
-      if (bottom > 0) bottom += font * .24;
+
+    for (final p in trailingKeys) {
+      final lineTop = bottom > 0 ? bottom + font * .24 : 0.0;
+      final approxH = font * style.elements[p]!.size * 1.4;
+      var lb = _lineBounds(lineTop, lineTop + approxH);
+      var size = measure(p, lb.bandUsable);
+      if (bandSpanFor != null && size.height > approxH + 1.0) {
+        final lb2 = _lineBounds(lineTop, lineTop + size.height);
+        if ((lb2.bandLeft - lb.bandLeft).abs() > 0.5 ||
+            (lb2.bandRight - lb.bandRight).abs() > 0.5) {
+          lb = lb2;
+          size = measure(p, lb.bandUsable);
+        }
+      }
+      if (size.isEmpty) continue;
+      bottom = lineTop;
       place(
         p,
-        p == CardPart.source ? inset : width - size.width,
+        p == CardPart.source ? lb.contentLeft : lb.bandRight - size.width,
         bottom,
         size,
         size.height,
@@ -192,10 +362,11 @@ class CardRowLayout {
     final rect = boxes[p]!;
     if (spec.x == p.x && spec.y == p.y && spec.width == p.width) {
       if (spec.align == PartStyle.defaultAlign(p)) return rect;
+      final lb = _lineBounds(rect.top, rect.bottom);
       final x = switch (spec.align) {
-        1 => width - rect.width,
-        2 => (width - rect.width) / 2,
-        _ => inset,
+        1 => lb.bandRight - rect.width,
+        2 => lb.bandLeft + (lb.bandRight - lb.bandLeft - rect.width) / 2,
+        _ => lb.contentLeft,
       };
       var aligned = rect.shift(Offset(x - rect.left, 0));
       final rest = boxes.entries.where((e) => e.key != p).map((e) => e.value);

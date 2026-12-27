@@ -22,7 +22,7 @@ class StickerImage extends StatelessWidget {
         ? AlwaysStoppedAnimation<double>(opacity)
         : null;
     final theme = kBubbleThemeMap[layer.asset];
-    if (theme != null) return theme.sticker(opacity);
+    if (theme != null) return theme.sticker(opacity, cacheSize);
     if (layer.bytes == null) return const SizedBox.shrink();
     return Image.memory(
       layer.bytes!,

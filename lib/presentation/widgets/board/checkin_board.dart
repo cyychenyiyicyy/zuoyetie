@@ -1255,25 +1255,76 @@ class _Md3RegisterWorkbench extends ConsumerWidget {
     final activeMissingSet = activeMissing.toSet();
 
     final viewportWidth = MediaQuery.sizeOf(context).width;
+    final isNarrow = viewportWidth < 720;
     final railWidth = viewportWidth < 1040 ? 248.0 : 310.0;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        // Left MD3 Navigation / Selection Rail
-        SizedBox(
-          width: railWidth,
-          child: Card(
-            elevation: 0,
-            margin: EdgeInsets.zero,
-            color: cs.surfaceContainerLow,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
+    final leftRail = Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: cs.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(isNarrow ? 10 : 14),
+        child: isNarrow
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          '${ZuoyetieDateUtils.formatDisplay(dateKey)} · 已登记 $registeredCount/${allItems.length} 项',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: cs.onSurface,
+                          ),
+                        ),
+                      ),
+                      FilledButton.tonal(
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: onFinish,
+                        child: const Text('完成'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: <Widget>[
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            label: Text('请假 (${leaveSeats.length})'),
+                            selected: isEditingLeave,
+                            onSelected: (_) => onSelectLeave(),
+                          ),
+                        ),
+                        for (final e in allItems)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text('${e.subject.name}·${e.item.book}'),
+                              selected: !isEditingLeave &&
+                                  activeEntry?.item.id == e.item.id,
+                              onSelected: (_) => onSelectItem(e.item.id),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              )
+            : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   Container(
@@ -1386,72 +1437,68 @@ class _Md3RegisterWorkbench extends ConsumerWidget {
                   ),
                 ],
               ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 16),
+      ),
+    );
 
-        // Right MD3 Seat Keycaps Workbench
-        Expanded(
-          child: Card(
-            elevation: 0,
-            margin: EdgeInsets.zero,
-            color: cs.surfaceContainerLow,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  // Top header + Legend
-                  Row(
+    final rightPanel = Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: cs.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(isNarrow ? 12 : 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            // Top header + Legend
+            Row(
+              children: <Widget>[
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: isEditingLeave
+                        ? cs.tertiaryContainer
+                        : cs.primaryContainer,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    isEditingLeave
+                        ? Icons.event_busy_rounded
+                        : activeEntry!.subject.icon,
+                    color: isEditingLeave
+                        ? cs.onTertiaryContainer
+                        : cs.onPrimaryContainer,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: isEditingLeave
-                              ? cs.tertiaryContainer
-                              : cs.primaryContainer,
-                          borderRadius: BorderRadius.circular(14),
+                      Text(
+                        isEditingLeave
+                            ? '请假人员登记'
+                            : '${activeEntry!.subject.name} · ${activeEntry!.item.book} ${activeEntry!.item.detail}',
+                        style: TextStyle(
+                          fontSize: (fontPx * 1.1).clamp(15.0, 24.0),
+                          fontWeight: FontWeight.w800,
+                          color: cs.onSurface,
                         ),
-                        child: Icon(
-                          isEditingLeave
-                              ? Icons.event_busy_rounded
-                              : activeEntry!.subject.icon,
-                          color: isEditingLeave
-                              ? cs.onTertiaryContainer
-                              : cs.onPrimaryContainer,
-                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              isEditingLeave
-                                  ? '请假人员登记'
-                                  : '${activeEntry!.subject.name} · ${activeEntry!.item.book} ${activeEntry!.item.detail}',
-                              style: TextStyle(
-                                fontSize: (fontPx * 1.1).clamp(16.0, 24.0),
-                                fontWeight: FontWeight.w800,
-                                color: cs.onSurface,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              isEditingLeave
-                                  ? '点选座号标记请假，请假同学在所有作业中自动免交'
-                                  : isCurrentRegistered
-                                  ? '本项已加入总览看板 · 点选座号标记缺交，或点击下方「移出登记」'
-                                  : '尚未加入总览看板 · 标完缺交座号或点击下方「确定登记此项」后即在总览展示卡片',
-                              style: TextStyle(
+                      const SizedBox(height: 2),
+                      Text(
+                        isEditingLeave
+                            ? '点选座号标记请假，请假同学在所有作业中自动免交'
+                            : isCurrentRegistered
+                            ? '本项已加入总览看板 · 点选座号标记缺交，或点击下方「移出登记」'
+                            : '尚未加入总览看板 · 标完缺交座号或点击下方「确定登记此项」后即在总览展示卡片',
+                        style: TextStyle(
                                 fontSize: 12.5,
                                 color: cs.onSurfaceVariant,
                               ),
@@ -1721,8 +1768,25 @@ class _Md3RegisterWorkbench extends ConsumerWidget {
                 ],
               ),
             ),
-          ),
-        ),
+          );
+
+    if (isNarrow) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          leftRail,
+          const SizedBox(height: 10),
+          Expanded(child: rightPanel),
+        ],
+      );
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        SizedBox(width: railWidth, child: leftRail),
+        const SizedBox(width: 16),
+        Expanded(child: rightPanel),
       ],
     );
   }

@@ -773,14 +773,32 @@ class _CloudAiSettingsSectionState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           _SectionBox(
-            title: 'AI 看板功能',
-            child: SwitchListTile(
-              key: const ValueKey('ai-settings-order-toggle'),
-              contentPadding: EdgeInsets.zero,
-              title: const Text('显示 AI 完成顺序建议'),
-              subtitle: const Text('在看板空余列展示 AI 推荐的作业完成顺序卡片'),
-              value: db.prefs.showAiOrder,
-              onChanged: (v) => unawaited(ctrl.setShowAiOrder(v)),
+            title: 'AI 功能开关',
+            child: Column(
+              children: <Widget>[
+                SwitchListTile(
+                  key: const ValueKey('ai-settings-order-toggle'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('显示 AI 完成顺序建议'),
+                  subtitle: const Text('在看板空余列展示 AI 推荐的作业完成顺序卡片'),
+                  value: db.prefs.showAiOrder,
+                  onChanged: (v) => unawaited(ctrl.setShowAiOrder(v)),
+                ),
+                SwitchListTile(
+                  key: const ValueKey('ai-settings-auto-refresh-toggle'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('作业变化后自动刷新建议'),
+                  subtitle: const Text('增改作业后后台静默更新推荐完成顺序'),
+                  value: db.prefs.autoRefreshAiOrder,
+                  onChanged: db.prefs.showAiOrder
+                      ? (v) => unawaited(
+                          ctrl.updatePrefs(
+                            (p) => p.copyWith(autoRefreshAiOrder: v),
+                          ),
+                        )
+                      : null,
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 12),
@@ -798,6 +816,20 @@ class _CloudAiSettingsSectionState
       final builtInSync = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          _SectionBox(
+            title: '同步行为',
+            child: SwitchListTile(
+              key: const ValueKey('settings-auto-sync-toggle'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('编辑作业后自动同步'),
+              subtitle: const Text('每次增删改作业后自动防抖推送至云端，关闭后仅手动点击同步'),
+              value: db.prefs.autoSyncOnEdit,
+              onChanged: (v) => unawaited(
+                ctrl.updatePrefs((p) => p.copyWith(autoSyncOnEdit: v)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           SegmentedButton<String>(
             showSelectedIcon: false,
             segments: const <ButtonSegment<String>>[
@@ -1244,14 +1276,42 @@ class _CloudAiSettingsSectionState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         _SectionBox(
-          title: 'AI 看板功能',
-          child: SwitchListTile(
-            key: const ValueKey('ai-settings-order-toggle'),
-            contentPadding: EdgeInsets.zero,
-            title: const Text('显示 AI 完成顺序建议'),
-            subtitle: const Text('根据当日作业量自动推荐完成顺序，关闭后不再显示也不再生成'),
-            value: db.prefs.showAiOrder,
-            onChanged: (v) => unawaited(ctrl.setShowAiOrder(v)),
+          title: 'AI 功能开关',
+          child: Column(
+            children: <Widget>[
+              SwitchListTile(
+                key: const ValueKey('ai-settings-order-toggle'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('显示 AI 完成顺序建议'),
+                subtitle: const Text('根据当日作业量自动推荐完成顺序，关闭后不再显示也不再生成'),
+                value: db.prefs.showAiOrder,
+                onChanged: (v) => unawaited(ctrl.setShowAiOrder(v)),
+              ),
+              SwitchListTile(
+                key: const ValueKey('ai-settings-auto-refresh-toggle'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('作业变化后自动刷新建议'),
+                subtitle: const Text('增改作业后自动在后台更新完成顺序建议'),
+                value: db.prefs.autoRefreshAiOrder,
+                onChanged: db.prefs.showAiOrder
+                    ? (v) => unawaited(
+                        ctrl.updatePrefs(
+                          (p) => p.copyWith(autoRefreshAiOrder: v),
+                        ),
+                      )
+                    : null,
+              ),
+              SwitchListTile(
+                key: const ValueKey('ai-settings-speech-toggle'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('启用语音录入与课堂 AI 识别'),
+                subtitle: const Text('允许在快捷录入与 AI 识别室中使用语音转写功能'),
+                value: ai.speechEnabled,
+                onChanged: (v) => unawaited(
+                  ctrl.updateAiConfig(ai.copyWith(speech: v ? 1 : 0)),
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 12),

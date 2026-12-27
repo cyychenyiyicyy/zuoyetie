@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,6 +7,23 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import 'app_update_card.dart';
+
+Future<String> _loadBundledDoc(String fileName) async {
+  for (final key in <String>[
+    fileName,
+    'assets/$fileName',
+    'packages/zuoyetie/$fileName',
+  ]) {
+    try {
+      final text = await rootBundle.loadString(key);
+      if (text.trim().isNotEmpty) return text;
+    } catch (_) {}
+  }
+  return '暂未找到内置文档（$fileName），可在项目仓库查看完整原文。';
+}
+
+bool get _isDesktopUpdaterPlatform =>
+    !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
 
 class AboutSection extends StatelessWidget {
   const AboutSection({super.key});
@@ -76,7 +95,7 @@ class AboutSection extends StatelessWidget {
             ],
           ),
         ),
-        if (!kIsWeb) ...<Widget>[
+        if (_isDesktopUpdaterPlatform) ...<Widget>[
           const SizedBox(height: 16),
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 8),
@@ -143,10 +162,14 @@ class AboutSection extends StatelessWidget {
                   subtitle: const Text('v2.0.0 起适用 · GNU 官方全文'),
                   children: <Widget>[
                     FutureBuilder<String>(
-                      future: rootBundle.loadString('LICENSE'),
+                      future: _loadBundledDoc('LICENSE'),
                       builder: (context, snapshot) => Padding(
                         padding: const EdgeInsets.all(16),
-                        child: SelectableText(snapshot.data ?? '正在读取协议…'),
+                        child: SelectableText(
+                          snapshot.hasError
+                              ? '读取协议失败，请前往开源仓库查看。'
+                              : (snapshot.data ?? '正在读取协议…'),
+                        ),
                       ),
                     ),
                   ],
@@ -166,10 +189,14 @@ class AboutSection extends StatelessWidget {
                   subtitle: const Text('允许第三方插件使用任意许可证或闭源分发'),
                   children: <Widget>[
                     FutureBuilder<String>(
-                      future: rootBundle.loadString('PLUGIN-EXCEPTION.md'),
+                      future: _loadBundledDoc('PLUGIN-EXCEPTION.md'),
                       builder: (context, snapshot) => Padding(
                         padding: const EdgeInsets.all(16),
-                        child: SelectableText(snapshot.data ?? '正在读取插件例外条款…'),
+                        child: SelectableText(
+                          snapshot.hasError
+                              ? '读取插件例外条款失败，请前往开源仓库查看。'
+                              : (snapshot.data ?? '正在读取插件例外条款…'),
+                        ),
                       ),
                     ),
                   ],
@@ -186,13 +213,17 @@ class AboutSection extends StatelessWidget {
                     '第三方依赖与非代码素材许可声明',
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   ),
-                  subtitle: const Text('依赖库、教材目录、图标及字体来源'),
+                  subtitle: const Text('依赖库、教材目录、贴纸、图标及字体来源'),
                   children: <Widget>[
                     FutureBuilder<String>(
-                      future: rootBundle.loadString('THIRD-PARTY-NOTICES.md'),
+                      future: _loadBundledDoc('THIRD-PARTY-NOTICES.md'),
                       builder: (context, snapshot) => Padding(
                         padding: const EdgeInsets.all(16),
-                        child: SelectableText(snapshot.data ?? '正在读取声明…'),
+                        child: SelectableText(
+                          snapshot.hasError
+                              ? '读取许可声明失败，请前往开源仓库查看。'
+                              : (snapshot.data ?? '正在读取声明…'),
+                        ),
                       ),
                     ),
                   ],

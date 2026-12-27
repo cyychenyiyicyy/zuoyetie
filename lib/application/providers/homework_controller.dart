@@ -545,14 +545,44 @@ class HomeworkController extends Notifier<HomeworkState> {
     }
 
     if (triggerSync) {
-      final ext = ref.read(externalSyncHookProvider);
-      if (ext != null) {
-        ext.onBoardEdited(nextDb);
-      } else {
-        _scheduleAutoSync();
-      }
+      _triggerBoardSync(nextDb);
       _scheduleAiOrderRefresh();
     }
+  }
+
+  void _triggerBoardSync(HomeworkDb nextDb) {
+    final ext = ref.read(externalSyncHookProvider);
+    if (ext != null) {
+      ext.onBoardEdited(nextDb);
+    } else if (nextDb.control.isManagedDevice || nextDb.prefs.autoSyncOnEdit) {
+      _scheduleAutoSync();
+    }
+  }
+
+  /// Updates user preferences atomically and persists them locally.
+  Future<void> updatePrefs(UserPrefs Function(UserPrefs current) updater) async {
+    final nextPrefs = updater(state.db.prefs);
+    await _commit(state.db.copyWith(prefs: nextPrefs), triggerSync: false);
+    if (nextPrefs.showAiOrder && nextPrefs.autoRefreshAiOrder) {
+      _scheduleAiOrderRefresh();
+    } else if (!nextPrefs.showAiOrder || !nextPrefs.autoRefreshAiOrder) {
+      _aiOrderTimer?.cancel();
+    }
+  }
+
+  /// Reloads the local disk repository into state (e.g. when Android switches
+  /// from a remote class session back to offline local mode).
+  Future<void> reloadLocalFromDisk() async {
+    final db = await _repo.load();
+    if (!ref.mounted) return;
+    final syncState = _computeInitialSyncStatus(db);
+    state = state.copyWith(
+      db: db,
+      loaded: true,
+      syncStatus: syncState.$1,
+      syncStatusText: syncState.$2,
+      clearUndo: true,
+    );
   }
 
   void setDate(String dateKey) {
@@ -603,7 +633,7 @@ class HomeworkController extends Notifier<HomeworkState> {
       } catch (_) {
         ref.read(deviceUsageProvider).record(UsageEvent.writeFailed);
       }
-      if (ref.mounted) _scheduleAutoSync();
+      if (ref.mounted) _triggerBoardSync(state.db);
     });
   }
 
@@ -926,7 +956,7 @@ class HomeworkController extends Notifier<HomeworkState> {
     );
     await _repo.save(next);
     state = state.copyWith(db: next, clearUndo: true);
-    _scheduleAutoSync();
+    _triggerBoardSync(next);
     _scheduleAiOrderRefresh();
   }
 
@@ -1453,7 +1483,7 @@ class HomeworkController extends Notifier<HomeworkState> {
     _aiOrderTimer?.cancel();
     final db = state.db;
     final dk = state.activeDate;
-    if (!db.prefs.showAiOrder) return;
+    if (!db.prefs.showAiOrder || !db.prefs.autoRefreshAiOrder) return;
     if (!db.isAiReady('llm')) return;
     final dayMap = db.dayMap(dk);
     final activeSubjects = dayMap.length;
@@ -1463,14 +1493,24 @@ class HomeworkController extends Notifier<HomeworkState> {
     if (db.aiOrder[dk]?.sig == sig) return;
 
     _aiOrderTimer = Timer(AppConstants.aiOrderDebounce, () async {
+      if (!ref.mounted) return;
       final freshDb = state.db;
-      if (!freshDb.prefs.showAiOrder || !freshDb.isAiReady('llm')) return;
+      if (!freshDb.prefs.showAiOrder ||
+          !freshDb.prefs.autoRefreshAiOrder ||
+          !freshDb.isAiReady('llm')) {
+        return;
+      }
       final cached = await _aiRepo.generateDailyOrder(
         config: freshDb.ai,
         db: freshDb,
         dateKey: dk,
       );
-      if (cached == null || !state.db.prefs.showAiOrder) return;
+      if (!ref.mounted ||
+          cached == null ||
+          !state.db.prefs.showAiOrder ||
+          !state.db.prefs.autoRefreshAiOrder) {
+        return;
+      }
       final nextOrder = Map<String, AiOrderCache>.from(state.db.aiOrder);
       nextOrder[dk] = cached;
       await _commit(state.db.copyWith(aiOrder: nextOrder), triggerSync: false);
@@ -1563,6 +1603,7 @@ class HomeworkController extends Notifier<HomeworkState> {
     String book,
     String detail,
   ) {
+    if (!state.db.prefs.rememberRecentPages) return src;
     final d = detail.trim();
     if (d.isEmpty) return src;
     final key = '$subjectId/$book';

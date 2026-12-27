@@ -61,15 +61,15 @@ const List<_SectionMeta> _kSectionMetas = <_SectionMeta>[
     section: SettingsSection.appearance,
     icon: Icons.palette_rounded,
     label: '外观与显示',
-    subtitle: '界面主题、字号缩放、卡片样式与窗口行为',
+    subtitle: '主题、字号、贴纸与可读性检查、动效、录入及窗口行为',
     navKey: 'settings-nav-appearance',
-    subTabs: <String>['常规显示', '卡片样式'],
+    subTabs: <String>['显示与装饰', '卡片样式', '交互与窗口'],
   ),
   _SectionMeta(
     section: SettingsSection.classroom,
     icon: Icons.school_rounded,
     label: '班级与科目',
-    subtitle: '管理科目、作业本模板、备注快捷词与缺交登记座位',
+    subtitle: '科目管理、作业本模板、备注快捷词与缺交登记座位',
     navKey: 'settings-nav-classroom',
     subTabs: <String>['科目与作业本', '座位与登记', '备注快捷词'],
   ),
@@ -77,7 +77,7 @@ const List<_SectionMeta> _kSectionMetas = <_SectionMeta>[
     section: SettingsSection.sync,
     icon: Icons.cloud_sync_rounded,
     label: '连接与同步',
-    subtitle: '学校集控管理、WebDAV 云盘与独立同步服务',
+    subtitle: '学校集控、WebDAV 云盘、独立同步服务与自动同步开关',
     navKey: 'settings-nav-sync',
     desktopOnly: true,
     subTabs: <String>['集控中心', '独立同步'],
@@ -86,7 +86,7 @@ const List<_SectionMeta> _kSectionMetas = <_SectionMeta>[
     section: SettingsSection.ai,
     icon: Icons.auto_awesome_rounded,
     label: 'AI 助手',
-    subtitle: '看板顺序建议、语音录入与大模型线路配置',
+    subtitle: '完成顺序建议、语音识别开关与大模型线路配置',
     navKey: 'settings-nav-ai',
     desktopOnly: true,
   ),
@@ -94,14 +94,14 @@ const List<_SectionMeta> _kSectionMetas = <_SectionMeta>[
     section: SettingsSection.plugins,
     icon: Icons.extension_rounded,
     label: '插件扩展',
-    subtitle: '管理内置与第三方插件、自定义看板卡片',
+    subtitle: '内置与第三方插件、权限控制与自定义看板卡片',
     navKey: 'settings-nav-plugins',
   ),
   _SectionMeta(
     section: SettingsSection.system,
     icon: Icons.tune_rounded,
     label: '系统与关于',
-    subtitle: '应用更新、数据备份迁移、引导与隐私',
+    subtitle: '版本更新、数据备份迁移、初次引导与隐私日志',
     navKey: 'settings-nav-system',
     subTabs: <String>['更新与关于', '数据备份', '引导与隐私'],
   ),
@@ -153,6 +153,30 @@ const List<_SearchableSettingItem> _kSettingsSearchIndex =
         subTab: 0,
       ),
       _SearchableSettingItem(
+        title: '卡片贴纸显示与自动避让文字',
+        subtitle: '全局开关卡片贴纸装饰，以及按贴纸实际区域避让作业文字',
+        keywords: '贴纸 插画 装饰 避让 遮挡 排版 sticker avoid',
+        icon: Icons.auto_awesome_mosaic_outlined,
+        section: SettingsSection.appearance,
+        subTab: 0,
+      ),
+      _SearchableSettingItem(
+        title: '卡片可读性检查与旧卡提醒',
+        subtitle: '设计卡片时实时检测对比度，加载低对比度旧卡片时温和提示',
+        keywords: '可读性 对比度 清晰度 检查 提醒 旧卡片 配色 readability contrast',
+        icon: Icons.contrast_rounded,
+        section: SettingsSection.appearance,
+        subTab: 0,
+      ),
+      _SearchableSettingItem(
+        title: '界面动效与开屏动画',
+        subtitle: '减弱过渡动画或关闭启动开屏，提升教室老旧设备流畅度',
+        keywords: '动效 动画 流畅 开屏 启动 减弱 motion animation splash',
+        icon: Icons.animation_rounded,
+        section: SettingsSection.appearance,
+        subTab: 0,
+      ),
+      _SearchableSettingItem(
         title: '显示 AI 完成顺序建议',
         subtitle: '控制看板空余区域是否自动生成与展示推荐顺序卡片',
         keywords: 'ai 顺序 建议 卡片 开关 隐藏 关闭',
@@ -161,21 +185,36 @@ const List<_SearchableSettingItem> _kSettingsSearchIndex =
         subTab: 0,
       ),
       _SearchableSettingItem(
-        title: '开机自启、窗口状态与小窗置顶',
-        subtitle: '配置开机自动弹出、默认最大化/全屏及小窗模式',
-        keywords: '开机 自启 启动 最大化 全屏 窗口 小窗 置顶 autostart mini',
-        icon: Icons.open_in_full_rounded,
-        section: SettingsSection.appearance,
-        subTab: 0,
-        desktopOnly: true,
-      ),
-      _SearchableSettingItem(
         title: '科目卡片样式工坊',
         subtitle: '单科或多选批量设计卡片背景、贴纸与元素排版',
         keywords: '卡片 样式 背景 贴纸 布局 设计 工坊 card studio sticker',
         icon: Icons.dashboard_customize_outlined,
         section: SettingsSection.appearance,
         subTab: 1,
+      ),
+      _SearchableSettingItem(
+        title: '录入体验（连续录入、页码记忆与语音提示）',
+        subtitle: '保存后保持录入窗口、记住最近页码与选科轮盘语音提示',
+        keywords: '录入 连续 保存 保持 页码 记忆 语音 提示 轮盘 input editor',
+        icon: Icons.edit_note_rounded,
+        section: SettingsSection.appearance,
+        subTab: 2,
+      ),
+      _SearchableSettingItem(
+        title: '提醒与防误触（截止配色、撤销、清空确认、公告）',
+        subtitle: '开关截止时间紧急配色、撤销提示条、清空二次确认与公告横幅',
+        keywords: '提醒 截止 配色 撤销 清空 确认 公告 横幅 undo confirm due',
+        icon: Icons.notifications_active_outlined,
+        section: SettingsSection.appearance,
+        subTab: 2,
+      ),
+      _SearchableSettingItem(
+        title: '键盘快捷键、开机自启与窗口行为',
+        subtitle: '看板快捷键、开机自动启动、启动窗口状态与小窗默认置顶',
+        keywords: '快捷键 键盘 开机 自启 启动 最大化 全屏 窗口 小窗 置顶 shortcut autostart mini',
+        icon: Icons.keyboard_rounded,
+        section: SettingsSection.appearance,
+        subTab: 2,
       ),
       _SearchableSettingItem(
         title: '科目与作业本管理',
@@ -503,11 +542,13 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         ? pluginPages.where((p) => p.pageKey == _pluginPageKey).firstOrNull
         : null;
 
-    final isWide = MediaQuery.sizeOf(context).width >= 980;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final isCompact = screenW < 720;
+    final isWide = screenW >= 980;
     final railWidth = isWide ? 224.0 : 196.0;
     final isSearching = _searchQuery.trim().isNotEmpty;
 
-    final syncActive = db.control.isActive || db.sync.enabled;
+    final syncActive = db.control.isManagedDevice || db.sync.enabled;
     final aiReady =
         (db.control.isActive &&
             db.control.aiStatus.enabled &&
@@ -515,6 +556,204 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         db.ai.isReady('llm') ||
         db.ai.isReady('asr');
     final enabledPluginCount = pluginState.enabledPlugins.length;
+
+    final rightWorkspace = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // Sticky Header + Sub-Tab Switcher
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            isCompact ? 16 : 24,
+            isCompact ? 12 : 18,
+            isCompact ? 12 : 16,
+            12,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          isSearching
+                              ? '搜索「${_searchQuery.trim()}」'
+                              : activePluginPage != null
+                              ? (activePluginPage.page.title.isNotEmpty
+                                    ? activePluginPage.page.title
+                                    : activePluginPage.page.label)
+                              : meta.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: isCompact ? 17 : 20,
+                            fontWeight: FontWeight.w800,
+                            color: t.onSurface,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          isSearching
+                              ? '点击任意结果即可快速跳转至对应设置位置'
+                              : activePluginPage != null
+                              ? (activePluginPage.page.subtitle.isNotEmpty
+                                    ? activePluginPage.page.subtitle
+                                    : '由插件「${activePluginPage.plugin.name}」提供的专属配置页')
+                              : meta.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: t.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '关闭设置',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+
+              if (isCompact) ...<Widget>[
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 36,
+                  child: TextField(
+                    key: const ValueKey('settings-search-input'),
+                    controller: _searchCtrl,
+                    onChanged: (v) => setState(() => _searchQuery = v),
+                    style: TextStyle(fontSize: 13, color: t.onSurface),
+                    decoration: InputDecoration(
+                      hintText: '搜索设置...',
+                      prefixIcon: Icon(
+                        Icons.search_rounded,
+                        size: 17,
+                        color: t.onSurfaceVariant,
+                      ),
+                      isDense: true,
+                      filled: true,
+                      fillColor: t.surfaceContainerLow,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: <Widget>[
+                      for (final item in visibleSections)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            key: ValueKey<String>(item.navKey),
+                            avatar: Icon(item.icon, size: 16),
+                            label: Text(item.label),
+                            selected:
+                                !isSearching &&
+                                activePluginPage == null &&
+                                activeSection == item.section,
+                            onSelected: (_) => _selectSection(item.section),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+
+              // Segmented Sub-Tab Bar (2–3 clean segments)
+              if (!isSearching &&
+                  activePluginPage == null &&
+                  subTabs.length > 1) ...<Widget>[
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SegmentedButton<int>(
+                      key: ValueKey<String>(
+                        'settings-subtabs-${activeSection.name}',
+                      ),
+                      showSelectedIcon: false,
+                      style: const ButtonStyle(
+                        visualDensity: VisualDensity.compact,
+                        padding: WidgetStatePropertyAll(
+                          EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        ),
+                      ),
+                      segments: <ButtonSegment<int>>[
+                        for (var i = 0; i < subTabs.length; i++)
+                          ButtonSegment<int>(
+                            value: i,
+                            label: Text(subTabs[i]),
+                          ),
+                      ],
+                      selected: <int>{safeSubTab},
+                      onSelectionChanged: (next) {
+                        if (next.isNotEmpty) {
+                          setState(() => _subTab = next.first);
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        Divider(height: 1, color: t.outlineVariant.withValues(alpha: 0.45)),
+
+        // Main Content Body
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              isCompact ? 14 : 24,
+              14,
+              isCompact ? 14 : 24,
+              18,
+            ),
+            child: isSearching
+                ? _buildSearchResults(t, pluginPages)
+                : _isLockedCurrentView(
+                    db,
+                    viewingPluginPage: activePluginPage != null,
+                  )
+                ? _buildSettingsLockedGate(db, t)
+                : _buildActiveContent(
+                    hwState: hwState,
+                    section: activeSection,
+                    subTab: safeSubTab,
+                    activePluginPage: activePluginPage,
+                    t: t,
+                  ),
+          ),
+        ),
+      ],
+    );
+
+    if (isCompact) {
+      return Dialog(
+        key: const ValueKey('settings-dialog'),
+        insetPadding: const EdgeInsets.all(10),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680, maxHeight: 740),
+          child: rightWorkspace,
+        ),
+      );
+    }
 
     return Dialog(
       key: const ValueKey('settings-dialog'),
@@ -676,7 +915,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                               item.section,
                               subTab:
                                   item.section == SettingsSection.sync &&
-                                      !db.control.isActive &&
+                                      !db.control.isManagedDevice &&
                                       db.sync.enabled
                                   ? 1
                                   : 0,
@@ -787,140 +1026,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
             ),
 
             // Right Detail Workspace
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  // Sticky Header + Sub-Tab Switcher
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 18, 16, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: <Widget>[
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  Text(
-                                    isSearching
-                                        ? '搜索「${_searchQuery.trim()}」'
-                                        : activePluginPage != null
-                                        ? (activePluginPage
-                                                  .page
-                                                  .title
-                                                  .isNotEmpty
-                                              ? activePluginPage.page.title
-                                              : activePluginPage.page.label)
-                                        : meta.label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.w800,
-                                      color: t.onSurface,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    isSearching
-                                        ? '点击任意结果即可快速跳转至对应设置位置'
-                                        : activePluginPage != null
-                                        ? (activePluginPage
-                                                  .page
-                                                  .subtitle
-                                                  .isNotEmpty
-                                              ? activePluginPage.page.subtitle
-                                              : '由插件「${activePluginPage.plugin.name}」提供的专属配置页')
-                                        : meta.subtitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: t.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: '关闭设置',
-                              onPressed: () => Navigator.of(context).pop(),
-                              icon: const Icon(Icons.close_rounded),
-                            ),
-                          ],
-                        ),
-
-                        // Segmented Sub-Tab Bar (2–3 clean segments)
-                        if (!isSearching &&
-                            activePluginPage == null &&
-                            subTabs.length > 1) ...<Widget>[
-                          const SizedBox(height: 12),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: SegmentedButton<int>(
-                              key: ValueKey<String>(
-                                'settings-subtabs-${activeSection.name}',
-                              ),
-                              showSelectedIcon: false,
-                              style: const ButtonStyle(
-                                visualDensity: VisualDensity.compact,
-                                padding: WidgetStatePropertyAll(
-                                  EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 8,
-                                  ),
-                                ),
-                              ),
-                              segments: <ButtonSegment<int>>[
-                                for (var i = 0; i < subTabs.length; i++)
-                                  ButtonSegment<int>(
-                                    value: i,
-                                    label: Text(subTabs[i]),
-                                  ),
-                              ],
-                              selected: <int>{safeSubTab},
-                              onSelectionChanged: (next) {
-                                if (next.isNotEmpty) {
-                                  setState(() => _subTab = next.first);
-                                }
-                              },
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  Divider(
-                    height: 1,
-                    color: t.outlineVariant.withValues(alpha: 0.45),
-                  ),
-
-                  // Main Content Body
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
-                      child: isSearching
-                          ? _buildSearchResults(t, pluginPages)
-                          : _isLockedCurrentView(
-                              db,
-                              viewingPluginPage: activePluginPage != null,
-                            )
-                          ? _buildSettingsLockedGate(db, t)
-                          : _buildActiveContent(
-                              hwState: hwState,
-                              section: activeSection,
-                              subTab: safeSubTab,
-                              activePluginPage: activePluginPage,
-                              t: t,
-                            ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            Expanded(child: rightWorkspace),
           ],
         ),
       ),
@@ -1147,7 +1253,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         activePluginPage?.pageKey ?? '${section.name}-$subTab',
       ),
       child: switch (section) {
-        SettingsSection.appearance => _buildAppearanceGeneral(hwState.db, t),
+        SettingsSection.appearance =>
+          subTab == 2
+              ? _buildInteractionAndWindowTab(hwState.db, t)
+              : _buildAppearanceGeneral(hwState.db, t),
         SettingsSection.classroom => switch (subTab) {
           1 => const CheckinSettingsSection(),
           2 => const _NotePresetsSettingsSection(),
@@ -1185,13 +1294,9 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
 
   Widget _buildAppearanceGeneral(HomeworkDb db, ZuoyetieTokens t) {
     final ctrl = ref.read(homeworkControllerProvider.notifier);
-    final shellCtrl = ref.read(desktopShellControllerProvider.notifier);
-    final shellState = ref.watch(desktopShellControllerProvider);
     final policy = db.control.isActive ? db.control.effectivePolicy : null;
     final themeLocked = policy?.lockTheme == true;
     final scaleLocked = policy?.lockScale == true;
-    final startupLocked = policy?.lockStartupWindow == true;
-    final autoStartLocked = policy?.autoStart == true;
     final scalePct = ((_previewScale ?? db.prefs.scale) * 100).round();
 
     return Column(
@@ -1296,7 +1401,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 '显示 AI 完成顺序建议',
                 style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
               ),
-              subtitle: const Text('在看板空余区域自动生成并展示推荐作业完成顺序'),
+              subtitle: const Text('在看板空余区域展示推荐作业完成顺序'),
               value: db.prefs.showAiOrder,
               onChanged: (v) => unawaited(ctrl.setShowAiOrder(v)),
             ),
@@ -1327,13 +1432,292 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
             ),
           ],
         ),
+        const SizedBox(height: 16),
 
-        // Group 3: Desktop Window & Startup
-        if (!kIsWeb) ...<Widget>[
-          const SizedBox(height: 16),
-          _SettingsGroupCard(
-            title: '窗口与启动',
-            children: <Widget>[
+        // Group 3: Card Stickers & Readability
+        _SettingsGroupCard(
+          title: '卡片贴纸与可读性',
+          children: <Widget>[
+            SwitchListTile(
+              key: const ValueKey('settings-show-stickers-toggle'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 2,
+              ),
+              secondary: Icon(
+                Icons.auto_awesome_mosaic_outlined,
+                color: t.primary,
+              ),
+              title: const Text(
+                '显示卡片贴纸与插画',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text('关闭后全局隐藏卡片贴纸装饰，专注纯文字阅读'),
+              value: db.prefs.showCardStickers,
+              onChanged: (v) => unawaited(
+                ctrl.updatePrefs((p) => p.copyWith(showCardStickers: v)),
+              ),
+            ),
+            SwitchListTile(
+              key: const ValueKey('settings-sticker-avoidance-toggle'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 2,
+              ),
+              secondary: Icon(
+                Icons.wrap_text_rounded,
+                color: t.primary,
+              ),
+              title: const Text(
+                '贴纸自动避让作业文字',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text('仅在贴纸实际高度范围内避让，上下方行保持完整宽度'),
+              value: db.prefs.stickerSmartAvoidance,
+              onChanged: db.prefs.showCardStickers
+                  ? (v) => unawaited(
+                      ctrl.updatePrefs(
+                        (p) => p.copyWith(stickerSmartAvoidance: v),
+                      ),
+                    )
+                  : null,
+            ),
+            SwitchListTile(
+              key: const ValueKey('settings-readability-check-toggle'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 2,
+              ),
+              secondary: Icon(Icons.contrast_rounded, color: t.primary),
+              title: const Text(
+                '卡片可读性检查与旧卡提醒',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text('设计卡片时实时检测对比度，加载低对比度旧卡片时提示优化'),
+              value: db.prefs.cardReadabilityCheck,
+              onChanged: (v) => unawaited(
+                ctrl.updatePrefs((p) => p.copyWith(cardReadabilityCheck: v)),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+
+        // Group 4: Motion & Startup Visuals
+        _SettingsGroupCard(
+          title: '界面动效',
+          children: <Widget>[
+            SwitchListTile(
+              key: const ValueKey('settings-reduce-motion-toggle'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 2,
+              ),
+              secondary: Icon(Icons.animation_rounded, color: t.primary),
+              title: const Text(
+                '减弱界面动效',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text('减少弹窗与切换动画，老旧教室一体机更省电流畅'),
+              value: db.prefs.reduceMotion,
+              onChanged: (v) => unawaited(
+                ctrl.updatePrefs((p) => p.copyWith(reduceMotion: v)),
+              ),
+            ),
+            if (!kIsWeb)
+              SwitchListTile(
+                key: const ValueKey('settings-splash-anim-toggle'),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 2,
+                ),
+                secondary: Icon(Icons.play_circle_outline_rounded, color: t.primary),
+                title: const Text(
+                  '启动时显示开屏动画',
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text('关闭后启动软件直接进入作业看板'),
+                value: db.prefs.showSplashAnimation,
+                onChanged: (v) => unawaited(
+                  ctrl.updatePrefs((p) => p.copyWith(showSplashAnimation: v)),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInteractionAndWindowTab(HomeworkDb db, ZuoyetieTokens t) {
+    final ctrl = ref.read(homeworkControllerProvider.notifier);
+    final shellCtrl = ref.read(desktopShellControllerProvider.notifier);
+    final shellState = ref.watch(desktopShellControllerProvider);
+    final policy = db.control.isActive ? db.control.effectivePolicy : null;
+    final startupLocked = policy?.lockStartupWindow == true;
+    final autoStartLocked = policy?.autoStart == true;
+    final isDesktop =
+        !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // Group 1: Homework Input Experience
+        _SettingsGroupCard(
+          title: '录入体验',
+          children: <Widget>[
+            SwitchListTile(
+              key: const ValueKey('settings-keep-editor-open-toggle'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 2,
+              ),
+              secondary: Icon(Icons.playlist_add_rounded, color: t.primary),
+              title: const Text(
+                '保存后保持录入窗口打开',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text('适合连续录入多条作业，免去重复点击打开窗口'),
+              value: db.prefs.keepEditorOpenAfterAdd,
+              onChanged: (v) => unawaited(
+                ctrl.updatePrefs((p) => p.copyWith(keepEditorOpenAfterAdd: v)),
+              ),
+            ),
+            SwitchListTile(
+              key: const ValueKey('settings-remember-pages-toggle'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 2,
+              ),
+              secondary: Icon(Icons.history_rounded, color: t.primary),
+              title: const Text(
+                '记住各科最近使用的页码',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text('录入同本作业本时快捷续接上次页码'),
+              value: db.prefs.rememberRecentPages,
+              onChanged: (v) => unawaited(
+                ctrl.updatePrefs((p) => p.copyWith(rememberRecentPages: v)),
+              ),
+            ),
+            SwitchListTile(
+              key: const ValueKey('settings-voice-tip-toggle'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 2,
+              ),
+              secondary: Icon(Icons.mic_none_rounded, color: t.primary),
+              title: const Text(
+                '选科轮盘显示语音录入提示',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text('打开选科轮盘时显示语音速录入口引导'),
+              value: !db.prefs.hideVoiceTip,
+              onChanged: (v) => unawaited(
+                ctrl.updatePrefs((p) => p.copyWith(hideVoiceTip: !v)),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+
+        // Group 2: Reminders & Safeguards
+        _SettingsGroupCard(
+          title: '提醒与防误触',
+          children: <Widget>[
+            SwitchListTile(
+              key: const ValueKey('settings-urgent-due-toggle'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 2,
+              ),
+              secondary: Icon(Icons.schedule_rounded, color: t.primary),
+              title: const Text(
+                '截止时间紧急配色提醒',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text('按今天、晚自习、明天等紧迫度以醒目颜色区分截止时间'),
+              value: db.prefs.highlightUrgentDue,
+              onChanged: (v) => unawaited(
+                ctrl.updatePrefs((p) => p.copyWith(highlightUrgentDue: v)),
+              ),
+            ),
+            SwitchListTile(
+              key: const ValueKey('settings-undo-notice-toggle'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 2,
+              ),
+              secondary: Icon(Icons.undo_rounded, color: t.primary),
+              title: const Text(
+                '删除或清空后显示撤销提示',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text('删除作业后在底部提供 7 秒一键撤销'),
+              value: db.prefs.showUndoNotifications,
+              onChanged: (v) => unawaited(
+                ctrl.updatePrefs((p) => p.copyWith(showUndoNotifications: v)),
+              ),
+            ),
+            SwitchListTile(
+              key: const ValueKey('settings-confirm-clear-toggle'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 2,
+              ),
+              secondary: Icon(Icons.shield_outlined, color: t.primary),
+              title: const Text(
+                '清空当天作业前二次确认',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text('防止在教室大屏误触底栏「清空」按钮'),
+              value: db.prefs.confirmBeforeClearDay,
+              onChanged: (v) => unawaited(
+                ctrl.updatePrefs((p) => p.copyWith(confirmBeforeClearDay: v)),
+              ),
+            ),
+            SwitchListTile(
+              key: const ValueKey('settings-announcement-bar-toggle'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 2,
+              ),
+              secondary: Icon(Icons.campaign_outlined, color: t.primary),
+              title: const Text(
+                '显示顶部通知公告横幅',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text('接收学校集控下发公告时在看板顶部展示提示条'),
+              value: db.prefs.showAnnouncementBar,
+              onChanged: (v) => unawaited(
+                ctrl.updatePrefs((p) => p.copyWith(showAnnouncementBar: v)),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+
+        // Group 3: Keyboard Shortcuts & Desktop Window Behavior
+        _SettingsGroupCard(
+          title: '快捷键与窗口行为',
+          children: <Widget>[
+            SwitchListTile(
+              key: const ValueKey('settings-shortcuts-toggle'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 2,
+              ),
+              secondary: Icon(Icons.keyboard_rounded, color: t.primary),
+              title: const Text(
+                '启用看板键盘快捷键',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text('←/→ 切日期、N 选科、T 回今天、D 换主题、F/F11 全屏、+/- 缩放'),
+              value: db.prefs.enableKeyboardShortcuts,
+              onChanged: (v) => unawaited(
+                ctrl.updatePrefs((p) => p.copyWith(enableKeyboardShortcuts: v)),
+              ),
+            ),
+            if (isDesktop) ...<Widget>[
               SwitchListTile(
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 16,
@@ -1394,6 +1778,23 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                         },
                 ),
               ),
+              SwitchListTile(
+                key: const ValueKey('settings-mini-ontop-toggle'),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 2,
+                ),
+                secondary: Icon(Icons.push_pin_outlined, color: t.primary),
+                title: const Text(
+                  '小窗模式默认置顶',
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text('切换到小窗时自动悬浮在课件与其他窗口上方'),
+                value: db.prefs.miniAlwaysOnTop,
+                onChanged: (v) => unawaited(
+                  ctrl.updatePrefs((p) => p.copyWith(miniAlwaysOnTop: v)),
+                ),
+              ),
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 16,
@@ -1423,8 +1824,8 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 ),
               ),
             ],
-          ),
-        ],
+          ],
+        ),
       ],
     );
   }
