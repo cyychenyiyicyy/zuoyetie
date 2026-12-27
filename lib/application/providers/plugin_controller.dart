@@ -911,11 +911,7 @@ class PluginController extends Notifier<PluginRegistryState> {
     final canReadStorage = plugin.hasPermission('storage:kv');
     final dayMap = db.dayMap(activeDate);
     final total = db.totalCountForDate(activeDate);
-    final checkinRec = db.checkin.recordFor(activeDate);
-    var totalMissing = 0;
-    for (final list in checkinRec.missingByItem.values) {
-      totalMissing += list.length;
-    }
+    final stats = canReadCheckin ? db.checkinSummary(activeDate) : null;
 
     final values = <String, String>{
       'date.key': activeDate,
@@ -924,9 +920,12 @@ class PluginController extends Notifier<PluginRegistryState> {
         'homework.subjectCount': '${dayMap.length}',
         'homework.totalCount': '$total',
       },
-      if (canReadCheckin) ...<String, String>{
-        'checkin.leaveCount': '${checkinRec.leaveSeats.length}',
-        'checkin.missingCount': '$totalMissing',
+      if (stats != null) ...<String, String>{
+        'checkin.leaveCount': '${stats.leave}',
+        'checkin.expectedCount': '${stats.expected}',
+        'checkin.activeCount': '${stats.active}',
+        'checkin.missingCount': '${stats.missingStudents}',
+        'checkin.missingSubmissions': '${stats.missingSubmissions}',
         'checkin.seatCount': '${db.checkin.seatConfig.seatCount}',
       },
       if (plugin.hasPermission('theme:read')) ...{

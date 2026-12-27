@@ -29,13 +29,17 @@ class _StudentMissingSummary {
 String buildCheckinSummaryText(HomeworkDb db, String dateKey) {
   final checkin = db.checkin;
   final display = ZuoyetieDateUtils.formatDisplay(dateKey);
-  final activeCount = checkin.seatConfig.activeSeats.length;
+  final stats = db.checkinSummary(dateKey);
+  final activeCount = stats.active;
   final leave = checkin.effectiveLeaveSeats(dateKey);
-  final expected = (activeCount - leave.length).clamp(0, activeCount);
+  final expected = stats.expected;
   final dayMap = db.dayMap(dateKey);
 
   final buf = StringBuffer('【$display 作业提交情况】\n');
   buf.writeln('应交 $expected 人（实到 $expected / $activeCount，请假 ${leave.length} 人）');
+  if (stats.registered > 0) {
+    buf.writeln('缺交 ${stats.missingStudents} 人，合计 ${stats.missingSubmissions} 人次');
+  }
   if (leave.isNotEmpty) {
     buf.writeln('请假：${leave.map((s) => '$s号').join('、')}');
   }
@@ -54,7 +58,7 @@ String buildCheckinSummaryText(HomeworkDb db, String dateKey) {
       final title =
           '${s.name} · ${item.book}${item.detail.isNotEmpty ? ' ${item.detail}' : ''}';
       if (missing.isEmpty) {
-        buf.writeln('[已齐] $title：全员已交');
+        buf.writeln(expected == 0 ? '[无需提交] $title' : '[已齐] $title：全员已交');
       } else {
         buf.writeln(
           '[缺交] $title：缺交 ${missing.length} 人（${missing.map((n) => '$n号').join('、')}）',
@@ -168,19 +172,12 @@ class _CheckinBoardState extends ConsumerState<CheckinBoard> {
     }
     final isEditingLeave = _pickingLeave || activeEntry == null;
 
-    var totalMissing = 0;
-    for (final entry in registeredItems) {
-      totalMissing += checkin
-          .effectiveMissingSeats(dateKey, entry.item.id)
-          .length;
-    }
-    final expectedCount = (activeSeats.length - leaveSeats.length).clamp(
-      0,
-      activeSeats.length,
-    );
-    final totalExpectedSlots = expectedCount * registeredItems.length;
+    final stats = db.checkinSummary(dateKey);
+    final totalMissing = stats.missingSubmissions;
+    final expectedCount = stats.expected;
+    final totalExpectedSlots = expectedCount * stats.registered;
     final completionRate = totalExpectedSlots == 0
-        ? 1.0
+        ? 0.0
         : ((totalExpectedSlots - totalMissing) / totalExpectedSlots).clamp(
             0.0,
             1.0,
@@ -463,6 +460,7 @@ class _Md3OverviewDashboard extends StatelessWidget {
                             activeCount: activeCount,
                             expectedCount: expectedCount,
                             leaveCount: leaveSeats.length,
+                            missingStudents: studentSummaries.length,
                             totalMissing: totalMissing,
                             completionPct: pct,
                             completionRate: completionRate,
@@ -582,6 +580,7 @@ class _Md3SummaryHeroCard extends StatelessWidget {
     required this.activeCount,
     required this.expectedCount,
     required this.leaveCount,
+    required this.missingStudents,
     required this.totalMissing,
     required this.completionPct,
     required this.completionRate,
@@ -594,6 +593,7 @@ class _Md3SummaryHeroCard extends StatelessWidget {
   final int activeCount;
   final int expectedCount;
   final int leaveCount;
+  final int missingStudents;
   final int totalMissing;
   final int completionPct;
   final double completionRate;
@@ -638,7 +638,7 @@ class _Md3SummaryHeroCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
                       Text(
-                        '$completionPct%',
+                        expectedCount == 0 || registeredCount == 0 ? '—' : '$completionPct%',
                         style: TextStyle(
                           fontSize: fontPx * 1.05,
                           fontWeight: FontWeight.w900,
@@ -690,7 +690,7 @@ class _Md3SummaryHeroCard extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        '已登记 $registeredCount / $allItemsCount 项',
+                        '全班 $activeCount 人 · 已登记 $registeredCount / $allItemsCount 项 · 缺交 $totalMissing 人次',
                         style: TextStyle(
                           fontSize: fontPx * 0.78,
                           fontWeight: FontWeight.w600,
@@ -726,8 +726,8 @@ class _Md3SummaryHeroCard extends StatelessWidget {
             ),
             SizedBox(width: fontPx * 1.1),
             _StatNumberCol(
-              value: '$totalMissing',
-              label: '缺交人次',
+              value: '$missingStudents',
+              label: '缺交人数',
               color: totalMissing > 0 ? cs.error : cs.primary,
               fontPx: fontPx,
             ),

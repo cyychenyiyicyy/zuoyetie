@@ -688,6 +688,102 @@ void main() {
       );
     });
 
+    for (final (status, denyWrite) in [
+      (401, false),
+      (403, false),
+      (404, false),
+      (403, true),
+    ]) {
+      test(
+        'denied or archived class ($status, write: $denyWrite) discards the private board and write access',
+        () async {
+          var unavailable = false;
+          final reloaded = Completer<void>();
+          final container = ProviderContainer(
+            overrides: [
+              homeworkRepositoryProvider.overrideWithValue(
+                _MemRepo(HomeworkDb.blank()),
+              ),
+              unifiedHttpClientFactoryProvider.overrideWithValue(
+                () => MockClient((r) async {
+                  if (r.url.path.endsWith('/classes')) {
+                    return http.Response('{"classes":[{"id":"a"}]}', 200);
+                  }
+                  if (r.url.path.endsWith('/events')) {
+                    return http.Response('', 403);
+                  }
+                  if (unavailable) {
+                    if (denyWrite && r.method == 'GET') {
+                      reloaded.complete();
+                      throw http.ClientException('offline');
+                    }
+                    return http.Response('{}', status);
+                  }
+                  return http.Response(
+                    jsonEncode({
+                      'class': {'id': 'a'},
+                      'editable': true,
+                      'role': 'edit',
+                      'board': {
+                        'revision': 2,
+                        'days': <String, dynamic>{},
+                        'checkin': {
+                          'seatCount': 33,
+                          'excludedSeats': <int>[],
+                          'days': {
+                            '2026-12-27': {
+                              'leaveSeats': [4],
+                            },
+                          },
+                        },
+                      },
+                    }),
+                    200,
+                  );
+                }),
+              ),
+            ],
+          );
+          addTearDown(container.dispose);
+          final ctrl = container.read(unifiedClassSessionProvider.notifier);
+          await ctrl.connect(serverUrl: 'https://example.org');
+          expect(
+            container
+                .read(homeworkControllerProvider)
+                .db
+                .checkin
+                .isDefaultEmpty,
+            isFalse,
+          );
+          unavailable = true;
+          if (denyWrite) {
+            ctrl.schedulePushBoard(
+              container.read(homeworkControllerProvider).db,
+              delay: Duration.zero,
+            );
+            await reloaded.future.timeout(const Duration(seconds: 3));
+            await Future<void>.delayed(Duration.zero);
+          } else {
+            await ctrl.refreshNow();
+          }
+          expect(container.read(unifiedClassSessionProvider).editable, isFalse);
+          expect(container.read(unifiedClassSessionProvider).role, 'public');
+          expect(
+            container
+                .read(homeworkControllerProvider)
+                .db
+                .checkin
+                .isDefaultEmpty,
+            isTrue,
+          );
+          expect(
+            container.read(homeworkControllerProvider).db.control.isActive,
+            isFalse,
+          );
+        },
+      );
+    }
+
     test(
       'late writes cannot change classes or persist remote attendance locally',
       () async {

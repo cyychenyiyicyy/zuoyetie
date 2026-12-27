@@ -1080,6 +1080,42 @@ class HomeworkDb {
     return subject(subjectId)?.defaultWords ?? const <String>['订正', '临时练习'];
   }
 
+  /// Count only assignments still on the board, including legacy registrations
+  /// inferred from missing seats. Count each pupil once across assignments.
+  ({
+    int active,
+    int expected,
+    int leave,
+    int registered,
+    int missingStudents,
+    int missingSubmissions,
+  })
+  checkinSummary(String dateKey) {
+    final active = checkin.seatConfig.activeSeats.length;
+    final leave = checkin.effectiveLeaveSeats(dateKey).length;
+    final items = <String>{
+      for (final subject in allSubjects)
+        for (final item
+            in dayMap(dateKey)[subject.id] ?? const <HomeworkItem>[])
+          if (checkin.isItemRegistered(dateKey, item.id)) item.id,
+    };
+    final missing = <int>{};
+    var submissions = 0;
+    for (final id in items) {
+      final seats = checkin.effectiveMissingSeats(dateKey, id);
+      missing.addAll(seats);
+      submissions += seats.length;
+    }
+    return (
+      active: active,
+      expected: active - leave,
+      leave: leave,
+      registered: items.length,
+      missingStudents: missing.length,
+      missingSubmissions: submissions,
+    );
+  }
+
   Map<String, List<HomeworkItem>> dayMap(String dateKey) =>
       days[dateKey] ?? const <String, List<HomeworkItem>>{};
 

@@ -43,6 +43,54 @@ class _MemRepo implements HomeworkRepository {
 }
 
 void main() {
+  test('check-in counts people separately from submissions and excludes stale records', () {
+    const day = '2026-12-27';
+    final db = HomeworkDb(
+      days: {
+        day: {
+          'math': [
+            for (final id in ['a', 'b', 'c', 'd'])
+              HomeworkItem(id: id, book: '练习', detail: id, ts: 1),
+          ],
+        },
+      },
+      checkin: const CheckinData(
+        seatConfig: ClassSeatConfig(seatCount: 8, excludedSeats: [4, 8]),
+        days: {
+          day: DayCheckinRecord(
+            leaveSeats: [2, 2, 4, 10],
+            registeredItems: ['a', 'c', 'deleted'],
+            missingByItem: {
+              'a': [1, 1, 2, 4, 6, 11],
+              'b': [1, 3, 8],
+              'deleted': [5],
+            },
+          ),
+        },
+      ),
+    );
+    expect(db.checkinSummary(day), (
+      active: 6,
+      expected: 5,
+      leave: 1,
+      registered: 3,
+      missingStudents: 3,
+      missingSubmissions: 4,
+    ));
+    expect(db.checkinSummary('2026-12-26').missingStudents, 0);
+    expect(
+      HomeworkDb.fromJson(db.toJson()).checkinSummary(day),
+      db.checkinSummary(day),
+    );
+    final empty = db.copyWith(
+      checkin: db.checkin.copyWith(
+        seatConfig: const ClassSeatConfig(seatCount: 1, excludedSeats: [1]),
+      ),
+    );
+    expect(empty.checkinSummary(day).expected, 0);
+    expect(empty.checkinSummary(day).missingSubmissions, 0);
+  });
+
   group('Check-in date logic and data model', () {
     test('Monday defaults to last Friday, other weekdays default to yesterday', () {
       // 2026-12-14 is Monday -> should return Friday 2026-12-11

@@ -663,15 +663,18 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
           .timeout(const Duration(seconds: 15));
       if (!ref.mounted || reqSeq != _boardRequestSeq) return false;
 
-      if (res.statusCode == 403 || res.statusCode == 401) {
+      if (res.statusCode == 403 ||
+          res.statusCode == 401 ||
+          res.statusCode == 404) {
+        final unavailable = res.statusCode == 404;
         _resetSession();
         state = state.copyWith(
           sessionToken: '',
-          needsAuth: true,
+          needsAuth: !unavailable,
           editable: false,
           role: 'public',
           loading: false,
-          error: '该班级未公开，请输入班级只读码或编辑码解锁',
+          error: unavailable ? '该班级已不可用，请重新选择班级' : '该班级未公开，请输入班级只读码或编辑码解锁',
         );
         final cur = ref.read(homeworkControllerProvider).db;
         ref
@@ -679,7 +682,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
             .applyExternalSnapshot(
               db: cur.copyWith(days: const {}),
               syncStatus: SyncIndicatorStatus.off,
-              syncStatusText: '需要解锁',
+              syncStatusText: unavailable ? '班级不可用' : '需要解锁',
               clearUndo: true,
             );
         return false;
@@ -1002,16 +1005,21 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
             syncStatusText: '同步冲突，请重试',
           );
         }
-      } else if (res.statusCode == 401 || res.statusCode == 403) {
-        _conflictRetries = 0;
-        _pendingPushDb = null;
-        _refreshQueued = !state.legacyV1;
-        state = state.copyWith(editable: false, error: '编辑权限已失效，请重新验证');
-        hwCtrl.applyExternalSnapshot(
-          db: ref.read(homeworkControllerProvider).db,
-          syncStatus: SyncIndicatorStatus.error,
-          syncStatusText: '权限已失效',
+      } else if (res.statusCode == 401 ||
+          res.statusCode == 403 ||
+          res.statusCode == 404) {
+        // Drop private state immediately, even if the follow-up read is offline.
+        // A newly read-only policy may still allow a fresh authenticated GET.
+        _resetSession();
+        state = state.copyWith(
+          editable: false,
+          role: 'public',
+          revision: 0,
+          error: '编辑权限已失效，请重新验证',
         );
+        if (!state.legacyV1) {
+          await selectClass(state.activeClassId);
+        }
       } else if (res.statusCode >= 500 || res.statusCode == 429) {
         throw http.ClientException('服务暂不可用');
       } else {

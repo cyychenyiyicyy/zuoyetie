@@ -1668,12 +1668,9 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
     if (!widget.plugin.hasPermission('checkin:read')) {
       return _buildPermissionBlockedBox(t, '该插件未声明 checkin:read 权限，已禁止读取登记数据');
     }
-    final rec = widget.db.checkin.recordFor(widget.activeDate);
-    var missingCount = 0;
-    for (final list in rec.missingByItem.values) {
-      missingCount += list.length;
-    }
-    final unregistered = rec.registeredItems.isEmpty && missingCount == 0;
+    final stats = widget.db.checkinSummary(widget.activeDate);
+    final missingCount = stats.missingStudents;
+    final unregistered = stats.registered == 0;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -1687,7 +1684,7 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  '当日登记联动（共 ${widget.db.checkin.seatConfig.seatCount} 座）',
+                  '当日登记（全班 ${stats.active} 人，应交 ${stats.expected} 人）',
                   style: TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 14,
@@ -1696,7 +1693,7 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '请假 ${rec.leaveSeats.length} 人  ·  已登记 ${rec.registeredItems.length} 项  ·  未交累计 $missingCount 人次',
+                  '请假 ${stats.leave} 人  ·  已登记 ${stats.registered} 项  ·  缺交 ${stats.missingSubmissions} 人次',
                   style: TextStyle(fontSize: 12.5, color: t.onSurfaceVariant),
                 ),
               ],
@@ -1706,7 +1703,7 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
             t,
             unregistered
                 ? '未登记'
-                : (missingCount == 0 ? '全员已交' : '$missingCount 未交'),
+                : (stats.expected == 0 ? '无需提交' : missingCount == 0 ? '全员已交' : '$missingCount 人缺交'),
             tone: unregistered
                 ? 'primary'
                 : (missingCount == 0 ? 'secondary' : 'error'),

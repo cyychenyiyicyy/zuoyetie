@@ -173,7 +173,7 @@ class CheckinData {
   List<int> effectiveLeaveSeats(String dateKey) {
     final excluded = seatConfig.excludedSet;
     return <int>[
-      for (final s in recordFor(dateKey).leaveSeats)
+      for (final s in recordFor(dateKey).leaveSeats.toSet())
         if (s >= 1 && s <= seatConfig.seatCount && !excluded.contains(s)) s,
     ];
   }
@@ -184,7 +184,7 @@ class CheckinData {
     final excluded = seatConfig.excludedSet;
     final leave = recordFor(dateKey).leaveSeats.toSet();
     return <int>[
-      for (final s in recordFor(dateKey).missingFor(itemId))
+      for (final s in recordFor(dateKey).missingFor(itemId).toSet())
         if (s >= 1 &&
             s <= seatConfig.seatCount &&
             !excluded.contains(s) &&
