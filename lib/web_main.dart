@@ -19,14 +19,34 @@ import 'presentation/screens/main_board_screen.dart';
 
 class _BrowserMemoryRepository extends LocalHomeworkRepository {
   @override
-  Future<HomeworkDb> load() async => HomeworkDb.blank();
+  Future<HomeworkDb> load() async {
+    try {
+      return HomeworkDb.blank().copyWith(
+        prefs: UserPrefs.fromJson(
+          jsonDecode(web.window.localStorage.getItem('zyt.prefs') ?? '{}'),
+        ),
+      );
+    } catch (_) {
+      return HomeworkDb.blank();
+    }
+  }
+
+  static Future<void> savePreferences(UserPrefs prefs) async {
+    try {
+      web.window.localStorage.setItem('zyt.prefs', jsonEncode(prefs.toJson()));
+    } catch (_) {
+      // Private browsing may disable local storage.
+    }
+  }
+
   @override
   Future<void> save(HomeworkDb db) async {}
   @override
   Future<String> getDataDirectoryPath() async => '';
 }
 
-http.Client _createBrowserHttpClient() => BrowserClient()..withCredentials = true;
+http.Client _createBrowserHttpClient() =>
+    BrowserClient()..withCredentials = true;
 
 /// Resolves the origin + base path cleanly even when opened at `/`, `/c/:slug`, or `/m/`.
 String _resolveServerBaseUrl() {
@@ -44,7 +64,7 @@ String _extractInitialClassRef() {
   final segs = Uri.base.pathSegments;
   final cIdx = segs.indexOf('c');
   if (cIdx >= 0 && cIdx + 1 < segs.length && segs[cIdx + 1].trim().isNotEmpty) {
-    return Uri.decodeComponent(segs[cIdx + 1].trim());
+    return segs[cIdx + 1].trim();
   }
   return '';
 }
@@ -76,12 +96,15 @@ Future<void> main() async {
   runApp(
     ProviderScope(
       overrides: [
-        homeworkRepositoryProvider.overrideWithValue(_BrowserMemoryRepository()),
+        homeworkRepositoryProvider.overrideWithValue(
+          _BrowserMemoryRepository(),
+        ),
         unifiedHttpClientFactoryProvider.overrideWithValue(
           _createBrowserHttpClient,
         ),
         externalSyncHookProvider.overrideWith((ref) {
           return ExternalBoardSyncHook(
+            savePreferences: _BrowserMemoryRepository.savePreferences,
             isReadOnly: () => !ref.read(unifiedClassSessionProvider).editable,
             onBoardEdited: (nextDb) => ref
                 .read(unifiedClassSessionProvider.notifier)
@@ -107,8 +130,9 @@ class _UnifiedWebRoot extends ConsumerStatefulWidget {
 }
 
 class _UnifiedWebRootState extends ConsumerState<_UnifiedWebRoot> {
-  static final Set<int> _coreGlyphs =
-      const String.fromEnvironment('BOARD_COMMON').runes.toSet();
+  static final Set<int> _coreGlyphs = const String.fromEnvironment(
+    'BOARD_COMMON',
+  ).runes.toSet();
 
   Map<int, int>? _shardIndex;
   bool _loadingIndex = false;
@@ -160,9 +184,7 @@ class _UnifiedWebRootState extends ConsumerState<_UnifiedWebRoot> {
       _loadingIndex = true;
       try {
         final base = _resolveServerBaseUrl();
-        final raw = await http.read(
-          Uri.parse('$base/fonts/shards/index.json'),
-        );
+        final raw = await http.read(Uri.parse('$base/fonts/shards/index.json'));
         final decoded = jsonDecode(raw);
         if (decoded is Map<String, dynamic>) {
           final parsed = <int, int>{};
@@ -176,12 +198,14 @@ class _UnifiedWebRootState extends ConsumerState<_UnifiedWebRoot> {
           _shardIndex = parsed;
         }
       } catch (_) {
-        _shardIndex = const <int, int>{};
+        // Retry transient errors on the next board change.
+        _shardIndex = null;
       } finally {
         _loadingIndex = false;
       }
     }
 
+    if (!mounted) return;
     final idx = _shardIndex;
     if (idx == null || idx.isEmpty) return;
     final neededShards = <int>{};

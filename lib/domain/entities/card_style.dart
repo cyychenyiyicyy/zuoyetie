@@ -355,9 +355,9 @@ class CardStyle {
       for (final p in CardPart.values)
         p: PartStyle.read(p, parts is Map ? parts[p.name] : null),
     };
-    radius = _limit(m['radius'], 0, 48, 20);
+    radius = _limit(m['radius'], 0, 48, 13);
     border = _limit(m['border'], 0, 6, .8);
-    shadow = _limit(m['shadow'], 0, 30, 16);
+    shadow = _limit(m['shadow'], 0, 30, 5);
     padding = _limit(m['padding'], .2, 2, 1.04);
     gap = _limit(m['gap'], 0, 3, 1.26);
     texture = _limit(m['texture'], 0, 1, .125);

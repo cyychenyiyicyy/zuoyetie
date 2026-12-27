@@ -206,10 +206,7 @@ class DesignedCard extends StatelessWidget {
                   0.0,
                   (acc, s) => math.max(acc, outer * s.scale),
                 );
-                return math.max(
-                  2 * font,
-                  maxSide + padPx * 0.4 - 2 * padPx,
-                );
+                return math.max(2 * font, maxSide + padPx * 0.4 - 2 * padPx);
               }
 
               ({
@@ -296,10 +293,7 @@ class DesignedCard extends StatelessWidget {
                   top = nextTop;
                 }
                 final floor = computeNaturalFloor();
-                return (
-                  naturalHeight: math.max(height, floor),
-                  rows: rows,
-                );
+                return (naturalHeight: math.max(height, floor), rows: rows);
               }
 
               // Pass 1: initial layout (or exact layout when no sticker avoidance).
@@ -372,18 +366,12 @@ class DesignedCard extends StatelessWidget {
                       child = theme!.sticker(spec.opacity);
                     } else {
                       needsOpacityLayer = hasAlpha;
-                      child = DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: color.withValues(alpha: .12),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Icon(
-                            subject.icon,
-                            color: color,
-                            size: size * .78,
-                          ),
+                      child = FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Icon(
+                          subject.icon,
+                          color: color,
+                          size: size * .78,
                         ),
                       );
                     }
@@ -411,14 +399,6 @@ class DesignedCard extends StatelessWidget {
                           SizedBox(width: size * .3),
                           Expanded(child: label),
                         ],
-                      );
-                    } else if (p == CardPart.number) {
-                      child = DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: color.withValues(alpha: .09 * spec.opacity),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: label,
                       );
                     } else {
                       child = label;
@@ -613,7 +593,7 @@ class DesignedCard extends StatelessWidget {
                       ? 0
                       : theme != null
                       ? .93
-                      : .09,
+                      : .025,
                 ),
                 base,
               ),
@@ -634,7 +614,7 @@ class DesignedCard extends StatelessWidget {
           borderRadius: radius,
           border: (hot || style.border > 0
               ? Border.all(
-                  color: accent.withValues(alpha: hot ? 1 : .16),
+                  color: hot ? accent : t.outlineVariant.withValues(alpha: .56),
                   width: hot ? 2 : style.border,
                 )
               : null),

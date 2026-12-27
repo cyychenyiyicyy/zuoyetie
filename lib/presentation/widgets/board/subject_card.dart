@@ -18,6 +18,7 @@ class SubjectCard extends StatelessWidget {
     required this.onTap,
     this.bgConfig,
     this.style,
+    this.managedStyle = false,
     this.isHot = false,
     this.showStickers = true,
     this.smartAvoidance = true,
@@ -30,6 +31,7 @@ class SubjectCard extends StatelessWidget {
   final VoidCallback onTap;
   final CardBgConfig? bgConfig;
   final CardStyle? style;
+  final bool managedStyle;
   final bool isHot;
   final bool showStickers;
   final bool smartAvoidance;
@@ -47,8 +49,10 @@ class SubjectCard extends StatelessWidget {
           .join('；'),
     };
     final builtIn = DesignedCard(
-      style: ZuoyetieTokens.of(context).pack
-          .styleFor(subject.id, style ?? CardStyle.defaultStyle),
+      style: managedStyle && style != null
+          ? style!
+          : ZuoyetieTokens.of(context).pack
+                .styleFor(subject.id, style ?? CardStyle.defaultStyle),
       subject: subject,
       items: items,
       font: fontPx,
@@ -79,7 +83,11 @@ class SubjectCard extends StatelessWidget {
           if (constraints.hasBoundedHeight) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[header, Expanded(child: builtIn), footer],
+              children: <Widget>[
+                header,
+                Expanded(child: builtIn),
+                footer,
+              ],
             );
           }
           return Column(

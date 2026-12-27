@@ -1,4 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:zuoyetie/application/providers/unified_class_session.dart';
+
 import 'dart:io';
 
 import 'package:flutter/services.dart' show rootBundle;
@@ -53,7 +59,8 @@ class _MemRepo implements HomeworkRepository {
 }
 
 class _MemPluginRepo extends PluginRepository {
-  _MemPluginRepo() : super(pluginsDirProvider: () async => Directory.systemTemp.path);
+  _MemPluginRepo()
+    : super(pluginsDirProvider: () async => Directory.systemTemp.path);
   PersistedPluginState _state = const PersistedPluginState();
 
   @override
@@ -76,7 +83,11 @@ void main() {
       for (final spec in kBubbleThemes) {
         expect(spec.stickerAssetPath, 'assets/stickers/${spec.id}.png');
         final file = File(spec.stickerAssetPath);
-        expect(file.existsSync(), isTrue, reason: 'Missing ${spec.stickerAssetPath}');
+        expect(
+          file.existsSync(),
+          isTrue,
+          reason: 'Missing ${spec.stickerAssetPath}',
+        );
         final bytes = file.readAsBytesSync();
         expect(bytes.length, greaterThan(200));
         // PNG magic header
@@ -95,7 +106,8 @@ void main() {
 
   group('2. Precise Sticker-to-Text Spatial Avoidance', () {
     test('StickerAvoidancePlanner only narrows vertical bands intersecting sticker', () {
-      final bottomRight = CardSticker.builtin('mint').move(x: 0.97, y: 0.95, scale: 0.22);
+      final bottomRight = CardSticker.builtin('mint')
+          .move(x: 0.97, y: 0.95, scale: 0.22);
       final planner = StickerAvoidancePlanner(
         innerWidth: 360,
         innerHeight: 300,
@@ -121,7 +133,8 @@ void main() {
       expect(botSpan.width, greaterThan(150));
 
       // Left-side sticker shifts left edge only for overlapping band
-      final bottomLeft = CardSticker.builtin('corgi').move(x: 0.02, y: 0.95, scale: 0.22);
+      final bottomLeft = CardSticker.builtin('corgi')
+          .move(x: 0.02, y: 0.95, scale: 0.22);
       final leftPlanner = StickerAvoidancePlanner(
         innerWidth: 360,
         innerHeight: 300,
@@ -134,56 +147,88 @@ void main() {
       expect(leftPlanner.safeSpanForBand(220, 290).right, closeTo(360, 0.01));
     });
 
-    testWidgets('DesignedCard keeps rows above bottom-right sticker full width and avoids sticker on bottom row', (tester) async {
-      final subject = kSubjectMap['math']!;
-      final items = <HomeworkItem>[
-        const HomeworkItem(id: '1', book: '同步练习册', detail: 'P12-14 全部完成', due: '明天交', ts: 1),
-        const HomeworkItem(id: '2', book: '导学案', detail: '第五章 第二节 课后习题', due: '明早交', ts: 2),
-        const HomeworkItem(id: '3', book: '校本作业', detail: 'P28-30 重点题型精练与错题订正', due: '晚自习交', ts: 3),
-        const HomeworkItem(id: '4', book: '计算训练', detail: '专题六 综合提高卷第一到第八题全部解答', due: '后天交', ts: 4),
-      ];
-      final styleWithSticker = CardStyle.defaultStyle.withStickers([
-        CardSticker.builtin('mint').move(x: 0.98, y: 0.98, scale: 0.20),
-      ]);
+    testWidgets(
+      'DesignedCard keeps rows above bottom-right sticker full width and avoids sticker on bottom row',
+      (tester) async {
+        final subject = kSubjectMap['math']!;
+        final items = <HomeworkItem>[
+          const HomeworkItem(
+            id: '1',
+            book: '同步练习册',
+            detail: 'P12-14 全部完成',
+            due: '明天交',
+            ts: 1,
+          ),
+          const HomeworkItem(
+            id: '2',
+            book: '导学案',
+            detail: '第五章 第二节 课后习题',
+            due: '明早交',
+            ts: 2,
+          ),
+          const HomeworkItem(
+            id: '3',
+            book: '校本作业',
+            detail: 'P28-30 重点题型精练与错题订正',
+            due: '晚自习交',
+            ts: 3,
+          ),
+          const HomeworkItem(
+            id: '4',
+            book: '计算训练',
+            detail: '专题六 综合提高卷第一到第八题全部解答',
+            due: '后天交',
+            ts: 4,
+          ),
+        ];
+        final styleWithSticker = CardStyle.defaultStyle.withStickers([
+          CardSticker.builtin('mint').move(x: 0.98, y: 0.98, scale: 0.20),
+        ]);
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.build('light'),
-          home: Scaffold(
-            body: Center(
-              child: SizedBox(
-                width: 420,
-                height: 380,
-                child: DesignedCard(
-                  style: styleWithSticker,
-                  subject: subject,
-                  items: items,
-                  font: 15,
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.build('light'),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 420,
+                  height: 380,
+                  child: DesignedCard(
+                    style: styleWithSticker,
+                    subject: subject,
+                    items: items,
+                    font: 15,
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      final stickerRect = tester.getRect(find.byKey(const ValueKey('sticker-0')));
-      final countRect = tester.getRect(find.byKey(const ValueKey('-1-count')));
-      final firstDueRect = tester.getRect(find.byKey(const ValueKey('0-due')));
-      final lastDetailRect = tester.getRect(find.byKey(const ValueKey('3-detail')));
+        final stickerRect = tester.getRect(
+          find.byKey(const ValueKey('sticker-0')),
+        );
+        final countRect = tester.getRect(
+          find.byKey(const ValueKey('-1-count')),
+        );
+        final firstDueRect = tester.getRect(
+          find.byKey(const ValueKey('0-due')),
+        );
+        final lastDetailRect = tester.getRect(
+          find.byKey(const ValueKey('3-detail')),
+        );
 
-      // Header count & first row due (above sticker) extend cleanly past sticker's left edge!
-      expect(countRect.right, greaterThan(stickerRect.left + 10));
-      expect(firstDueRect.right, greaterThan(stickerRect.left + 10));
-      // Bottom row detail overlapping sticker's Y range does NOT overlap sticker!
-      expect(lastDetailRect.overlaps(stickerRect), isFalse);
-    });
+        // Header count & first row due (above sticker) extend cleanly past sticker's left edge!
+        expect(countRect.right, greaterThan(stickerRect.left + 10));
+        expect(firstDueRect.right, greaterThan(stickerRect.left + 10));
+        // Bottom row detail overlapping sticker's Y range does NOT overlap sticker!
+        expect(lastDetailRect.overlaps(stickerRect), isFalse);
+      },
+    );
 
     test('solveUnboundedLayout eliminates H0->H1->H2 oscillation and locks innerHeight == planner.innerHeight', () {
-      final bottomSticker = CardSticker.builtin('cocoa').move(
-        x: 0.96,
-        y: 0.94,
-        scale: 0.22,
-      );
+      final bottomSticker = CardSticker.builtin('cocoa')
+          .move(x: 0.96, y: 0.94, scale: 0.22);
       // Step-function simulating discrete wrap oscillation:
       // below 205px sticker hits row 2 (needs 230px); at/above 205px row 2 unwraps (needs 185px).
       final converged = StickerAvoidancePlanner.solveUnboundedLayout<double>(
@@ -318,7 +363,9 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final leftStickerRect = tester.getRect(find.byKey(const ValueKey('sticker-0')));
+        final leftStickerRect = tester.getRect(
+          find.byKey(const ValueKey('sticker-0')),
+        );
         for (var row = -1; row < items.length; row++) {
           for (final part in CardPart.values) {
             if (part == CardPart.sticker) continue;
@@ -334,7 +381,9 @@ void main() {
       },
     );
 
-    testWidgets('DesignedCard respects showStickers=false global toggle', (tester) async {
+    testWidgets('DesignedCard respects showStickers=false global toggle', (
+      tester,
+    ) async {
       final style = CardStyle.defaultStyle.withStickers([
         CardSticker.builtin('sakura'),
       ]);
@@ -347,7 +396,9 @@ void main() {
               child: DesignedCard(
                 style: style,
                 subject: kSubjectMap['chinese']!,
-                items: const [HomeworkItem(id: '1', book: '练习册', detail: 'P1', ts: 1)],
+                items: const [
+                  HomeworkItem(id: '1', book: '练习册', detail: 'P1', ts: 1),
+                ],
                 font: 15,
                 showStickers: false,
               ),
@@ -403,86 +454,113 @@ void main() {
       expect(afterReport.passed, isTrue);
     });
 
-    testWidgets('CardStudio shows live readability banner and auto-fix repairs low-contrast draft', (tester) async {
-      tester.view.physicalSize = const Size(1400, 900);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
+    testWidgets(
+      'CardStudio shows live readability banner and auto-fix repairs low-contrast draft',
+      (tester) async {
+        tester.view.physicalSize = const Size(1400, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
 
-      final badStyle = CardStyle.defaultStyle
-          .change('fill', 0xFFFFFFFF)
-          .change('color', 0xFFDADADA, part: CardPart.detail);
-      final repo = _MemRepo(HomeworkDb(styles: {'chinese': badStyle}));
-      final container = ProviderContainer(
-        overrides: [
-          homeworkRepositoryProvider.overrideWithValue(repo),
-          pluginRepositoryProvider.overrideWithValue(_MemPluginRepo()),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.read(homeworkControllerProvider);
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
-
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            theme: AppTheme.build('light'),
-            home: Scaffold(
-              body: CardStudio(subject: kSubjectMap['chinese']!),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const ValueKey('card-readability-banner')), findsOneWidget);
-      expect(find.byKey(const ValueKey('card-readability-autofix-btn')), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('card-readability-autofix-btn')));
-      await tester.pumpAndSettle();
-
-      // After one-click fix, autofix button disappears because card now passes!
-      expect(find.byKey(const ValueKey('card-readability-autofix-btn')), findsNothing);
-    });
-
-    testWidgets('MainBoardScreen shows gentle legacy readability dialog on load and allows disabling check', (tester) async {
-      tester.view.physicalSize = const Size(1440, 900);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      final badStyle = CardStyle.defaultStyle
-          .change('fill', 0xFFFFFFFF)
-          .change('color', 0xFFDFDFDF, part: CardPart.detail);
-      final repo = _MemRepo(
-        HomeworkDb(
-          prefs: const UserPrefs(cardReadabilityCheck: true),
-          styles: {'math': badStyle},
-        ),
-      );
-      final usage = DeviceUsage.memory(finished: true);
-
-      await tester.pumpWidget(
-        ProviderScope(
+        final badStyle = CardStyle.defaultStyle
+            .change('fill', 0xFFFFFFFF)
+            .change('color', 0xFFDADADA, part: CardPart.detail);
+        final repo = _MemRepo(HomeworkDb(styles: {'chinese': badStyle}));
+        final container = ProviderContainer(
           overrides: [
             homeworkRepositoryProvider.overrideWithValue(repo),
             pluginRepositoryProvider.overrideWithValue(_MemPluginRepo()),
-            deviceUsageProvider.overrideWithValue(usage),
           ],
-          child: MaterialApp(
-            theme: AppTheme.build('light'),
-            home: const MainBoardScreen(),
+        );
+        addTearDown(container.dispose);
+        container.read(homeworkControllerProvider);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: AppTheme.build('light'),
+              home: Scaffold(
+                body: CardStudio(subject: kSubjectMap['chinese']!),
+              ),
+            ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('legacy-readability-dialog')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('legacy-readability-disable-btn')));
-      await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('card-readability-banner')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('card-readability-autofix-btn')),
+          findsOneWidget,
+        );
 
-      expect(find.byKey(const ValueKey('legacy-readability-dialog')), findsNothing);
-      expect(repo.db.prefs.cardReadabilityCheck, isFalse);
-    });
+        await tester.tap(
+          find.byKey(const ValueKey('card-readability-autofix-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        // After one-click fix, autofix button disappears because card now passes!
+        expect(
+          find.byKey(const ValueKey('card-readability-autofix-btn')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'MainBoardScreen shows gentle legacy readability dialog on load and allows disabling check',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        final badStyle = CardStyle.defaultStyle
+            .change('fill', 0xFFFFFFFF)
+            .change('color', 0xFFDFDFDF, part: CardPart.detail);
+        final repo = _MemRepo(
+          HomeworkDb(
+            prefs: const UserPrefs(cardReadabilityCheck: true),
+            styles: {'math': badStyle},
+          ),
+        );
+        final usage = DeviceUsage.memory(finished: true);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              homeworkRepositoryProvider.overrideWithValue(repo),
+              pluginRepositoryProvider.overrideWithValue(_MemPluginRepo()),
+              deviceUsageProvider.overrideWithValue(usage),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.build('light'),
+              home: const MainBoardScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('legacy-readability-dialog')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('legacy-readability-disable-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('legacy-readability-dialog')),
+          findsNothing,
+        );
+        expect(repo.db.prefs.cardReadabilityCheck, isFalse);
+      },
+    );
   });
 
   group('4. Standardized Settings Switches & Persistence', () {
@@ -540,41 +618,46 @@ void main() {
       expect(decoded.autoRefreshAiOrder, isFalse);
     });
 
-    testWidgets('SettingsDialog switches persist cleanly and render without overflow on mobile 390px', (tester) async {
-      // Desktop viewport: toggle readability & sticker switches
-      tester.view.physicalSize = const Size(1280, 860);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
+    testWidgets(
+      'SettingsDialog switches persist cleanly and render without overflow on mobile 390px',
+      (tester) async {
+        // Desktop viewport: toggle readability & sticker switches
+        tester.view.physicalSize = const Size(1280, 860);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
 
-      final repo = _MemRepo(HomeworkDb.blank());
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            homeworkRepositoryProvider.overrideWithValue(repo),
-            pluginRepositoryProvider.overrideWithValue(_MemPluginRepo()),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.build('light'),
-            home: const Scaffold(body: SettingsDialog()),
+        final repo = _MemRepo(HomeworkDb.blank());
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              homeworkRepositoryProvider.overrideWithValue(repo),
+              pluginRepositoryProvider.overrideWithValue(_MemPluginRepo()),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.build('light'),
+              home: const Scaffold(body: SettingsDialog()),
+            ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('settings-readability-check-toggle')),
-        200,
-        scrollable: find.byType(Scrollable).last,
-      );
-      await tester.tap(find.byKey(const ValueKey('settings-readability-check-toggle')));
-      await tester.pumpAndSettle();
-      expect(repo.db.prefs.cardReadabilityCheck, isFalse);
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('settings-readability-check-toggle')),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('settings-readability-check-toggle')),
+        );
+        await tester.pumpAndSettle();
+        expect(repo.db.prefs.cardReadabilityCheck, isFalse);
 
-      // Mobile 390x844 viewport: must render with ZERO overflow errors
-      tester.view.physicalSize = const Size(390, 844);
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-    });
+        // Mobile 390x844 viewport: must render with ZERO overflow errors
+        tester.view.physicalSize = const Size(390, 844);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('5. v3 Branch Bug-Fix Regressions', () {
@@ -587,7 +670,10 @@ void main() {
       );
       expect(synthetic.isActive, isTrue);
       expect(synthetic.isManagedDevice, isFalse);
-      expect(const HomeworkDb(control: synthetic).isEffectiveSyncActive, isFalse);
+      expect(
+        const HomeworkDb(control: synthetic).isEffectiveSyncActive,
+        isFalse,
+      );
 
       const realDevice = CentralControlConfig(
         enrolled: true,
@@ -596,60 +682,145 @@ void main() {
         classId: 'c1',
       );
       expect(realDevice.isManagedDevice, isTrue);
-      expect(const HomeworkDb(control: realDevice).isEffectiveSyncActive, isTrue);
+      expect(
+        const HomeworkDb(control: realDevice).isEffectiveSyncActive,
+        isTrue,
+      );
     });
 
-    test('check-in fast edits invoke ExternalBoardSyncHook on unified Web/Android', () async {
-      var pushed = 0;
-      final repo = _MemRepo(HomeworkDb.blank());
-      final container = ProviderContainer(
-        overrides: [
-          homeworkRepositoryProvider.overrideWithValue(repo),
-          externalSyncHookProvider.overrideWithValue(
-            ExternalBoardSyncHook(
-              isReadOnly: () => false,
-              onBoardEdited: (_) => pushed++,
+    test(
+      'late writes cannot change classes or persist remote attendance locally',
+      () async {
+        final repo = _MemRepo(HomeworkDb.blank());
+        final started = Completer<void>();
+        final result = Completer<http.Response>();
+        final writes = <String>[];
+        final container = ProviderContainer(
+          overrides: [
+            homeworkRepositoryProvider.overrideWithValue(repo),
+            unifiedHttpClientFactoryProvider.overrideWithValue(
+              () => MockClient((r) async {
+                http.Response reply(Object obj) =>
+                    http.Response(jsonEncode(obj), 200);
+                if (r.url.path.endsWith('/classes')) {
+                  return reply({
+                    'classes': [
+                      {'id': 'a'},
+                      {'id': 'b'},
+                    ],
+                  });
+                }
+                if (r.url.path.endsWith('/events')) {
+                  return http.Response('', 403);
+                }
+                if (r.method == 'PUT') {
+                  writes.add(r.url.path);
+                  started.complete();
+                  return result.future;
+                }
+                final id = r.url.pathSegments[r.url.pathSegments.length - 2];
+                return reply({
+                  'class': {'id': id},
+                  'editable': true,
+                  'role': 'edit',
+                  'board': {
+                    'days': <String, dynamic>{},
+                    'revision': id == 'a' ? 5 : 2,
+                  },
+                });
+              }),
+            ),
+            externalSyncHookProvider.overrideWith(
+              (ref) => ExternalBoardSyncHook(
+                isReadOnly: () =>
+                    !ref.read(unifiedClassSessionProvider).editable,
+                onBoardEdited: (db) => ref
+                    .read(unifiedClassSessionProvider.notifier)
+                    .schedulePushBoard(db, delay: Duration.zero),
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final ctrl = container.read(unifiedClassSessionProvider.notifier);
+        await ctrl.connect(serverUrl: 'https://example.org');
+        final hw = container.read(homeworkControllerProvider.notifier);
+        hw.toggleLeaveSeat('2026-12-27', 3);
+        await started.future.timeout(const Duration(seconds: 3));
+        await ctrl.selectClass('b');
+        result.complete(http.Response('{"revision":6}', 200));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(container.read(unifiedClassSessionProvider).revision, 2);
+        expect(writes, ['/api/v1/public/classes/a/board']);
+        await hw.flushPendingWrites();
+        expect(repo.db.checkin.isDefaultEmpty, isTrue);
+        expect(repo.db.control.isActive, isFalse);
+        expect(
+          container.read(homeworkControllerProvider).db.checkin.isDefaultEmpty,
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'check-in fast edits invoke ExternalBoardSyncHook on unified Web/Android',
+      () async {
+        var pushed = 0;
+        final repo = _MemRepo(HomeworkDb.blank());
+        final container = ProviderContainer(
+          overrides: [
+            homeworkRepositoryProvider.overrideWithValue(repo),
+            externalSyncHookProvider.overrideWithValue(
+              ExternalBoardSyncHook(
+                isReadOnly: () => false,
+                onBoardEdited: (_) => pushed++,
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        container.read(homeworkControllerProvider);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        container
+            .read(homeworkControllerProvider.notifier)
+            .toggleLeaveSeat('2026-12-27', 5);
+        await Future<void>.delayed(const Duration(milliseconds: 360));
+        expect(pushed, 1);
+      },
+    );
+
+    testWidgets(
+      'EmptyBoardHero hides edit actions when readOnly=true and shows when readOnly=false',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+
+        Widget buildBoard(bool readOnly) => MaterialApp(
+          theme: AppTheme.build('light'),
+          home: Scaffold(
+            body: HomeworkBoard(
+              db: HomeworkDb.blank(),
+              activeDate: '2026-12-27',
+              previewScale: 1.0,
+              readOnly: readOnly,
+              onOpenSubject: (_) {},
+              onOpenRingPicker: () {},
+              onCopyYesterday: () {},
+              onOpenOverview: () {},
             ),
           ),
-        ],
-      );
-      addTearDown(container.dispose);
+        );
 
-      container.read(homeworkControllerProvider);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      container.read(homeworkControllerProvider.notifier).toggleLeaveSeat('2026-12-27', 5);
-      await Future<void>.delayed(const Duration(milliseconds: 360));
-      expect(pushed, 1);
-    });
+        await tester.pumpWidget(buildBoard(true));
+        await tester.pumpAndSettle();
+        expect(find.text('开始添加作业'), findsNothing);
 
-    testWidgets('EmptyBoardHero hides edit actions when readOnly=true and shows when readOnly=false', (tester) async {
-      tester.view.physicalSize = const Size(1280, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      Widget buildBoard(bool readOnly) => MaterialApp(
-        theme: AppTheme.build('light'),
-        home: Scaffold(
-          body: HomeworkBoard(
-            db: HomeworkDb.blank(),
-            activeDate: '2026-12-27',
-            previewScale: 1.0,
-            readOnly: readOnly,
-            onOpenSubject: (_) {},
-            onOpenRingPicker: () {},
-            onCopyYesterday: () {},
-            onOpenOverview: () {},
-          ),
-        ),
-      );
-
-      await tester.pumpWidget(buildBoard(true));
-      await tester.pumpAndSettle();
-      expect(find.text('开始添加作业'), findsNothing);
-
-      await tester.pumpWidget(buildBoard(false));
-      await tester.pumpAndSettle();
-      expect(find.text('开始添加作业'), findsOneWidget);
-    });
+        await tester.pumpWidget(buildBoard(false));
+        await tester.pumpAndSettle();
+        expect(find.text('开始添加作业'), findsOneWidget);
+      },
+    );
   });
 }

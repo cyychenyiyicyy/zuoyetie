@@ -140,6 +140,165 @@ class BottomDock extends StatelessWidget {
     final viewportW = MediaQuery.sizeOf(context).width;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final isCompact = viewportW < 760;
+    if (isCompact) {
+      final actions = <String, VoidCallback>{
+        '选择日期': onOpenCalendar,
+        '回到今天': onTodayOrCal,
+        '字号': onToggleZoomPopover,
+        '切换主题': onCycleTheme,
+        '本周总览': onOpenOverview,
+        if (!readOnly) '设置': onOpenSettings,
+        if (isCheckin && onCopyCheckinSummary != null)
+          '复制登记': onCopyCheckinSummary!,
+        if (isCheckin && !readOnly && onOpenSeatSettings != null)
+          '座位设置': onOpenSeatSettings!,
+        if (!isCheckin && !readOnly) ...{
+          '沿用昨天': onCopyYesterday,
+          '语音录入': onOpenAiLab,
+          '清空当天': onClearDay,
+        },
+        if (showWindowTools) '全屏': onToggleFullScreen,
+        if (showMobileAccess && onOpenMobileAccess != null)
+          '手机访问': onOpenMobileAccess!,
+        for (final page in pluginPages)
+          page.page.label: () => onSelectPluginPage?.call(page.pageKey),
+      };
+      Widget action(
+        IconData icon,
+        String name,
+        VoidCallback tap, {
+        Key? key,
+        bool selected = false,
+      }) => Expanded(
+        child: IconButton(
+          key: key,
+          tooltip: name,
+          onPressed: tap,
+          color: selected ? t.primary : t.onSurfaceVariant,
+          icon: Icon(icon, size: 23),
+        ),
+      );
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: t.surfaceContainerLow,
+          border: Border(
+            top: BorderSide(color: t.outlineVariant.withValues(alpha: 0.5)),
+          ),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 66,
+            child: Row(
+              children: [
+                const SizedBox(width: 6),
+                action(Icons.chevron_left_rounded, '前一天', onPrevDay),
+                SizedBox(
+                  width: viewportW < 365 ? 70 : 88,
+                  child: InkWell(
+                    onTap: onTodayOrCal,
+                    onLongPress: onOpenCalendar,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          isToday ? '今天' : rel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: t.onSurface,
+                          ),
+                        ),
+                        Text(
+                          viewportW < 365
+                              ? ZuoyetieDateUtils.formatDisplay(activeDate)
+                                    .split(' ')
+                                    .first
+                              : ZuoyetieDateUtils.formatDisplay(activeDate),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: t.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                action(Icons.chevron_right_rounded, '后一天', onNextDay),
+                SizedBox(
+                  height: 22,
+                  child: VerticalDivider(width: 10, color: t.outlineVariant),
+                ),
+                action(
+                  isCheckin
+                      ? Icons.dashboard_outlined
+                      : Icons.dashboard_rounded,
+                  '看板',
+                  () {
+                    onSelectPluginPage?.call(null);
+                    onChangeMode(BoardMode.board);
+                  },
+                  key: const ValueKey('dock-mode-board'),
+                  selected: !isCheckin && !isPluginPage,
+                ),
+                action(
+                  isCheckin
+                      ? Icons.fact_check_rounded
+                      : Icons.fact_check_outlined,
+                  '登记',
+                  () {
+                    onSelectPluginPage?.call(null);
+                    onChangeMode(BoardMode.checkin);
+                  },
+                  key: const ValueKey('dock-mode-checkin'),
+                  selected: isCheckin,
+                ),
+                PopupMenuButton<String>(
+                  tooltip: '更多操作',
+                  onSelected: (name) => actions[name]?.call(),
+                  itemBuilder: (_) => [
+                    for (final name in actions.keys)
+                      PopupMenuItem(value: name, child: Text(name)),
+                  ],
+                ),
+                if (!readOnly)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: SizedBox.square(
+                      key: fabKey,
+                      dimension: 46,
+                      child: IconButton.filled(
+                        key: isCheckin
+                            ? const ValueKey('dock-checkin-action')
+                            : null,
+                        tooltip: isCheckin
+                            ? (checkinEditing ? '完成登记' : '开始登记')
+                            : '添加作业',
+                        onPressed: isCheckin
+                            ? onToggleCheckinEdit
+                            : onToggleRing,
+                        icon: Icon(
+                          isCheckin
+                              ? (checkinEditing
+                                    ? Icons.check_rounded
+                                    : Icons.edit_note_rounded)
+                              : (ringOpen
+                                    ? Icons.close_rounded
+                                    : Icons.add_rounded),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final showMetaPill =
         !isCompact && (dockNotice.isNotEmpty || viewportW >= 1120);
     final showPluginCapsules = pluginCapsules.isNotEmpty && viewportW >= 1260;
@@ -631,7 +790,7 @@ class ZoomSliderPopover extends StatelessWidget {
         decoration: BoxDecoration(
           color: null,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: t.outlineVariant, width: 1.0),
+          border: Border.all(color: t.outlineVariant.withValues(alpha: 0.48)),
           boxShadow: null,
         ),
         child: Column(
@@ -706,12 +865,12 @@ class _DockPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: t.pack.color('chrome', 'dock') ?? (t.surfaceContainer),
         borderRadius: BorderRadius.circular(
-          t.pack.number('chrome', 'dockRadius', 999),
+          t.pack.number('chrome', 'dockRadius', 14),
         ),
-        border: Border.all(color: t.outlineVariant, width: 1.0),
+        border: Border.all(color: t.outlineVariant.withValues(alpha: 0.48)),
         boxShadow: <BoxShadow>[
           BoxShadow(
-            color: Colors.black.withValues(alpha: t.isDark ? 0.32 : 0.10),
+            color: Colors.black.withValues(alpha: t.isDark ? 0.18 : 0.035),
             blurRadius: 12,
             offset: const Offset(0, 2),
           ),
@@ -720,7 +879,7 @@ class _DockPill extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(
-          t.pack.number('chrome', 'dockRadius', 999),
+          t.pack.number('chrome', 'dockRadius', 14),
         ),
         clipBehavior: Clip.antiAlias,
         child: Padding(padding: padding, child: child),

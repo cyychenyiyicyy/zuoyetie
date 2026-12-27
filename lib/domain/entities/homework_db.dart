@@ -234,7 +234,7 @@ class UserPrefs {
       autoStart: _readBool(raw['autoStart'], false),
       hideVoiceTip: _readBool(raw['hideVoiceTip'], false),
       showAiOrder: _readBool(raw['showAiOrder'], true),
-      scale: scaleVal.clamp(AppConstants.minScale, AppConstants.maxScale),
+      scale: scaleVal.isFinite ? scaleVal.clamp(AppConstants.minScale, AppConstants.maxScale) : AppConstants.defaultScale,
       miniX: mx,
       miniY: my,
       miniWidth: mw,

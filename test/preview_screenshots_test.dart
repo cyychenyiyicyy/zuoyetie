@@ -331,18 +331,11 @@ Future<String?> _loadRealFonts() async {
     }
   }
 
-  final cjkPath = Platform.environment['ZUOYETIE_CJK_FONT'];
-  if (cjkPath != null && cjkPath.isNotEmpty) {
-    final cjkFile = File(cjkPath);
-    if (cjkFile.existsSync()) {
-      final bytes = cjkFile.readAsBytesSync();
-      final loader = FontLoader('ZuoyetieCJK')
-        ..addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
-      await loader.load();
-      return 'ZuoyetieCJK';
-    }
+  for (final face in ['regular','medium']) {
+    final bytes = File('assets/type/ui-$face.ttf').readAsBytesSync();
+    await (FontLoader('Board Sans')..addFont(Future.value(ByteData.sublistView(bytes)))).load();
   }
-  return null;
+  return 'Board Sans';
 }
 
 ThemeData _withFont(ThemeData base, String? fontFamily) {
@@ -1580,16 +1573,16 @@ void main() {
             'math': const <HomeworkItem>[
               HomeworkItem(id: 'm1', book: '同步练习册', detail: 'P18-20 课后基础与巩固题全部完成', due: '明天交', ts: 1),
               HomeworkItem(id: 'm2', book: '导学案', detail: '5.4.1 正弦函数、余弦函数的图象与性质', due: '晚自习交', ts: 2),
-              HomeworkItem(id: 'm3', book: '校本作业', detail: '第五章综合提升卷第1-12题，红笔订正错题', due: '明早交', note: '贴纸上方行占满整卡宽度，仅贴纸旁行精准避让', ts: 3),
+              HomeworkItem(id: 'm3', book: '校本作业', detail: '第五章综合提升卷第1-12题，红笔订正错题', due: '明早交', note: '错题整理在练习本上', ts: 3),
             ],
             'chinese': const <HomeworkItem>[
               HomeworkItem(id: 'c1', book: '同步学与练', detail: 'P42-44 现代文阅读', due: '明天交', ts: 1),
-              HomeworkItem(id: 'c2', book: '背诵', detail: '《赤壁赋》全篇及重点实词虚词注释整理', due: '明天默写', note: '顶部贴纸下方作业行完整舒展不浪费空间', ts: 2),
+              HomeworkItem(id: 'c2', book: '背诵', detail: '《赤壁赋》全篇及重点实词虚词注释整理', due: '明天默写', note: '默写时注意通假字', ts: 2),
               HomeworkItem(id: 'c3', book: '周记', detail: '围绕校园秋景完成 800 字随笔', due: '周五交', ts: 3),
             ],
             'english': const <HomeworkItem>[
               HomeworkItem(id: 'e1', book: '阳光课堂', detail: 'P30-31 完形填空与阅读理解两篇', due: '明天交', ts: 1),
-              HomeworkItem(id: 'e2', book: '背诵', detail: 'Unit 4 全部核心词汇与重点句型', due: '明天早读听写', note: '左下贴纸仅避让底行左侧区域', ts: 2),
+              HomeworkItem(id: 'e2', book: '背诵', detail: 'Unit 4 全部核心词汇与重点句型', due: '明天早读听写', note: '听写前复习词组', ts: 2),
             ],
             'physics': const <HomeworkItem>[
               HomeworkItem(id: 'p1', book: '优化学案', detail: 'P55-56 牛顿第二定律综合应用', due: '今天放学前交', note: '画清受力分析图，保留完整解题步骤', ts: 1),

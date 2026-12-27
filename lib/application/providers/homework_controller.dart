@@ -115,6 +115,15 @@ class ThemeLibrary extends Notifier<List<ThemePack>> {
   ];
   bool _busy = false;
 
+  List<ThemePack>? _beforeSession;
+  void setSessionTheme(ThemePack? pack) {
+    if (_beforeSession != null) state = _beforeSession!;
+    _beforeSession = null;
+    if (pack == null || pack.builtIn) return;
+    _beforeSession = state;
+    state = [...state.where((t) => t.id != pack.id), pack];
+  }
+
   Future<void> syncManagedPack(ThemePack pack) async {
     if (pack.builtIn) return;
     final store = ref.read(themeStoreProvider);
@@ -211,8 +220,10 @@ class ExternalBoardSyncHook {
     required this.isReadOnly,
     required this.onBoardEdited,
     this.onRequestAccess,
+    this.savePreferences,
   });
 
+  final Future<void> Function(UserPrefs)? savePreferences;
   final bool Function() isReadOnly;
   final void Function(HomeworkDb nextDb) onBoardEdited;
   final Future<void> Function(Object context)? onRequestAccess;
@@ -226,6 +237,32 @@ final homeworkControllerProvider =
     NotifierProvider<HomeworkController, HomeworkState>(HomeworkController.new);
 
 class HomeworkController extends Notifier<HomeworkState> {
+  bool _remoteBoard = false;
+  int _storageEpoch = 0;
+  // Never serialize a class session (including private attendance and the
+  // synthetic device config) over the user's offline database.
+  void beginRemoteBoard() {
+    _storageEpoch++;
+    _remoteBoard = true;
+    _checkinSaveTimer?.cancel();
+    _aiOrderTimer?.cancel();
+    _autoSyncTimer?.cancel();
+    applyExternalSnapshot(
+      db: HomeworkDb.blank().copyWith(prefs: state.db.prefs),
+      clearUndo: true,
+      syncStatus: SyncIndicatorStatus.pending,
+      syncStatusText: '正在连接',
+    );
+  }
+
+  Future<void> _saveBoard(HomeworkDb db) async {
+    if (!_remoteBoard) {
+      await _repo.save(db);
+    } else {
+      await ref.read(externalSyncHookProvider)?.savePreferences?.call(db.prefs);
+    }
+  }
+
   Timer? _autoSyncTimer;
   Timer? _checkinSaveTimer;
   Timer? _midnightTimer;
@@ -441,9 +478,11 @@ class HomeworkController extends Notifier<HomeworkState> {
   }
 
   Future<void> _init() async {
+    final epoch = _storageEpoch;
     final HomeworkDb db;
     try {
       db = await _repo.load();
+      if (!ref.mounted || epoch != _storageEpoch) return;
     } catch (_) {
       ref.read(deviceUsageProvider).record(UsageEvent.loadFailed);
       rethrow;
@@ -524,6 +563,7 @@ class HomeworkController extends Notifier<HomeworkState> {
     bool triggerSync = true,
   }) async {
     if (readOnly && triggerSync) return;
+    final epoch = _storageEpoch;
     state = state.copyWith(
       db: nextDb,
       hotSubjectId: hotSubjectId,
@@ -531,7 +571,9 @@ class HomeworkController extends Notifier<HomeworkState> {
       clearUndo: undo == null,
     );
     try {
-      await _repo.save(nextDb);
+      if (_remoteBoard && triggerSync) _triggerBoardSync(nextDb);
+      await _saveBoard(nextDb);
+      if (!ref.mounted || epoch != _storageEpoch) return;
     } catch (_) {
       ref.read(deviceUsageProvider).record(UsageEvent.writeFailed);
       rethrow;
@@ -545,7 +587,7 @@ class HomeworkController extends Notifier<HomeworkState> {
     }
 
     if (triggerSync) {
-      _triggerBoardSync(nextDb);
+      if (!_remoteBoard) _triggerBoardSync(nextDb);
       _scheduleAiOrderRefresh();
     }
   }
@@ -560,7 +602,9 @@ class HomeworkController extends Notifier<HomeworkState> {
   }
 
   /// Updates user preferences atomically and persists them locally.
-  Future<void> updatePrefs(UserPrefs Function(UserPrefs current) updater) async {
+  Future<void> updatePrefs(
+    UserPrefs Function(UserPrefs current) updater,
+  ) async {
     final nextPrefs = updater(state.db.prefs);
     await _commit(state.db.copyWith(prefs: nextPrefs), triggerSync: false);
     if (nextPrefs.showAiOrder && nextPrefs.autoRefreshAiOrder) {
@@ -573,8 +617,12 @@ class HomeworkController extends Notifier<HomeworkState> {
   /// Reloads the local disk repository into state (e.g. when Android switches
   /// from a remote class session back to offline local mode).
   Future<void> reloadLocalFromDisk() async {
+    final epoch = ++_storageEpoch;
+    _checkinSaveTimer?.cancel();
     final db = await _repo.load();
-    if (!ref.mounted) return;
+    if (!ref.mounted || epoch != _storageEpoch) return;
+    _remoteBoard = false;
+    _startMidnightWatcher();
     final syncState = _computeInitialSyncStatus(db);
     state = state.copyWith(
       db: db,
@@ -626,6 +674,11 @@ class HomeworkController extends Notifier<HomeworkState> {
     final nextDb = state.db.copyWith(checkin: nextCheckin);
     state = state.copyWith(db: nextDb);
     _checkinSaveTimer?.cancel();
+    if (_remoteBoard) {
+      _triggerBoardSync(nextDb);
+      return;
+    }
+    final epoch = _storageEpoch;
     _checkinSaveTimer = Timer(const Duration(milliseconds: 280), () async {
       if (!ref.mounted) return;
       try {
@@ -633,7 +686,7 @@ class HomeworkController extends Notifier<HomeworkState> {
       } catch (_) {
         ref.read(deviceUsageProvider).record(UsageEvent.writeFailed);
       }
-      if (ref.mounted) _triggerBoardSync(state.db);
+      if (ref.mounted && epoch == _storageEpoch) _triggerBoardSync(state.db);
     });
   }
 
@@ -954,10 +1007,11 @@ class HomeworkController extends Notifier<HomeworkState> {
       prefs: draft.prefs,
       aiOrder: const {},
     );
-    await _repo.save(next);
-    state = state.copyWith(db: next, clearUndo: true);
-    _triggerBoardSync(next);
-    _scheduleAiOrderRefresh();
+    if (state.db.control.isActive &&
+        state.db.control.effectivePolicy.lockSubjects) {
+      return;
+    }
+    await _commit(next);
   }
 
   Future<void> saveProfile(SubjectProfile p) async {
@@ -1014,7 +1068,7 @@ class HomeworkController extends Notifier<HomeworkState> {
       if (style != null) styles[id] = style;
       if (theme != null) bg[id] = CardBgConfig(on: 1, theme: theme);
     }
-    await _commit(db.copyWith(styles: styles, cardBg: bg));
+    await _commit(db.copyWith(styles: styles, cardBg: bg), triggerSync: false);
     if (style != null) ref.read(deviceUsageProvider).record(UsageEvent.style);
   }
 
@@ -1052,7 +1106,7 @@ class HomeworkController extends Notifier<HomeworkState> {
 
   Future<void> flushPendingWrites() {
     _checkinSaveTimer?.cancel();
-    return _repo.save(state.db);
+    return _saveBoard(state.db);
   }
 
   Future<void> updateSyncConfig(SyncConfig config) async {
@@ -1298,7 +1352,9 @@ class HomeworkController extends Notifier<HomeworkState> {
     final parsed = <String, Map<String, List<HomeworkItem>>>{};
     for (final entry in rawDays.entries) {
       final day = entry.value;
-      if (!ZuoyetieDateUtils.isValidDateKey(entry.key) || day is! Map || day.isEmpty) {
+      if (!ZuoyetieDateUtils.isValidDateKey(entry.key) ||
+          day is! Map ||
+          day.isEmpty) {
         throw const FormatException('同步日期或作业格式无效');
       }
       final subjects = <String, List<HomeworkItem>>{};
@@ -1306,14 +1362,20 @@ class HomeworkController extends Notifier<HomeworkState> {
       for (final subject in day.entries) {
         final id = subject.key;
         final items = subject.value;
-        if (id is! String || state.db.subject(id) == null || items is! List || items.isEmpty) {
+        if (id is! String ||
+            state.db.subject(id) == null ||
+            items is! List ||
+            items.isEmpty) {
           throw const FormatException('同步数据含未知科目或空列表');
         }
         final list = <HomeworkItem>[];
         for (final raw in items) {
           final item = HomeworkItem.fromJson(raw);
-          if (item == null || !seen.add(item.id) || raw['id'] is! String ||
-              (raw['id'] as String).trim().isEmpty || raw['book'] is! String) {
+          if (item == null ||
+              !seen.add(item.id) ||
+              raw['id'] is! String ||
+              (raw['id'] as String).trim().isEmpty ||
+              raw['book'] is! String) {
             throw const FormatException('同步作业内容无效或编号重复');
           }
           list.add(item);
@@ -1353,7 +1415,7 @@ class HomeworkController extends Notifier<HomeworkState> {
         }
       }
     }
-    await _commit(state.db.copyWith(days: nextDays), triggerSync: false);
+    await _commit(state.db.copyWith(days: nextDays));
     if (ref.mounted) _scheduleAiOrderRefresh();
     return changedCount;
   }
@@ -1401,6 +1463,7 @@ class HomeworkController extends Notifier<HomeworkState> {
   }
 
   Future<void> syncNow() async {
+    if (_remoteBoard) return;
     final sent = state.db;
     if (!sent.isEffectiveSyncActive) return;
     if (_syncing) {

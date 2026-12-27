@@ -24,7 +24,6 @@ cp assets/icons/icon256.png web/logo.png
 cp pubspec.yaml web-font/original.yaml
 trap 'cp web-font/original.yaml pubspec.yaml' EXIT
 cat >> pubspec.yaml <<'EOF'
-  fonts:
     - family: Noto Sans CJK SC
       fonts:
         - asset: web-font/core.otf

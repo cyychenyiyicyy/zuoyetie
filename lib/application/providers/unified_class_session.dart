@@ -124,14 +124,13 @@ class UnifiedSessionState {
 
 /// Optional persistence callback so Android or Web can remember serverUrl,
 /// activeClassId, and sessionToken across app restarts.
-typedef SessionPersistCallback =
-    Future<void> Function({
-      required String serverUrl,
-      required String classId,
-      required String classSlug,
-      required String token,
-      required String role,
-    });
+typedef SessionPersistCallback = Future<void> Function({
+  required String serverUrl,
+  required String classId,
+  required String classSlug,
+  required String token,
+  required String role,
+});
 
 final unifiedSessionPersistProvider = Provider<SessionPersistCallback?>(
   (ref) => null,
@@ -153,6 +152,24 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
   Timer? _pushTimer;
   Timer? _pollTimer;
   int _boardRequestSeq = 0;
+  int _epoch = 0;
+  bool _refreshQueued = false;
+  Future<void> _persistQueue = Future.value();
+  bool _current(int epoch) => ref.mounted && epoch == _epoch;
+
+  void _resetSession() {
+    ++_epoch;
+    ++_boardRequestSeq;
+    _stopLiveSync();
+    _pushTimer?.cancel();
+    _pendingPushDb = null;
+    _pushing = _refreshQueued = false;
+    _conflictRetries = 0;
+    _baseline = const {};
+    ref.read(themeLibraryProvider.notifier).setSessionTheme(null);
+    ref.read(homeworkControllerProvider.notifier).beginRemoteBoard();
+  }
+
   int _sseEpoch = 0;
   int _conflictRetries = 0;
   bool _pushing = false;
@@ -193,12 +210,13 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
   }) async {
     final base = normalizeBase(serverUrl);
     if (base.isEmpty) return;
-    _stopLiveSync();
-    state = state.copyWith(
+    _resetSession();
+    final epoch = _epoch;
+    state = UnifiedSessionState(
       serverUrl: base,
       sessionToken: savedToken,
-      role: savedRole,
-      editable: savedRole == 'edit',
+      role: 'public',
+      editable: false,
       loading: true,
       error: '',
       needsAuth: false,
@@ -209,9 +227,13 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
         await redeemQrTicket(qrTicket.trim(), baseOverride: base);
         return;
       } catch (e) {
+        if (!_current(epoch)) return;
         state = state.copyWith(
-          error: e.toString().replaceFirst('Exception: ', ''),
+          loading: false,
+          needsAuth: true,
+          error: '二维码已失效，请重新扫码或输入通行码',
         );
+        return;
       }
     }
 
@@ -222,7 +244,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
             headers: _authHeaders(),
           )
           .timeout(const Duration(seconds: 12));
-      if (!ref.mounted) return;
+      if (!_current(epoch)) return;
       if (clsRes.statusCode == 200) {
         final raw = jsonDecode(utf8.decode(clsRes.bodyBytes));
         if (raw is Map<String, dynamic>) {
@@ -240,10 +262,9 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
           final cookieRole = (sess?['role'] ?? '').toString();
 
           var nextRole = state.role;
-          var nextEditable = state.editable;
+          const nextEditable = false;
           if (cookieRole == 'edit' || cookieRole == 'read') {
             nextRole = cookieRole;
-            nextEditable = cookieRole == 'edit';
           }
 
           String targetRef = preferredClass.trim();
@@ -278,18 +299,20 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
     }
 
     // Legacy v1 fallback
-    await _connectLegacyV1(base);
+    if (_current(epoch)) await _connectLegacyV1(base);
   }
 
   Future<void> _connectLegacyV1(String base) async {
+    final epoch = _epoch;
     try {
       final res = await _http
           .get(Uri.parse('$base/v1/public'), headers: _authHeaders())
           .timeout(const Duration(seconds: 12));
-      if (!ref.mounted) return;
+      if (!_current(epoch)) return;
       if (res.statusCode == 200) {
         final raw = jsonDecode(utf8.decode(res.bodyBytes));
         if (raw is Map<String, dynamic>) {
+          if (raw['days'] is! Map) throw const FormatException();
           final remote = HomeworkDb.fromJson(raw);
           _baseline = ServerCloudSyncRepository.payload(remote);
           final cur = ref.read(homeworkControllerProvider).db;
@@ -307,6 +330,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
               );
           state = state.copyWith(
             legacyV1: true,
+            revision: (raw['revision'] as int?) ?? 0,
             loading: false,
             needsAuth: false,
             error: '',
@@ -322,6 +346,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
       );
       _syncControllerReady();
     } catch (_) {
+      if (!_current(epoch)) return;
       state = state.copyWith(loading: false, error: '无法连接服务器，请检查网络或地址');
       _syncControllerReady();
     }
@@ -342,6 +367,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
 
   /// Redeems a single-use `#qr=zt_qr_...` passwordless mobile handoff ticket.
   Future<void> redeemQrTicket(String ticket, {String? baseOverride}) async {
+    final epoch = _epoch;
     final base = normalizeBase(baseOverride ?? state.serverUrl);
     if (base.isEmpty || ticket.isEmpty) return;
     final res = await _http
@@ -351,6 +377,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
           body: jsonEncode(<String, String>{'ticket': ticket}),
         )
         .timeout(const Duration(seconds: 12));
+    if (!_current(epoch)) return;
     final body = _decodeMap(res.bodyBytes);
     if (res.statusCode != 200) {
       throw Exception((body['error'] ?? '二维码已失效，请重新扫码').toString());
@@ -361,6 +388,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
     final clsSlug = (body['classSlug'] ?? clsId).toString();
     final clsName = (body['className'] ?? '班级').toString();
 
+    if (tok.isEmpty || clsId.isEmpty) throw const FormatException();
     final nextClasses = List<UnifiedClassItem>.from(state.classes);
     if (clsId.isNotEmpty && !nextClasses.any((c) => c.id == clsId)) {
       nextClasses.insert(
@@ -386,21 +414,20 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
       needsAuth: false,
       error: '',
     );
-    await _persistSession();
     await selectClass(clsId);
   }
 
   /// Unlocks either the current class or any class matching readCode / editCode.
   Future<String?> unlockWithCode(String rawCode) async {
+    final epoch = _epoch;
     final code = rawCode.trim();
     if (code.isEmpty) return '请输入班级访问码或编辑码';
     final base = state.serverUrl;
     if (base.isEmpty) return '请先配置服务器地址';
 
     // Support pasting full QR URL directly on mobile/Android!
-    final qrMatch = RegExp(r'(?:[#?&]qr=)(zt_qr_[A-Za-z0-9_-]+)').firstMatch(
-      code,
-    );
+    final qrMatch = RegExp(r'(?:[#?&]qr=)(zt_qr_[A-Za-z0-9_-]+)')
+        .firstMatch(code);
     if (qrMatch != null) {
       try {
         await redeemQrTicket(qrMatch.group(1)!);
@@ -418,12 +445,15 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
               headers: <String, String>{'Authorization': 'Bearer $code'},
             )
             .timeout(const Duration(seconds: 12));
+        if (!_current(epoch)) return '连接已切换';
         if (res.statusCode != 200) return '授权码无效';
         final raw = _decodeMap(res.bodyBytes);
+        if (raw['days'] is! Map || raw['revision'] is! int) return '看板数据无效';
         final remote = HomeworkDb.fromJson(raw);
         _baseline = ServerCloudSyncRepository.payload(remote);
         state = state.copyWith(
           sessionToken: code,
+          revision: raw['revision'] as int,
           role: 'edit',
           editable: true,
           needsAuth: false,
@@ -460,6 +490,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
             body: jsonEncode(<String, String>{'code': code}),
           )
           .timeout(const Duration(seconds: 12));
+      if (!_current(epoch)) return '连接已切换';
       // If active class didn't match, try global unlock-by-code so entering another class's code jumps straight there!
       if ((res.statusCode == 401 || res.statusCode == 404) &&
           state.activeClassId.isNotEmpty) {
@@ -473,6 +504,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
             )
             .timeout(const Duration(seconds: 12));
       }
+      if (!_current(epoch)) return '连接已切换';
       final body = _decodeMap(res.bodyBytes);
       if (res.statusCode != 200) {
         return (body['error'] ?? '通行码不正确，请检查后重试').toString();
@@ -483,6 +515,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
       final clsSlug = (body['classSlug'] ?? clsId).toString();
       final clsName = (body['className'] ?? state.activeClassName).toString();
 
+      if (tok.isEmpty || clsId.isEmpty) return '班级授权信息无效';
       final nextClasses = List<UnifiedClassItem>.from(state.classes);
       if (clsId.isNotEmpty && !nextClasses.any((c) => c.id == clsId)) {
         nextClasses.insert(
@@ -507,7 +540,6 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
         needsAuth: false,
         error: '',
       );
-      await _persistSession();
       await selectClass(clsId);
       return null;
     } catch (_) {
@@ -517,22 +549,35 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
 
   Future<void> logout() async {
     final base = state.serverUrl;
+    final headers = _authHeaders();
+    _resetSession();
+    final epoch = _epoch;
+    state = state.copyWith(
+      role: 'public',
+      editable: false,
+      sessionToken: '',
+      loading: true,
+    );
     if (base.isNotEmpty && !state.legacyV1) {
       try {
         await _http
-            .post(
-              Uri.parse('$base/api/v1/public/logout'),
-              headers: _authHeaders(),
-            )
+            .post(Uri.parse('$base/api/v1/public/logout'), headers: headers)
             .timeout(const Duration(seconds: 8));
       } catch (_) {}
     }
+    if (!_current(epoch)) return;
     state = state.copyWith(
+      loading: false,
       sessionToken: '',
       role: 'public',
       editable: false,
     );
     await _persistSession();
+    if (!_current(epoch)) return;
+    if (state.legacyV1) {
+      await _connectLegacyV1(base);
+      return;
+    }
     if (state.activeClassId.isNotEmpty && !state.legacyV1) {
       await selectClass(state.activeClassId);
     }
@@ -544,35 +589,30 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
     final base = state.serverUrl;
     final legacy = state.legacyV1;
     final headers = _authHeaders();
-    _stopLiveSync();
-    _pushTimer?.cancel();
-    _pushTimer = null;
-    _pendingPushDb = null;
-    _conflictRetries = 0;
-    _boardRequestSeq++;
+    _resetSession();
+    final epoch = _epoch;
+    state = state.copyWith(editable: false, loading: true);
 
     if (base.isNotEmpty && !legacy) {
       try {
         await _http
-            .post(
-              Uri.parse('$base/api/v1/public/logout'),
-              headers: headers,
-            )
+            .post(Uri.parse('$base/api/v1/public/logout'), headers: headers)
             .timeout(const Duration(seconds: 5));
       } catch (_) {}
     }
 
+    if (!_current(epoch)) return;
+    await ref.read(homeworkControllerProvider.notifier).reloadLocalFromDisk();
+    if (!_current(epoch)) return;
     state = const UnifiedSessionState();
     await _persistSession();
-    if (ref.mounted) {
-      await ref.read(homeworkControllerProvider.notifier).reloadLocalFromDisk();
-    }
   }
 
   /// Selects a class by ID or slug, fetches its board/policy/themePack, and starts live SSE.
   Future<void> selectClass(String classIdOrSlug) async {
     final base = state.serverUrl;
     if (base.isEmpty || classIdOrSlug.trim().isEmpty) return;
+    _resetSession();
     final reqSeq = ++_boardRequestSeq;
 
     final matched = state.classes
@@ -581,19 +621,27 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
     state = state.copyWith(
       activeClassId: matched?.id ?? classIdOrSlug,
       activeClassSlug: matched?.slug ?? classIdOrSlug,
-      activeClassName: matched?.name ?? state.activeClassName,
+      activeClassName: matched?.name ?? '',
+      editable: false,
+      revision: 0,
+      needsAuth: false,
       loading: true,
       error: '',
     );
 
-    await _fetchActiveBoard(reqSeq: reqSeq);
+    final loaded = await _fetchActiveBoard(reqSeq: reqSeq);
     if (ref.mounted && reqSeq == _boardRequestSeq && !state.needsAuth) {
       _startLiveSync();
+      if (loaded) await _persistSession();
     }
   }
 
   Future<void> refreshNow() async {
-    if (state.activeClassId.isEmpty) return;
+    if (state.activeClassId.isEmpty || state.loading || state.legacyV1) return;
+    if (_pushing) {
+      _refreshQueued = true;
+      return;
+    }
     await _fetchActiveBoard(reqSeq: ++_boardRequestSeq);
   }
 
@@ -616,8 +664,9 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
       if (!ref.mounted || reqSeq != _boardRequestSeq) return false;
 
       if (res.statusCode == 403 || res.statusCode == 401) {
-        _stopLiveSync();
+        _resetSession();
         state = state.copyWith(
+          sessionToken: '',
           needsAuth: true,
           editable: false,
           role: 'public',
@@ -644,6 +693,12 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
       }
 
       final body = _decodeMap(res.bodyBytes);
+      if (body['board'] is! Map ||
+          body['board']['days'] is! Map ||
+          body['board']['revision'] is! int ||
+          body['class'] is! Map) {
+        throw const FormatException('看板数据无效');
+      }
       final clsMap = body['class'] is Map
           ? Map<String, dynamic>.from(body['class'] as Map)
           : const <String, dynamic>{};
@@ -670,10 +725,13 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
           );
           final pack = await ThemePack.decode(packBytes);
           if (!ref.mounted || reqSeq != _boardRequestSeq) return false;
-          await ref.read(themeLibraryProvider.notifier).syncManagedPack(pack);
-          if (!ref.mounted || reqSeq != _boardRequestSeq) return false;
+          ref.read(themeLibraryProvider.notifier).setSessionTheme(pack);
           appliedPackId = pack.id;
-        } catch (_) {}
+        } catch (_) {
+          if (!ref.mounted || reqSeq != _boardRequestSeq) return false;
+        }
+      } else {
+        ref.read(themeLibraryProvider.notifier).setSessionTheme(null);
       }
 
       final remoteDb = HomeworkDb.fromJson(boardMap);
@@ -683,7 +741,10 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
       final curDb = ref.read(homeworkControllerProvider).db;
 
       // Preserve in-flight local edits when a background poll/SSE arrives mid-push.
-      final hasLocalEdits = _pushing || _pendingPushDb != null;
+      final hasLocalEdits =
+          body['editable'] == true &&
+          !policy.readOnlyMode &&
+          (_pushing || _pendingPushDb != null);
       final mergedBoard = hasLocalEdits
           ? ServerCloudSyncRepository.mergeRemoteDays(
               _pendingPushDb ?? curDb,
@@ -696,11 +757,14 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
       final desiredTheme = policy.theme.isNotEmpty
           ? policy.theme
           : (appliedPackId ?? '');
-      if (desiredTheme.isNotEmpty &&
+      final previousPolicy = curDb.control.effectivePolicy;
+      if ((policy.lockTheme || previousPolicy.theme != policy.theme) &&
+          desiredTheme.isNotEmpty &&
           ref.read(themeLibraryProvider).any((t) => t.id == desiredTheme)) {
         prefs = prefs.copyWith(theme: desiredTheme);
       }
-      if (policy.scale != null) {
+      if (policy.scale != null &&
+          (policy.lockScale || previousPolicy.scale != policy.scale)) {
         prefs = prefs.copyWith(scale: policy.scale!);
       }
 
@@ -730,7 +794,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
         profiles = mergedProfiles;
       }
 
-      var words = curDb.words;
+      var words = <String, List<String>>{};
       if (policy.managedWords != null && policy.managedWords!.isNotEmpty) {
         final mergedWords = Map<String, List<String>>.from(words);
         for (final e in policy.managedWords!.entries) {
@@ -753,7 +817,9 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
             for (final s in kSubjects) s.id,
             ...profiles.keys,
           };
-          styles = <String, CardStyle>{for (final id in allIds) id: targetStyle};
+          styles = <String, CardStyle>{
+            for (final id in allIds) id: targetStyle,
+          };
         }
       } else if (curDb.control.effectivePolicy.cardStylePreset.isNotEmpty) {
         styles = const <String, CardStyle>{};
@@ -778,6 +844,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
       );
 
       final nextDb = curDb.copyWith(
+        aiOrder: const {},
         days: mergedBoard.days,
         profiles: profiles,
         archived: archived,
@@ -788,6 +855,12 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
         control: syntheticControl,
       );
 
+      if (!editable) {
+        _pendingPushDb = null;
+        _pushTimer?.cancel();
+      } else if (hasLocalEdits) {
+        _pendingPushDb = nextDb;
+      }
       state = state.copyWith(
         activeClassId: clsId,
         activeClassSlug: clsSlug,
@@ -804,6 +877,7 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
           .read(homeworkControllerProvider.notifier)
           .applyExternalSnapshot(
             db: nextDb,
+            clearUndo: !editable,
             syncStatus: SyncIndicatorStatus.ok,
             syncStatusText: editable ? '$clsName · 可编辑' : '$clsName · 实时同步',
           );
@@ -829,6 +903,8 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
 
   Future<void> _flushPush() async {
     if (_pushing || _pendingPushDb == null || !state.editable) return;
+    final epoch = _epoch;
+    ++_boardRequestSeq; // invalidate any GET started before this write
     final sentDb = _pendingPushDb!;
     _pendingPushDb = null;
     _pushing = true;
@@ -855,10 +931,11 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
             body: jsonEncode(payload),
           )
           .timeout(const Duration(seconds: 12));
-      if (!ref.mounted) return;
+      if (!_current(epoch)) return;
       if (res.statusCode == 200) {
         final body = _decodeMap(res.bodyBytes);
-        final rev = (body['revision'] as num?)?.toInt() ?? (state.revision + 1);
+        final rev = body['revision'];
+        if (rev is! int || rev <= state.revision) throw const FormatException();
         _baseline = ServerCloudSyncRepository.payload(sentDb);
         _conflictRetries = 0;
         state = state.copyWith(revision: rev);
@@ -870,20 +947,15 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
       } else if (res.statusCode == 409) {
         // Pull fresh server board and merge local changes cleanly (capped retries)
         final fetched = await _fetchActiveBoard(reqSeq: ++_boardRequestSeq);
-        if (!ref.mounted) return;
-        if (fetched && _conflictRetries < 3) {
+        if (!_current(epoch)) return;
+        if (fetched && state.editable && _conflictRetries < 3) {
+          // The freshly rebased snapshot includes edits made while the PUT was in flight.
           _conflictRetries++;
           retryBackoffMs = 350 * _conflictRetries;
-          final fresh = ref.read(homeworkControllerProvider).db;
-          final merged = ServerCloudSyncRepository.mergeRemoteDays(
-            sentDb,
-            fresh,
-            previous: HomeworkDb.fromJson(_baseline),
-          ).$1;
-          hwCtrl.applyExternalSnapshot(db: merged);
-          _pendingPushDb = merged;
+          // _fetchActiveBoard already rebased the newest local edits against the pre-conflict baseline.
         } else {
           _conflictRetries = 0;
+          _pendingPushDb = null;
           hwCtrl.applyExternalSnapshot(
             db: ref.read(homeworkControllerProvider).db,
             syncStatus: SyncIndicatorStatus.error,
@@ -892,12 +964,16 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
         }
       } else if (res.statusCode == 401 || res.statusCode == 403) {
         _conflictRetries = 0;
+        _pendingPushDb = null;
+        _refreshQueued = !state.legacyV1;
         state = state.copyWith(editable: false, error: '编辑权限已失效，请重新验证');
         hwCtrl.applyExternalSnapshot(
           db: ref.read(homeworkControllerProvider).db,
           syncStatus: SyncIndicatorStatus.error,
           syncStatusText: '权限已失效',
         );
+      } else if (res.statusCode >= 500 || res.statusCode == 429) {
+        throw http.ClientException('服务暂不可用');
       } else {
         hwCtrl.applyExternalSnapshot(
           db: ref.read(homeworkControllerProvider).db,
@@ -906,7 +982,9 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
         );
       }
     } catch (_) {
-      if (ref.mounted) {
+      if (_current(epoch)) {
+        _pendingPushDb ??= sentDb;
+        retryBackoffMs = 3000;
         hwCtrl.applyExternalSnapshot(
           db: ref.read(homeworkControllerProvider).db,
           syncStatus: SyncIndicatorStatus.error,
@@ -914,12 +992,18 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
         );
       }
     } finally {
-      _pushing = false;
-      if (_pendingPushDb != null && ref.mounted) {
-        schedulePushBoard(
-          _pendingPushDb!,
-          delay: Duration(milliseconds: retryBackoffMs),
-        );
+      if (_current(epoch)) {
+        _pushing = false;
+        if (_pendingPushDb != null) {
+          schedulePushBoard(
+            _pendingPushDb!,
+            delay: Duration(milliseconds: retryBackoffMs),
+          );
+        }
+        if (_refreshQueued && _pendingPushDb == null) {
+          _refreshQueued = false;
+          unawaited(refreshNow());
+        }
       }
     }
   }
@@ -1008,13 +1092,19 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
   Future<void> _persistSession() async {
     final cb = ref.read(unifiedSessionPersistProvider);
     if (cb == null) return;
-    await cb(
-      serverUrl: state.serverUrl,
-      classId: state.activeClassId,
-      classSlug: state.activeClassSlug,
-      token: state.sessionToken,
-      role: state.role,
-    );
+    final saved = state;
+    _persistQueue = _persistQueue
+        .then(
+          (_) => cb(
+            serverUrl: saved.serverUrl,
+            classId: saved.activeClassId,
+            classSlug: saved.activeClassSlug,
+            token: saved.sessionToken,
+            role: saved.role,
+          ),
+        )
+        .catchError((Object _) {});
+    await _persistQueue;
   }
 
   static Map<String, dynamic> _decodeMap(Uint8List bytes) {
@@ -1049,144 +1139,131 @@ class UnifiedClassTopBar extends ConsumerWidget {
     );
     final compact = MediaQuery.sizeOf(context).width < 600;
 
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 16),
-      child: Row(
-        children: <Widget>[
-          Image.asset('assets/icons/icon64.png', width: 22, height: 22),
-          const SizedBox(width: 8),
-          if (!compact) ...<Widget>[
-            Text(
-              sess.orgName,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                color: t.onSurface,
-              ),
-            ),
-            const SizedBox(width: 8),
-          ],
-          if (sess.classes.length > 1)
-            DropdownButtonHideUnderline(
-              child: Container(
-                height: 30,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: t.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: t.outlineVariant.withValues(alpha: 0.7),
-                  ),
-                ),
-                child: DropdownButton<String>(
-                  value: sess.classes.any((c) => c.id == sess.activeClassId)
-                      ? sess.activeClassId
-                      : null,
-                  hint: Text(
-                    sess.activeClassName.isEmpty
-                        ? '选择班级'
-                        : sess.activeClassName,
-                    style: TextStyle(fontSize: 12.5, color: t.onSurface),
-                  ),
-                  isDense: true,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: t.onSurface,
-                  ),
-                  items: <DropdownMenuItem<String>>[
-                    for (final c in sess.classes)
-                      DropdownMenuItem<String>(
-                        value: c.id,
-                        child: Text(c.name),
-                      ),
-                  ],
-                  onChanged: (id) {
-                    if (id != null) unawaited(ctrl.selectClass(id));
-                  },
-                ),
-              ),
-            )
-          else if (sess.activeClassName.isNotEmpty)
-            Flexible(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: t.primaryContainer.withValues(alpha: 0.7),
-                  borderRadius: BorderRadius.circular(999),
+    final heading = sess.activeClassName.isEmpty
+        ? sess.orgName
+        : sess.activeClassName;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: t.surfaceContainerLow,
+        border: Border(
+          bottom: BorderSide(color: t.outlineVariant.withValues(alpha: 0.45)),
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: compact ? 14 : 24),
+        child: Row(
+          children: [
+            if (!compact) ...[
+              Image.asset('assets/icons/icon64.png', width: 24, height: 24),
+              const SizedBox(width: 10),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * 0.26,
                 ),
                 child: Text(
-                  sess.activeClassName,
+                  sess.orgName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: t.onPrimaryContainer,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: t.onSurface,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 16),
+              SizedBox(
+                height: 18,
+                child: VerticalDivider(color: t.outlineVariant),
+              ),
+              const SizedBox(width: 12),
+            ],
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: PopupMenuButton<String>(
+                  enabled: sess.classes.length > 1 && !sess.loading,
+                  tooltip: '选择班级',
+                  onSelected: ctrl.selectClass,
+                  itemBuilder: (_) => [
+                    for (final c in sess.classes)
+                      CheckedPopupMenuItem(
+                        value: c.id,
+                        checked: c.id == sess.activeClassId,
+                        child: Text(c.name),
+                      ),
+                  ],
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          heading,
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: compact ? 17 : 15,
+                            fontWeight: FontWeight.w600,
+                            color: t.onSurface,
+                          ),
+                        ),
+                      ),
+                      if (sess.classes.length > 1)
+                        const Icon(Icons.expand_more_rounded, size: 20),
+                    ],
                   ),
                 ),
               ),
             ),
-          if (!compact && policy.customTitleBadge.isNotEmpty) ...<Widget>[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-              decoration: BoxDecoration(
-                color: t.primaryContainer,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                policy.customTitleBadge,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: t.onPrimaryContainer,
+            if (!compact && policy.customTitleBadge.isNotEmpty)
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * 0.24,
                 ),
+                child: Text(
+                  policy.customTitleBadge,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: t.onSurfaceVariant, fontSize: 13),
+                ),
+              ),
+            if (!compact) const SizedBox(width: 22),
+            if (sess.loading)
+              const SizedBox.square(
+                dimension: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else if (sess.error.isNotEmpty && !sess.needsAuth)
+              IconButton(
+                tooltip: sess.error,
+                onPressed: () => sess.activeClassId.isEmpty
+                    ? ctrl.connect(serverUrl: sess.serverUrl)
+                    : ctrl.refreshNow(),
+                icon: Icon(Icons.refresh_rounded, color: t.error),
+              )
+            else if (!compact)
+              Text(
+                sess.sseConnected ? '实时更新' : '定时刷新',
+                style: TextStyle(fontSize: 13, color: t.onSurfaceVariant),
+              ),
+            if (showServerButton && onOpenServerSettings != null)
+              IconButton(
+                tooltip: '切换服务器',
+                icon: const Icon(Icons.dns_outlined, size: 21),
+                onPressed: onOpenServerSettings,
+              ),
+            TextButton(
+              onPressed: () => showUnifiedUnlockDialog(context),
+              child: Text(
+                sess.editable
+                    ? '编辑权限'
+                    : sess.isAuthenticated
+                    ? '只读权限'
+                    : '输入通行码',
               ),
             ),
           ],
-          const Spacer(),
-          Container(
-            width: 8,
-            height: 8,
-            margin: const EdgeInsets.only(right: 6),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: sess.sseConnected
-                  ? const Color(0xFF22C55E)
-                  : t.outline,
-            ),
-          ),
-          if (showServerButton && onOpenServerSettings != null)
-            IconButton(
-              tooltip: '切换服务器',
-              icon: const Icon(Icons.dns_rounded, size: 18),
-              visualDensity: VisualDensity.compact,
-              onPressed: onOpenServerSettings,
-            ),
-          TextButton.icon(
-            style: TextButton.styleFrom(
-              padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 12),
-              visualDensity: VisualDensity.compact,
-            ),
-            onPressed: () => showUnifiedUnlockDialog(context),
-            icon: Icon(
-              sess.editable
-                  ? Icons.verified_user_rounded
-                  : Icons.lock_open_rounded,
-              size: 16,
-            ),
-            label: Text(
-              sess.editable
-                  ? (compact ? '可编辑' : '已授权编辑')
-                  : (compact ? '解锁' : '输入通行码'),
-              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -1242,12 +1319,10 @@ class _UnifiedUnlockDialogState extends ConsumerState<_UnifiedUnlockDialog> {
   Widget build(BuildContext context) {
     final sess = ref.watch(unifiedClassSessionProvider);
     return AlertDialog(
-      title: Row(
-        children: <Widget>[
-          Image.asset('assets/icons/icon64.png', width: 24, height: 24),
-          const SizedBox(width: 8),
-          Text(sess.isAuthenticated ? '当前班级权限' : '解锁班级访问 / 编辑'),
-        ],
+      scrollable: true,
+      title: Text(
+        sess.isAuthenticated ? '班级权限' : '输入通行码',
+        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
       ),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 380),
@@ -1264,10 +1339,13 @@ class _UnifiedUnlockDialogState extends ConsumerState<_UnifiedUnlockDialog> {
             ],
             TextField(
               controller: _codeCtrl,
+              obscureText: true,
+              enableSuggestions: false,
+              autocorrect: false,
               autofocus: true,
               decoration: InputDecoration(
-                labelText: '输入班级只读码、编辑码或扫码链接',
-                hintText: '6-32 位通行码',
+                labelText: '通行码或扫码链接',
+                hintText: '只读码或编辑码',
                 errorText: _error,
               ),
               onSubmitted: (_) => unawaited(_submit()),

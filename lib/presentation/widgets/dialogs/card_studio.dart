@@ -136,85 +136,31 @@ class _StudioState extends ConsumerState<CardStudio> {
       bubbleTheme: spec,
       imageStats: _imageStats,
     );
-    final isPoor = report.level == ReadabilityLevel.poor;
-    final isWarn = report.level == ReadabilityLevel.warning;
-    final Color bg;
-    final Color border;
-    final Color fg;
-    final IconData icon;
-    if (isPoor) {
-      bg = t.errorContainer.withValues(alpha: 0.55);
-      border = t.error.withValues(alpha: 0.45);
-      fg = t.onErrorContainer;
-      icon = Icons.contrast_rounded;
-    } else if (isWarn) {
-      bg = const Color(0xFFFFF4E0).withValues(alpha: t.isDark ? 0.16 : 0.92);
-      border = const Color(0xFFD98A1B).withValues(alpha: 0.5);
-      fg = t.isDark ? const Color(0xFFFFD58F) : const Color(0xFF7A4800);
-      icon = Icons.visibility_outlined;
-    } else {
-      bg = t.primaryContainer.withValues(alpha: 0.42);
-      border = t.primary.withValues(alpha: 0.30);
-      fg = t.onPrimaryContainer;
-      icon = Icons.verified_outlined;
-    }
-
+    final issue = report.issues.firstOrNull;
+    final label = issue == null
+        ? report.contrastSummary
+        : '${issue.label}对比度 ${issue.contrastRatio.toStringAsFixed(1)}∶1，建议 ${issue.requiredRatio.toStringAsFixed(1)}∶1';
     return Container(
       key: const ValueKey('card-readability-banner'),
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.only(top: 8),
       decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: border),
+        border: Border(
+          top: BorderSide(color: t.outlineVariant.withValues(alpha: 0.5)),
+        ),
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
         children: <Widget>[
-          Icon(icon, size: 18, color: fg),
-          const SizedBox(width: 9),
+          Icon(
+            Icons.contrast_rounded,
+            size: 16,
+            color: report.passed ? t.onSurfaceVariant : t.error,
+          ),
+          const SizedBox(width: 8),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Text(
-                      report.badgeLabel,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: fg,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      report.contrastSummary,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: fg.withValues(alpha: 0.85),
-                      ),
-                    ),
-                  ],
-                ),
-                if (!report.passed) ...<Widget>[
-                  const SizedBox(height: 2),
-                  Text(
-                    report.issues.isNotEmpty
-                        ? '${report.issues.first.message}。建议：${report.suggestions.first}'
-                        : report.suggestions.first,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: fg.withValues(alpha: 0.92),
-                      height: 1.35,
-                    ),
-                  ),
-                ],
-              ],
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 13, color: t.onSurface),
             ),
           ),
           if (!report.passed) ...<Widget>[
@@ -238,7 +184,7 @@ class _StudioState extends ConsumerState<CardStudio> {
                 );
                 setState(() => draft = fixed);
               },
-              child: const Text('一键优化配色', style: TextStyle(fontSize: 12)),
+              child: const Text('调整配色', style: TextStyle(fontSize: 12)),
             ),
           ],
         ],
@@ -665,7 +611,7 @@ class _StudioState extends ConsumerState<CardStudio> {
   Widget _buildLeftRail(ZuoyetieTokens t) {
     final items = <(_StudioRailTool, IconData, String)>[
       (_StudioRailTool.elements, Icons.add_box_outlined, '添加'),
-      (_StudioRailTool.stickers, Icons.auto_awesome_outlined, '素材'),
+      (_StudioRailTool.stickers, Icons.layers_outlined, '素材'),
       (_StudioRailTool.background, Icons.wallpaper_outlined, '背景'),
       (_StudioRailTool.layers, Icons.layers_outlined, '图层'),
     ];
@@ -674,7 +620,7 @@ class _StudioState extends ConsumerState<CardStudio> {
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
       decoration: BoxDecoration(
         color: t.surfaceContainer,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Column(
         children: <Widget>[
@@ -683,16 +629,16 @@ class _StudioState extends ConsumerState<CardStudio> {
               padding: const EdgeInsets.only(bottom: 6),
               child: Material(
                 color: _railTool == entry.$1
-                    ? t.primaryContainer
+                    ? t.primary.withValues(alpha: 0.10)
                     : Colors.transparent,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(9),
                 child: InkWell(
                   key: ValueKey('studio-rail-${entry.$1.name}'),
                   onTap: () => setState(() {
                     _railTool = entry.$1;
                     drawerOpen = true;
                   }),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(9),
                   child: SizedBox(
                     width: 56,
                     height: 54,
@@ -737,7 +683,7 @@ class _StudioState extends ConsumerState<CardStudio> {
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
           color: t.surfaceContainer,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: ValueListenableBuilder<CardStyle>(
           valueListenable: _draftNotifier,
@@ -804,9 +750,9 @@ class _StudioState extends ConsumerState<CardStudio> {
               ),
               const SizedBox(height: 6),
               _StudioActionCard(
-                icon: Icons.auto_awesome_rounded,
+                icon: Icons.layers_outlined,
                 title: '套用插画主题',
-                subtitle: '20 套教室可爱插画一键换肤',
+                subtitle: '选择背景与贴纸',
                 accent: const Color(0xFFB45A27),
                 onTap: () => _openThemeMarket(),
               ),
@@ -814,7 +760,7 @@ class _StudioState extends ConsumerState<CardStudio> {
 
               // 1-Click Beginner Templates
               Text(
-                '一键排版模板',
+                '排版',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
@@ -889,10 +835,10 @@ class _StudioState extends ConsumerState<CardStudio> {
           padding: EdgeInsets.fromLTRB(4, 2, 4, 8),
           child: Row(
             children: <Widget>[
-              Icon(Icons.auto_awesome_outlined, size: 18),
+              Icon(Icons.layers_outlined, size: 18),
               SizedBox(width: 6),
               Text(
-                '点一下添加到画布',
+                '贴纸',
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
               ),
             ],
@@ -935,9 +881,9 @@ class _StudioState extends ConsumerState<CardStudio> {
             padding: EdgeInsets.zero,
             children: <Widget>[
               _StudioActionCard(
-                icon: Icons.auto_awesome_rounded,
+                icon: Icons.layers_outlined,
                 title: spec == null ? '选择插画主题' : '当前主题：${spec.name}',
-                subtitle: '点击浏览全部 20 套内置插画',
+                subtitle: '选择插画',
                 accent: t.primary,
                 onTap: _openThemeMarket,
               ),
@@ -1282,7 +1228,7 @@ class _StudioState extends ConsumerState<CardStudio> {
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: t.primaryContainer.withValues(alpha: 0.48),
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(9),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1333,7 +1279,7 @@ class _StudioState extends ConsumerState<CardStudio> {
 
         // Quick horizontal alignment bar (Canva / PS style)
         Text(
-          '一键对齐画布',
+          '对齐画布',
           style: TextStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w700,
@@ -1611,26 +1557,19 @@ class _StudioState extends ConsumerState<CardStudio> {
       onAdd: (id) => addSticker(CardSticker.builtin(id)),
     );
 
-    final stageHint = stickerTab
-        ? '拖动贴纸移动，右上角旋转，右下角缩放。'
-        : _isMultiParts
-        ? '已多选 ${_selectedParts.length} 个元素 · 可在右侧统一修改颜色、字号与对齐'
-        : p != null
-        ? '已选中「${p.label}」· 拖动移动，圆形手柄旋转，方形手柄缩放（按住 Shift 点选可多选）'
-        : '点击画布上的文字直接编辑，或从左侧「添加」一键添加元素与贴纸';
-
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1380, maxHeight: 860),
         child: Padding(
-          padding: const EdgeInsets.all(18),
+          padding: EdgeInsets.all(isCompactStudio ? 10 : 20),
           child: Column(
             children: [
               // Top Studio Header
               Row(
                 children: [
-                  Icon(subject.icon, color: t.accent(subject)),
+                  if (!isCompactStudio)
+                    Icon(subject.icon, color: t.accent(subject)),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -1640,9 +1579,11 @@ class _StudioState extends ConsumerState<CardStudio> {
                           _isBatchSubjects
                               ? '统一设计 ${_targets.length} 个科目 · 卡片样式'
                               : '${subject.name} · 卡片样式',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 20,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: isCompactStudio ? 16 : 20,
                           ),
                         ),
                         if (_isBatchSubjects)
@@ -1659,33 +1600,35 @@ class _StudioState extends ConsumerState<CardStudio> {
                       ],
                     ),
                   ),
-                  FilterChip(
-                    key: const ValueKey('studio-multi-part-toggle'),
-                    avatar: const Icon(Icons.checklist_rounded, size: 16),
-                    label: Text(
-                      _isMultiParts
-                          ? '多选元素 (${_selectedParts.length})'
-                          : '多选元素',
+                  if (!isCompactStudio)
+                    FilterChip(
+                      key: const ValueKey('studio-multi-part-toggle'),
+                      avatar: const Icon(Icons.checklist_rounded, size: 16),
+                      label: Text(
+                        _isMultiParts
+                            ? '多选元素 (${_selectedParts.length})'
+                            : '多选元素',
+                      ),
+                      selected: _multiSelectMode || _isMultiParts,
+                      onSelected: (v) => setState(() {
+                        _multiSelectMode = v;
+                        if (!v && _selectedParts.length > 1) {
+                          final keep = selected ?? _selectedParts.last;
+                          _selectedParts
+                            ..clear()
+                            ..add(keep);
+                          selected = keep;
+                        }
+                      }),
                     ),
-                    selected: _multiSelectMode || _isMultiParts,
-                    onSelected: (v) => setState(() {
-                      _multiSelectMode = v;
-                      if (!v && _selectedParts.length > 1) {
-                        final keep = selected ?? _selectedParts.last;
-                        _selectedParts
-                          ..clear()
-                          ..add(keep);
-                        selected = keep;
-                      }
-                    }),
-                  ),
                   const SizedBox(width: 8),
-                  IconButton(
-                    tooltip: showDrawer ? '收起左侧工具面板' : '展开左侧工具面板',
-                    isSelected: showDrawer,
-                    icon: const Icon(Icons.view_sidebar_outlined),
-                    onPressed: () => setState(() => drawerOpen = !showDrawer),
-                  ),
+                  if (!isCompactStudio)
+                    IconButton(
+                      tooltip: showDrawer ? '收起左侧工具面板' : '展开左侧工具面板',
+                      isSelected: showDrawer,
+                      icon: const Icon(Icons.view_sidebar_outlined),
+                      onPressed: () => setState(() => drawerOpen = !showDrawer),
+                    ),
                   TextButton.icon(
                     onPressed: () => setState(() {
                       draft = draft.autoLayout();
@@ -1734,9 +1677,11 @@ class _StudioState extends ConsumerState<CardStudio> {
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
                                 color: t.surfaceContainer,
-                                borderRadius: BorderRadius.circular(18),
+                                borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
-                                  color: t.outlineVariant.withValues(alpha: 0.65),
+                                  color: t.outlineVariant.withValues(
+                                    alpha: 0.65,
+                                  ),
                                 ),
                               ),
                               child: Column(
@@ -1787,307 +1732,17 @@ class _StudioState extends ConsumerState<CardStudio> {
                                   ListView(
                                     padding: EdgeInsets.zero,
                                     children: <Widget>[
-                                      colors('底色', 'fill', currentDraft.fill, forceSurface: true),
-                                      colors('强调色', 'accent', currentDraft.accent, forceSurface: true),
-                                      slider('背景浓度', 'texture', currentDraft.texture, 0, 1),
-                                      slider('圆角', 'radius', currentDraft.radius, 0, 48),
-                                      toggle('文字自动避让贴纸', 'reserveSpace', currentDraft.reserveSpace),
-                                      const SizedBox(height: 8),
-                                      galleryChild!,
-                                    ],
-                                  ),
-                            ),
-                          ),
-                        ],
-                      )
-                    : Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Zone 1: Far-left Canva Tool Rail
-                    _buildLeftRail(t),
-                    const SizedBox(width: 10),
-
-                    // Zone 2: Collapsible Tool Drawer (Add Elements / Stickers / Background / Layers)
-                    if (showDrawer) ...[
-                      _buildLeftDrawer(t, sharedGallery),
-                      const SizedBox(width: 12),
-                    ],
-
-                    // Zone 3: Interactive Artboard Canvas Stage
-                    Expanded(
-                      flex: showDrawer ? 12 : 13,
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: t.surfaceContainer,
-                          borderRadius: BorderRadius.circular(22),
-                          border: Border.all(
-                            color: t.outlineVariant.withValues(alpha: 0.65),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 9,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: t.surfaceContainerLow,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    examples ? '画布预览 · 示例作业' : '画布预览 · 当前作业',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 12.5,
-                                    ),
-                                  ),
-                                ),
-                                const Spacer(),
-                                if (real.isNotEmpty)
-                                  TextButton(
-                                    onPressed: () =>
-                                        setState(() => sample = !sample),
-                                    child: Text(sample ? '使用当前作业' : '查看示例'),
-                                  ),
-                              ],
-                            ),
-                            Expanded(
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.translucent,
-                                onTap: () => selectPart(null),
-                                child: Align(
-                                  alignment: Alignment.topCenter,
-                                  child: ScrollConfiguration(
-                                    behavior: ScrollConfiguration.of(context)
-                                        .copyWith(dragDevices: const {}),
-                                    child: SingleChildScrollView(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 18,
+                                      colors(
+                                        '底色',
+                                        'fill',
+                                        currentDraft.fill,
+                                        forceSurface: true,
                                       ),
-                                      child: RepaintBoundary(
-                                        child: ValueListenableBuilder<CardStyle>(
-                                          valueListenable: _draftNotifier,
-                                          builder: (context, currentDraft, _) =>
-                                              DesignedCard(
-                                                style: currentDraft,
-                                                subject: subject,
-                                                font: 17,
-                                                theme: spec,
-                                                selected: p,
-                                                selectedParts: _selectedParts,
-                                                stickerIndex: stickerIndex,
-                                                onStickerSelect: selectSticker,
-                                                onStickerChange: changeSticker,
-                                                onTransform:
-                                                    (part, key, value) =>
-                                                        _updateDraftFast(
-                                                          draft.change(
-                                                            key,
-                                                            value,
-                                                            part: part,
-                                                          ),
-                                                        ),
-                                                items: previewItems,
-                                                onSelect: selectPart,
-                                                onPlace: (part, x, y, width) {
-                                                  if (_isMultiParts &&
-                                                      _selectedParts.contains(
-                                                        part,
-                                                      )) {
-                                                    final orig =
-                                                        draft.elements[part]!;
-                                                    final dx = x - orig.x;
-                                                    final dy = y - orig.y;
-                                                    var next = draft;
-                                                    for (final member
-                                                        in _selectedParts) {
-                                                      final cur = next
-                                                          .elements[member]!;
-                                                      next = next.placePart(
-                                                        member,
-                                                        x: cur.x + dx,
-                                                        y: cur.y + dy,
-                                                        width: member == part
-                                                            ? width
-                                                            : cur.width,
-                                                      );
-                                                    }
-                                                    _updateDraftFast(next);
-                                                  } else {
-                                                    _updateDraftFast(
-                                                      draft.placePart(
-                                                        part,
-                                                        x: x,
-                                                        y: y,
-                                                        width: width,
-                                                      ),
-                                                    );
-                                                  }
-                                                },
-                                              ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 7,
-                              ),
-                              decoration: BoxDecoration(
-                                color: t.surfaceContainerLow,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Row(
-                                children: <Widget>[
-                                  Icon(
-                                    Icons.tips_and_updates_outlined,
-                                    size: 16,
-                                    color: t.primary,
-                                  ),
-                                  const SizedBox(width: 7),
-                                  Expanded(
-                                    child: Text(
-                                      stageHint,
-                                      style: TextStyle(
-                                        color: t.onSurfaceVariant,
-                                        fontSize: 12.5,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (readabilityEnabled)
-                              ValueListenableBuilder<CardStyle>(
-                                valueListenable: _draftNotifier,
-                                builder: (context, currentDraft, _) =>
-                                    _buildReadabilityBanner(
-                                      t,
-                                      currentDraft,
-                                      spec,
-                                    ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-
-                    // Zone 4: Right Contextual Properties Inspector
-                    Expanded(
-                      flex: 9,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SegmentedButton<int>(
-                            showSelectedIcon: false,
-                            segments: const [
-                              ButtonSegment(value: 0, label: Text('外观')),
-                              ButtonSegment(value: 1, label: Text('内容')),
-                              ButtonSegment(value: 2, label: Text('贴纸')),
-                            ],
-                            selected: {
-                              stickerTab
-                                  ? 2
-                                  : (p == null && !_isMultiParts)
-                                  ? 0
-                                  : 1,
-                            },
-                            onSelectionChanged: (v) {
-                              if (v.first == 2) {
-                                selectSticker(
-                                  draft.stickers.isEmpty
-                                      ? null
-                                      : draft.stickers.length - 1,
-                                );
-                              } else {
-                                selectPart(
-                                  v.first == 0 ? null : CardPart.title,
-                                  forceToggle: false,
-                                );
-                              }
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          Expanded(
-                            child: ValueListenableBuilder<CardStyle>(
-                              valueListenable: _draftNotifier,
-                              child: sharedGallery,
-                              builder: (context, currentDraft, galleryChild) {
-                                final s = currentDraft.elements[p];
-                                return ListView(
-                                  key: ValueKey(
-                                    stickerTab
-                                        ? 'stickers'
-                                        : _isMultiParts
-                                        ? 'multi-parts'
-                                        : p?.name ?? 'surface',
-                                  ),
-                                  padding: const EdgeInsets.only(right: 8),
-                                  children: [
-                                    if (stickerTab)
-                                      stickerTools(
-                                        t,
-                                        currentDraft,
-                                        galleryChild!,
-                                      )
-                                    else if (_isMultiParts)
-                                      _buildMultiPartInspector(t, currentDraft)
-                                    else if (p == null || s == null) ...[
-                                      Wrap(
-                                        spacing: 8,
-                                        runSpacing: 6,
-                                        children: [
-                                          FilledButton.tonalIcon(
-                                            onPressed: _openThemeMarket,
-                                            icon: const Icon(
-                                              Icons.auto_awesome_rounded,
-                                              size: 18,
-                                            ),
-                                            label: Text(spec?.name ?? '主题插画'),
-                                          ),
-                                          OutlinedButton.icon(
-                                            onPressed: pickImage,
-                                            icon: const Icon(
-                                              Icons.image_outlined,
-                                              size: 18,
-                                            ),
-                                            label: const Text('本地图片'),
-                                          ),
-                                          if (currentDraft.image != null)
-                                            TextButton(
-                                              onPressed: () => setState(
-                                                () => draft =
-                                                    draft.change('texture', .32)
-                                                      ..image = null
-                                                      ..imageFile = null,
-                                              ),
-                                              child: const Text('移除图片'),
-                                            ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Text(
-                                        '图片随本地备份保存，不上传到云同步。',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: t.onSurfaceVariant,
-                                        ),
-                                      ),
-                                      colors('底色', 'fill', currentDraft.fill),
                                       colors(
                                         '强调色',
                                         'accent',
                                         currentDraft.accent,
+                                        forceSurface: true,
                                       ),
                                       slider(
                                         '背景浓度',
@@ -2103,160 +1758,522 @@ class _StudioState extends ConsumerState<CardStudio> {
                                         0,
                                         48,
                                       ),
-                                      slider(
-                                        '描边',
-                                        'border',
-                                        currentDraft.border,
-                                        0,
-                                        6,
-                                      ),
-                                      slider(
-                                        '投影',
-                                        'shadow',
-                                        currentDraft.shadow,
-                                        0,
-                                        30,
-                                      ),
-                                      slider(
-                                        '内边距',
-                                        'padding',
-                                        currentDraft.padding,
-                                        .2,
-                                        2,
-                                      ),
-                                      slider(
-                                        '标题区高度',
-                                        'heading',
-                                        currentDraft.heading,
-                                        0,
-                                        18,
-                                      ),
-                                      slider(
-                                        '作业间距',
-                                        'gap',
-                                        currentDraft.gap,
-                                        0,
-                                        3,
-                                      ),
                                       toggle(
-                                        '顶端色条',
-                                        'stripe',
-                                        currentDraft.stripe,
+                                        '文字自动避让贴纸',
+                                        'reserveSpace',
+                                        currentDraft.reserveSpace,
                                       ),
-                                      toggle(
-                                        '作业分隔线',
-                                        'divider',
-                                        currentDraft.divider,
-                                      ),
-                                    ] else ...[
-                                      DropdownButton<CardPart>(
-                                        isExpanded: true,
-                                        value: p,
-                                        items: [
-                                          for (final part
-                                              in CardPart.values.where(
-                                                (v) => v != CardPart.sticker,
-                                              ))
-                                            DropdownMenuItem(
-                                              value: part,
-                                              child: Text(part.label),
-                                            ),
-                                        ],
-                                        onChanged: (v) =>
-                                            selectPart(v, forceToggle: false),
-                                      ),
-                                      toggle(
-                                        '显示${p.label}',
-                                        'visible',
-                                        s.visible,
-                                      ),
-                                      if (p == CardPart.caption)
-                                        TextField(
-                                          controller: caption,
-                                          maxLength: 40,
-                                          onChanged: (v) => _updateDraftFast(
-                                            draft.change('caption', v),
-                                          ),
-                                          decoration: const InputDecoration(
-                                            labelText: '自定文字',
-                                          ),
-                                        ),
-                                      slider('水平位置', 'x', s.x, 0, 1),
-                                      slider('垂直位置', 'y', s.y, 0, 16),
-                                      slider('宽度', 'width', s.width, .05, 1),
-                                      slider('大小', 'size', s.size, .5, 6),
-                                      slider(
-                                        '旋转',
-                                        'rotation',
-                                        s.rotation,
-                                        -180,
-                                        180,
-                                      ),
-                                      slider(
-                                        '不透明度',
-                                        'opacity',
-                                        s.opacity,
-                                        .1,
-                                        1,
-                                      ),
-                                      slider(
-                                        '图层顺序',
-                                        'layer',
-                                        s.layer.toDouble(),
-                                        0,
-                                        12,
-                                      ),
-                                      if (p != CardPart.sticker)
-                                        colors('颜色', 'color', s.color),
-                                      if (p != CardPart.icon &&
-                                          p != CardPart.sticker) ...[
-                                        toggle('粗体', 'bold', s.bold),
-                                        SegmentedButton<int>(
-                                          segments: const [
-                                            ButtonSegment(
-                                              value: 0,
-                                              label: Text('左对齐'),
-                                            ),
-                                            ButtonSegment(
-                                              value: 2,
-                                              label: Text('居中'),
-                                            ),
-                                            ButtonSegment(
-                                              value: 1,
-                                              label: Text('右对齐'),
-                                            ),
-                                          ],
-                                          selected: {s.align},
-                                          onSelectionChanged: (v) =>
-                                              change('align', v.first),
-                                        ),
-                                      ],
-                                      TextButton(
-                                        onPressed: () => setState(() {
-                                          for (final e in PartStyle.read(
-                                            p,
-                                            null,
-                                          ).toJson().entries) {
-                                            draft = draft.change(
-                                              e.key,
-                                              e.value,
-                                              part: p,
-                                            );
-                                          }
-                                        }),
-                                        child: const Text('重置此元素'),
-                                      ),
+                                      const SizedBox(height: 8),
+                                      galleryChild!,
                                     ],
+                                  ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Zone 1: Far-left Canva Tool Rail
+                          _buildLeftRail(t),
+                          const SizedBox(width: 10),
+
+                          // Zone 2: Collapsible Tool Drawer (Add Elements / Stickers / Background / Layers)
+                          if (showDrawer) ...[
+                            _buildLeftDrawer(t, sharedGallery),
+                            const SizedBox(width: 12),
+                          ],
+
+                          // Zone 3: Interactive Artboard Canvas Stage
+                          Expanded(
+                            flex: showDrawer ? 12 : 13,
+                            child: Container(
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                color: t.surfaceContainer,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: t.outlineVariant.withValues(
+                                    alpha: 0.65,
+                                  ),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Text(
+                                        examples ? '示例' : '当前作业',
+                                        style: TextStyle(
+                                          color: t.onSurfaceVariant,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      if (real.isNotEmpty)
+                                        TextButton(
+                                          onPressed: () =>
+                                              setState(() => sample = !sample),
+                                          child: Text(
+                                            sample ? '使用当前作业' : '查看示例',
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  Expanded(
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.translucent,
+                                      onTap: () => selectPart(null),
+                                      child: Align(
+                                        alignment: Alignment.topCenter,
+                                        child: ScrollConfiguration(
+                                          behavior: ScrollConfiguration.of(
+                                            context,
+                                          ).copyWith(dragDevices: const {}),
+                                          child: SingleChildScrollView(
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 18,
+                                            ),
+                                            child: RepaintBoundary(
+                                              child: ValueListenableBuilder<CardStyle>(
+                                                valueListenable: _draftNotifier,
+                                                builder:
+                                                    (
+                                                      context,
+                                                      currentDraft,
+                                                      _,
+                                                    ) => DesignedCard(
+                                                      style: currentDraft,
+                                                      subject: subject,
+                                                      font: 17,
+                                                      theme: spec,
+                                                      selected: p,
+                                                      selectedParts:
+                                                          _selectedParts,
+                                                      stickerIndex:
+                                                          stickerIndex,
+                                                      onStickerSelect:
+                                                          selectSticker,
+                                                      onStickerChange:
+                                                          changeSticker,
+                                                      onTransform:
+                                                          (part, key, value) =>
+                                                              _updateDraftFast(
+                                                                draft.change(
+                                                                  key,
+                                                                  value,
+                                                                  part: part,
+                                                                ),
+                                                              ),
+                                                      items: previewItems,
+                                                      onSelect: selectPart,
+                                                      onPlace: (part, x, y, width) {
+                                                        if (_isMultiParts &&
+                                                            _selectedParts
+                                                                .contains(
+                                                                  part,
+                                                                )) {
+                                                          final orig = draft
+                                                              .elements[part]!;
+                                                          final dx = x - orig.x;
+                                                          final dy = y - orig.y;
+                                                          var next = draft;
+                                                          for (final member
+                                                              in _selectedParts) {
+                                                            final cur = next
+                                                                .elements[member]!;
+                                                            next = next.placePart(
+                                                              member,
+                                                              x: cur.x + dx,
+                                                              y: cur.y + dy,
+                                                              width:
+                                                                  member == part
+                                                                  ? width
+                                                                  : cur.width,
+                                                            );
+                                                          }
+                                                          _updateDraftFast(
+                                                            next,
+                                                          );
+                                                        } else {
+                                                          _updateDraftFast(
+                                                            draft.placePart(
+                                                              part,
+                                                              x: x,
+                                                              y: y,
+                                                              width: width,
+                                                            ),
+                                                          );
+                                                        }
+                                                      },
+                                                    ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (readabilityEnabled)
+                                    ValueListenableBuilder<CardStyle>(
+                                      valueListenable: _draftNotifier,
+                                      builder: (context, currentDraft, _) =>
+                                          _buildReadabilityBanner(
+                                            t,
+                                            currentDraft,
+                                            spec,
+                                          ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+
+                          // Zone 4: Right Contextual Properties Inspector
+                          Expanded(
+                            flex: 8,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SegmentedButton<int>(
+                                  showSelectedIcon: false,
+                                  segments: const [
+                                    ButtonSegment(value: 0, label: Text('外观')),
+                                    ButtonSegment(value: 1, label: Text('内容')),
+                                    ButtonSegment(value: 2, label: Text('贴纸')),
                                   ],
-                                );
-                              },
+                                  selected: {
+                                    stickerTab
+                                        ? 2
+                                        : (p == null && !_isMultiParts)
+                                        ? 0
+                                        : 1,
+                                  },
+                                  onSelectionChanged: (v) {
+                                    if (v.first == 2) {
+                                      selectSticker(
+                                        draft.stickers.isEmpty
+                                            ? null
+                                            : draft.stickers.length - 1,
+                                      );
+                                    } else {
+                                      selectPart(
+                                        v.first == 0 ? null : CardPart.title,
+                                        forceToggle: false,
+                                      );
+                                    }
+                                  },
+                                ),
+                                const SizedBox(height: 12),
+                                Expanded(
+                                  child: ValueListenableBuilder<CardStyle>(
+                                    valueListenable: _draftNotifier,
+                                    child: sharedGallery,
+                                    builder:
+                                        (context, currentDraft, galleryChild) {
+                                          final s = currentDraft.elements[p];
+                                          return ListView(
+                                            key: ValueKey(
+                                              stickerTab
+                                                  ? 'stickers'
+                                                  : _isMultiParts
+                                                  ? 'multi-parts'
+                                                  : p?.name ?? 'surface',
+                                            ),
+                                            padding: const EdgeInsets.only(
+                                              right: 8,
+                                            ),
+                                            children: [
+                                              if (stickerTab)
+                                                stickerTools(
+                                                  t,
+                                                  currentDraft,
+                                                  galleryChild!,
+                                                )
+                                              else if (_isMultiParts)
+                                                _buildMultiPartInspector(
+                                                  t,
+                                                  currentDraft,
+                                                )
+                                              else if (p == null ||
+                                                  s == null) ...[
+                                                Wrap(
+                                                  spacing: 8,
+                                                  runSpacing: 6,
+                                                  children: [
+                                                    FilledButton.tonalIcon(
+                                                      onPressed:
+                                                          _openThemeMarket,
+                                                      icon: const Icon(
+                                                        Icons.layers_outlined,
+                                                        size: 18,
+                                                      ),
+                                                      label: Text(
+                                                        spec?.name ?? '主题插画',
+                                                      ),
+                                                    ),
+                                                    OutlinedButton.icon(
+                                                      onPressed: pickImage,
+                                                      icon: const Icon(
+                                                        Icons.image_outlined,
+                                                        size: 18,
+                                                      ),
+                                                      label: const Text('本地图片'),
+                                                    ),
+                                                    if (currentDraft.image !=
+                                                        null)
+                                                      TextButton(
+                                                        onPressed: () =>
+                                                            setState(
+                                                              () => draft =
+                                                                  draft.change(
+                                                                      'texture',
+                                                                      .32,
+                                                                    )
+                                                                    ..image =
+                                                                        null
+                                                                    ..imageFile =
+                                                                        null,
+                                                            ),
+                                                        child: const Text(
+                                                          '移除图片',
+                                                        ),
+                                                      ),
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 8),
+                                                Text(
+                                                  '图片仅保存在本机',
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    color: t.onSurfaceVariant,
+                                                  ),
+                                                ),
+                                                colors(
+                                                  '底色',
+                                                  'fill',
+                                                  currentDraft.fill,
+                                                ),
+                                                colors(
+                                                  '强调色',
+                                                  'accent',
+                                                  currentDraft.accent,
+                                                ),
+                                                slider(
+                                                  '背景浓度',
+                                                  'texture',
+                                                  currentDraft.texture,
+                                                  0,
+                                                  1,
+                                                ),
+                                                slider(
+                                                  '圆角',
+                                                  'radius',
+                                                  currentDraft.radius,
+                                                  0,
+                                                  48,
+                                                ),
+                                                ExpansionTile(
+                                                  tilePadding: EdgeInsets.zero,
+                                                  title: const Text(
+                                                    '边框与排版',
+                                                    style: TextStyle(
+                                                      fontSize: 14,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                    ),
+                                                  ),
+                                                  children: [
+                                                    slider(
+                                                      '描边',
+                                                      'border',
+                                                      currentDraft.border,
+                                                      0,
+                                                      6,
+                                                    ),
+                                                    slider(
+                                                      '投影',
+                                                      'shadow',
+                                                      currentDraft.shadow,
+                                                      0,
+                                                      30,
+                                                    ),
+                                                    slider(
+                                                      '内边距',
+                                                      'padding',
+                                                      currentDraft.padding,
+                                                      .2,
+                                                      2,
+                                                    ),
+                                                    slider(
+                                                      '标题区高度',
+                                                      'heading',
+                                                      currentDraft.heading,
+                                                      0,
+                                                      18,
+                                                    ),
+                                                    slider(
+                                                      '作业间距',
+                                                      'gap',
+                                                      currentDraft.gap,
+                                                      0,
+                                                      3,
+                                                    ),
+                                                    toggle(
+                                                      '顶端色条',
+                                                      'stripe',
+                                                      currentDraft.stripe,
+                                                    ),
+                                                    toggle(
+                                                      '作业分隔线',
+                                                      'divider',
+                                                      currentDraft.divider,
+                                                    ),
+                                                  ],
+                                                ),
+                                              ] else ...[
+                                                DropdownButton<CardPart>(
+                                                  isExpanded: true,
+                                                  value: p,
+                                                  items: [
+                                                    for (final part
+                                                        in CardPart.values
+                                                            .where(
+                                                              (v) =>
+                                                                  v !=
+                                                                  CardPart
+                                                                      .sticker,
+                                                            ))
+                                                      DropdownMenuItem(
+                                                        value: part,
+                                                        child: Text(part.label),
+                                                      ),
+                                                  ],
+                                                  onChanged: (v) => selectPart(
+                                                    v,
+                                                    forceToggle: false,
+                                                  ),
+                                                ),
+                                                toggle(
+                                                  '显示${p.label}',
+                                                  'visible',
+                                                  s.visible,
+                                                ),
+                                                if (p == CardPart.caption)
+                                                  TextField(
+                                                    controller: caption,
+                                                    maxLength: 40,
+                                                    onChanged: (v) =>
+                                                        _updateDraftFast(
+                                                          draft.change(
+                                                            'caption',
+                                                            v,
+                                                          ),
+                                                        ),
+                                                    decoration:
+                                                        const InputDecoration(
+                                                          labelText: '自定文字',
+                                                        ),
+                                                  ),
+                                                slider('水平位置', 'x', s.x, 0, 1),
+                                                slider('垂直位置', 'y', s.y, 0, 16),
+                                                slider(
+                                                  '宽度',
+                                                  'width',
+                                                  s.width,
+                                                  .05,
+                                                  1,
+                                                ),
+                                                slider(
+                                                  '大小',
+                                                  'size',
+                                                  s.size,
+                                                  .5,
+                                                  6,
+                                                ),
+                                                slider(
+                                                  '旋转',
+                                                  'rotation',
+                                                  s.rotation,
+                                                  -180,
+                                                  180,
+                                                ),
+                                                slider(
+                                                  '不透明度',
+                                                  'opacity',
+                                                  s.opacity,
+                                                  .1,
+                                                  1,
+                                                ),
+                                                slider(
+                                                  '图层顺序',
+                                                  'layer',
+                                                  s.layer.toDouble(),
+                                                  0,
+                                                  12,
+                                                ),
+                                                if (p != CardPart.sticker)
+                                                  colors(
+                                                    '颜色',
+                                                    'color',
+                                                    s.color,
+                                                  ),
+                                                if (p != CardPart.icon &&
+                                                    p != CardPart.sticker) ...[
+                                                  toggle('粗体', 'bold', s.bold),
+                                                  SegmentedButton<int>(
+                                                    segments: const [
+                                                      ButtonSegment(
+                                                        value: 0,
+                                                        label: Text('左对齐'),
+                                                      ),
+                                                      ButtonSegment(
+                                                        value: 2,
+                                                        label: Text('居中'),
+                                                      ),
+                                                      ButtonSegment(
+                                                        value: 1,
+                                                        label: Text('右对齐'),
+                                                      ),
+                                                    ],
+                                                    selected: {s.align},
+                                                    onSelectionChanged: (v) =>
+                                                        change(
+                                                          'align',
+                                                          v.first,
+                                                        ),
+                                                  ),
+                                                ],
+                                                TextButton(
+                                                  onPressed: () => setState(() {
+                                                    for (final e
+                                                        in PartStyle.read(
+                                                          p,
+                                                          null,
+                                                        ).toJson().entries) {
+                                                      draft = draft.change(
+                                                        e.key,
+                                                        e.value,
+                                                        part: p,
+                                                      );
+                                                    }
+                                                  }),
+                                                  child: const Text('重置此元素'),
+                                                ),
+                                              ],
+                                            ],
+                                          );
+                                        },
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
               ),
               const SizedBox(height: 12),
 
@@ -2361,11 +2378,14 @@ class _StudioState extends ConsumerState<CardStudio> {
   }) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 8),
     child: Wrap(
-      spacing: 6,
-      runSpacing: 6,
+      spacing: 5,
+      runSpacing: 5,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Text(label),
+        SizedBox(
+          width: 48,
+          child: Text(label, style: const TextStyle(fontSize: 13)),
+        ),
         for (final color in <int?>[
           null,
           0xffffffff,
@@ -2373,7 +2393,6 @@ class _StudioState extends ConsumerState<CardStudio> {
           0xff006d40,
           0xff285ead,
           0xffb45a27,
-          0xffeff9ee,
           0xffe8f3ff,
           0xfffff3ce,
           0xffeae5ff,
@@ -2384,8 +2403,8 @@ class _StudioState extends ConsumerState<CardStudio> {
                 : change(key, color),
             borderRadius: BorderRadius.circular(15),
             child: Container(
-              width: 25,
-              height: 25,
+              width: 23,
+              height: 23,
               decoration: BoxDecoration(
                 color: color == null ? null : Color(color),
                 shape: BoxShape.circle,
@@ -2477,14 +2496,14 @@ class _StudioActionCard extends StatelessWidget {
     final t = ZuoyetieTokens.of(context);
     return Material(
       color: t.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(9),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(9),
         child: Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(9),
             border: Border.all(color: accent.withValues(alpha: 0.28)),
           ),
           child: Row(
@@ -2555,7 +2574,7 @@ class _ElementToggleCard extends StatelessWidget {
     CardPart.detail => Icons.notes_rounded,
     CardPart.lesson => Icons.school_outlined,
     CardPart.due => Icons.schedule_rounded,
-    CardPart.source => Icons.auto_awesome_rounded,
+    CardPart.source => Icons.layers_outlined,
     CardPart.note => Icons.sticky_note_2_outlined,
     CardPart.sticker => Icons.image_outlined,
   };
@@ -2649,10 +2668,10 @@ class _BuiltinStickerGallery extends StatelessWidget {
                 child: Container(
                   width: 60,
                   height: 60,
-                  padding: const EdgeInsets.all(4),
+                  padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    color: b.bgForTheme(themeId),
+                    borderRadius: BorderRadius.circular(9),
+                    color: ZuoyetieTokens.of(context).surfaceContainerLow,
                   ),
                   child: b.sticker(),
                 ),

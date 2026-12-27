@@ -384,7 +384,8 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     final key = event.logicalKey;
 
     // Recovery path even when a plugin replaces the dock and title bar.
-    if (key == LogicalKeyboardKey.comma && HardwareKeyboard.instance.isControlPressed) {
+    if (key == LogicalKeyboardKey.comma &&
+        HardwareKeyboard.instance.isControlPressed) {
       _openSettings(initialTab: 9);
       return KeyEventResult.handled;
     }
@@ -399,7 +400,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
       }
       return KeyEventResult.ignored;
     }
-    if (!ref.read(homeworkControllerProvider).db.prefs.enableKeyboardShortcuts) {
+    if (!ref
+        .read(homeworkControllerProvider)
+        .db
+        .prefs
+        .enableKeyboardShortcuts) {
       return KeyEventResult.ignored;
     }
     if (key == LogicalKeyboardKey.arrowLeft) {
@@ -491,7 +496,14 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
     }
     final tokens = ZuoyetieTokens.of(context);
     final findings =
-        <({SubjectConfig subject, CardStyle style, BubbleThemeSpec? theme, CardReadabilityReport report})>[];
+        <
+          ({
+            SubjectConfig subject,
+            CardStyle style,
+            BubbleThemeSpec? theme,
+            CardReadabilityReport report,
+          })
+        >[];
 
     for (final entry in db.styles.entries) {
       final sub = db.subject(entry.key);
@@ -517,7 +529,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
       }
     }
 
-    if (!mounted || findings.isEmpty) return;
+    if (!mounted ||
+        findings.isEmpty ||
+        !ref.read(homeworkControllerProvider).db.prefs.cardReadabilityCheck) {
+      return;
+    }
     if (ModalRoute.of(context)?.isCurrent != true) return;
 
     await showZuoyetieDialog<void>(
@@ -537,6 +553,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
         onAutoFixAll: () async {
           Navigator.of(dialogCtx).pop();
           final ctrl = ref.read(homeworkControllerProvider.notifier);
+          var changed = 0;
           for (final f in findings) {
             final stats = f.style.image != null && f.style.texture > 0.01
                 ? await CardReadabilityAnalyzer.sampleImageStats(f.style.image)
@@ -548,12 +565,20 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
               bubbleTheme: f.theme,
               imageStats: stats,
             );
+            if (!mounted ||
+                !identical(
+                  ref.read(homeworkControllerProvider).db.styles[f.subject.id],
+                  f.style,
+                )) {
+              continue;
+            }
             await ctrl.saveStyle(f.subject.id, fixed, f.theme?.id);
+            changed++;
           }
           if (mounted) {
             showZuoyetieSnackBar(
               context,
-              '已为 ${findings.length} 张卡片自动优化文字对比度',
+              '已调整 $changed 张卡片的配色',
               icon: Icons.verified_rounded,
             );
           }
@@ -630,7 +655,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
         if (next != null &&
             next != prev &&
             mounted &&
-            ref.read(homeworkControllerProvider).db.prefs.showUndoNotifications) {
+            ref
+                .read(homeworkControllerProvider)
+                .db
+                .prefs
+                .showUndoNotifications) {
           showZuoyetieSnackBar(
             context,
             next.label,
@@ -690,10 +719,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
         : const <CentralAnnouncement>[];
     final topInset = MediaQuery.paddingOf(context).top;
     final topBarOverride = ref.watch(unifiedTopBarOverrideProvider);
+    final titleHeight = topBarOverride == null
+        ? AppConstants.titleBarHeight
+        : 56.0;
     final boardTopOffset =
-        topInset +
-        AppConstants.titleBarHeight +
-        (activeAnnouncements.isNotEmpty ? 44.0 : 0.0);
+        topInset + titleHeight + (activeAnnouncements.isNotEmpty ? 44.0 : 0.0);
 
     return Focus(
       focusNode: _shortcutFocus,
@@ -773,21 +803,22 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                                       onOpenOverview: _openOverview,
                                       pluginBoardCards: pluginState.boardCards,
                                       pluginController: pluginCtrl,
-                                      onPluginAction: (
-                                        plugin,
-                                        actionId,
-                                        params, {
-                                        String? modalTitle,
-                                        PluginUiNode? modalBody,
-                                      }) => unawaited(
-                                        _dispatchPluginAction(
-                                          plugin,
-                                          actionId,
-                                          params,
-                                          modalTitle: modalTitle,
-                                          modalBody: modalBody,
-                                        ),
-                                      ),
+                                      onPluginAction:
+                                          (
+                                            plugin,
+                                            actionId,
+                                            params, {
+                                            String? modalTitle,
+                                            PluginUiNode? modalBody,
+                                          }) => unawaited(
+                                            _dispatchPluginAction(
+                                              plugin,
+                                              actionId,
+                                              params,
+                                              modalTitle: modalTitle,
+                                              modalBody: modalBody,
+                                            ),
+                                          ),
                                     ),
                               ),
                             ),
@@ -816,7 +847,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                   target: 'titleBar',
                   fallback: topBarOverride != null
                       ? SizedBox(
-                          height: AppConstants.titleBarHeight,
+                          height: titleHeight,
                           child: topBarOverride(context),
                         )
                       : kIsWeb
@@ -919,7 +950,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
             // Top Central Control Announcement Marquee Bar
             if (activeAnnouncements.isNotEmpty)
               Positioned(
-                top: topInset + AppConstants.titleBarHeight,
+                top: topInset + titleHeight,
                 left: 0,
                 right: 0,
                 child: CentralAnnouncementMarqueeBar(
@@ -1025,199 +1056,199 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                   fallback: ValueListenableBuilder<double?>(
                     valueListenable: _draggingScale,
                     builder: (context, dragScale, _) => BottomDock(
-                    fabKey: _fabKey,
-                    mode: hwState.mode,
-                    checkinEditing: _checkinEditing,
-                    onToggleCheckinEdit: () =>
-                        setState(() => _checkinEditing = !_checkinEditing),
-                    onCopyCheckinSummary: () {
-                      final text = buildCheckinSummaryText(
-                        hwState.db,
-                        hwState.activeDate,
-                      );
-                      Clipboard.setData(ClipboardData(text: text));
-                      showZuoyetieSnackBar(
-                        context,
-                        '已复制当日作业提交情况到剪贴板',
-                        icon: Icons.check_circle_outline_rounded,
-                      );
-                    },
-                    onChangeMode: (nextMode) {
-                      setState(() {
-                        _ringOpen = false;
-                        _zoomPopoverOpen = false;
-                        _checkinEditing = false;
-                      });
-                      hwCtrl.setMode(nextMode);
-                    },
-                    activeDate: hwState.activeDate,
-                    themeId: hwState.db.prefs.theme,
-                    zoomPreviewScale: dragScale ?? committedScale,
-                    syncStatus: hwState.syncStatus,
-                    syncStatusText: hwState.syncStatusText,
-                    dockNotice: hwState.dockNotice,
-                    aiLabPhase: aiLabPhase,
-                    ringOpen: _ringOpen,
-                    zoomPopoverOpen: _zoomPopoverOpen,
-                    isFullScreen: shellState.isFullScreen,
-                    onPrevDay: () => hwCtrl.shiftDate(-1),
-                    onTodayOrCal: () {
-                      if (hwState.isCheckinMode) {
-                        final def = ZuoyetieDateUtils.defaultCheckinDateKey();
-                        if (hwState.activeDate == def) {
+                      fabKey: _fabKey,
+                      mode: hwState.mode,
+                      checkinEditing: _checkinEditing,
+                      onToggleCheckinEdit: () =>
+                          setState(() => _checkinEditing = !_checkinEditing),
+                      onCopyCheckinSummary: () {
+                        final text = buildCheckinSummaryText(
+                          hwState.db,
+                          hwState.activeDate,
+                        );
+                        Clipboard.setData(ClipboardData(text: text));
+                        showZuoyetieSnackBar(
+                          context,
+                          '已复制当日作业提交情况到剪贴板',
+                          icon: Icons.check_circle_outline_rounded,
+                        );
+                      },
+                      onChangeMode: (nextMode) {
+                        setState(() {
+                          _ringOpen = false;
+                          _zoomPopoverOpen = false;
+                          _checkinEditing = false;
+                        });
+                        hwCtrl.setMode(nextMode);
+                      },
+                      activeDate: hwState.activeDate,
+                      themeId: hwState.db.prefs.theme,
+                      zoomPreviewScale: dragScale ?? committedScale,
+                      syncStatus: hwState.syncStatus,
+                      syncStatusText: hwState.syncStatusText,
+                      dockNotice: hwState.dockNotice,
+                      aiLabPhase: aiLabPhase,
+                      ringOpen: _ringOpen,
+                      zoomPopoverOpen: _zoomPopoverOpen,
+                      isFullScreen: shellState.isFullScreen,
+                      onPrevDay: () => hwCtrl.shiftDate(-1),
+                      onTodayOrCal: () {
+                        if (hwState.isCheckinMode) {
+                          final def = ZuoyetieDateUtils.defaultCheckinDateKey();
+                          if (hwState.activeDate == def) {
+                            _openCalendar();
+                          } else {
+                            hwCtrl.goDefaultCheckinDate();
+                          }
+                        } else if (hwState.isViewingToday) {
                           _openCalendar();
                         } else {
-                          hwCtrl.goDefaultCheckinDate();
+                          hwCtrl.goToday();
                         }
-                      } else if (hwState.isViewingToday) {
-                        _openCalendar();
-                      } else {
-                        hwCtrl.goToday();
-                      }
-                    },
-                    onNextDay: () => hwCtrl.shiftDate(1),
-                    onOpenCalendar: _openCalendar,
-                    readOnly: _locked,
-                    onOpenSyncSettings:
-                        (kIsWeb || ref.read(externalSyncHookProvider) != null)
-                        ? _access
-                        : () => _openSettings(
-                            initialTab: centralCfg.isManagedDevice ? 10 : 2,
-                          ),
-                    onOpenAiLab: () {
-                      if (centralCfg.isActive &&
-                          !centralCfg.effectivePolicy.allowAiLab) {
-                        showZuoyetieSnackBar(
-                          context,
-                          '学校集控策略已禁用全天课堂 AI 识别',
-                          isError: true,
-                        );
-                        return;
-                      }
-                      _openAiLab();
-                    },
-                    onCopyYesterday: _copyYesterday,
-                    onClearDay: () async {
-                      if (centralCfg.isActive &&
-                          !centralCfg.effectivePolicy.allowClearDay) {
-                        showZuoyetieSnackBar(
-                          context,
-                          '学校集控策略已禁止一键清空当日作业',
-                          isError: true,
-                        );
-                        return;
-                      }
-                      if (hwState.activeTotalCount <= 0) return;
-                      final needConfirm =
-                          hwState.db.prefs.confirmBeforeClearDay;
-                      if (!needConfirm ||
-                          await confirmAction(
+                      },
+                      onNextDay: () => hwCtrl.shiftDate(1),
+                      onOpenCalendar: _openCalendar,
+                      readOnly: _locked,
+                      onOpenSyncSettings:
+                          (kIsWeb || ref.read(externalSyncHookProvider) != null)
+                          ? _access
+                          : () => _openSettings(
+                              initialTab: centralCfg.isManagedDevice ? 10 : 2,
+                            ),
+                      onOpenAiLab: () {
+                        if (centralCfg.isActive &&
+                            !centralCfg.effectivePolicy.allowAiLab) {
+                          showZuoyetieSnackBar(
                             context,
-                            '清空当日作业？',
-                            '将移除 ${hwState.activeDate} 的 ${hwState.activeTotalCount} 条作业。',
-                            '清空',
-                          )) {
-                        await hwCtrl.clearCurrentDay();
-                      }
-                    },
-                    onToggleZoomPopover: () {
-                      if (centralCfg.isActive &&
-                          centralCfg.effectivePolicy.lockScale) {
-                        showZuoyetieSnackBar(context, '字号缩放已由集控锁定');
-                        return;
-                      }
-                      setState(() => _zoomPopoverOpen = !_zoomPopoverOpen);
-                    },
-                    onZoomPreviewChanged: (v) => _draggingScale.value = v,
-                    onZoomCommitted: (v) {
-                      _draggingScale.value = null;
-                      unawaited(hwCtrl.setZoomScale(v));
-                    },
-                    onCycleTheme: () {
-                      if (centralCfg.isActive &&
-                          centralCfg.effectivePolicy.lockTheme) {
-                        showZuoyetieSnackBar(context, '界面主题已由集控锁定');
-                        return;
-                      }
-                      unawaited(selectThemeWithHooks(context, ref));
-                    },
-                    onOpenSettings: () => _openSettings(initialTab: 0),
-                    onOpenSeatSettings: () => _openSettings(initialTab: 8),
-                    showWindowTools: kIsWeb || shellState.isDesktopSupported,
-                    showMobileAccess:
-                        !kIsWeb &&
-                        centralCfg.isManagedDevice &&
-                        centralCfg.classId.isNotEmpty,
-                    onOpenMobileAccess: _openMobileAccessQr,
-                    onToggleFullScreen: shellCtrl.toggleFullScreen,
-                    onOpenOverview: _openOverview,
-                    onToggleMiniMode: () {
-                      if (centralCfg.isActive &&
-                          !centralCfg.effectivePolicy.allowMiniMode) {
-                        showZuoyetieSnackBar(context, '小窗模式已由集控禁用');
-                        return;
-                      }
-                      unawaited(shellCtrl.toggleMiniMode());
-                    },
-                    onOpenAiSettings: kIsWeb
-                        ? _access
-                        : () => _openSettings(initialTab: 7),
-                    onToggleRing: _toggleRing,
-                    pluginPages: pluginState.dockPages,
-                    activePluginPageKey: pluginState.activePageKey,
-                    onSelectPluginPage: (pageKey) {
-                      setState(() {
-                        _ringOpen = false;
-                        _zoomPopoverOpen = false;
-                        _checkinEditing = false;
-                      });
-                      pluginCtrl.openPage(pageKey);
-                    },
-                    pluginButtons: pluginState.dockButtons,
-                    onTapPluginButton: (entry) => unawaited(
-                      _dispatchPluginAction(
-                        entry.plugin,
-                        entry.button.actionId,
-                        entry.button.actionParams,
-                        modalTitle: entry.button.modalTitle,
-                        modalBody: entry.button.modalBody,
-                      ),
-                    ),
-                    pluginCapsules: <ResolvedDockCapsule>[
-                      for (final cap in pluginState.dockCapsules)
-                        ResolvedDockCapsule(
-                          entry: cap,
-                          title: pluginCtrl.resolveTemplate(
-                            cap.capsule.title,
-                            plugin: cap.plugin,
-                            db: hwState.db,
-                            activeDate: hwState.activeDate,
-                          ),
-                          subtitle: pluginCtrl.resolveTemplate(
-                            cap.capsule.subtitle,
-                            plugin: cap.plugin,
-                            db: hwState.db,
-                            activeDate: hwState.activeDate,
-                          ),
-                        ),
-                    ],
-                    onTapPluginCapsule: (cap) {
-                      final spec = cap.entry.capsule;
-                      final action = spec.actionId;
-                      if (action == null || action.isEmpty) return;
-                      unawaited(
+                            '学校集控策略已禁用全天课堂 AI 识别',
+                            isError: true,
+                          );
+                          return;
+                        }
+                        _openAiLab();
+                      },
+                      onCopyYesterday: _copyYesterday,
+                      onClearDay: () async {
+                        if (centralCfg.isActive &&
+                            !centralCfg.effectivePolicy.allowClearDay) {
+                          showZuoyetieSnackBar(
+                            context,
+                            '学校集控策略已禁止一键清空当日作业',
+                            isError: true,
+                          );
+                          return;
+                        }
+                        if (hwState.activeTotalCount <= 0) return;
+                        final needConfirm =
+                            hwState.db.prefs.confirmBeforeClearDay;
+                        if (!needConfirm ||
+                            await confirmAction(
+                              context,
+                              '清空当日作业？',
+                              '将移除 ${hwState.activeDate} 的 ${hwState.activeTotalCount} 条作业。',
+                              '清空',
+                            )) {
+                          await hwCtrl.clearCurrentDay();
+                        }
+                      },
+                      onToggleZoomPopover: () {
+                        if (centralCfg.isActive &&
+                            centralCfg.effectivePolicy.lockScale) {
+                          showZuoyetieSnackBar(context, '字号缩放已由集控锁定');
+                          return;
+                        }
+                        setState(() => _zoomPopoverOpen = !_zoomPopoverOpen);
+                      },
+                      onZoomPreviewChanged: (v) => _draggingScale.value = v,
+                      onZoomCommitted: (v) {
+                        _draggingScale.value = null;
+                        unawaited(hwCtrl.setZoomScale(v));
+                      },
+                      onCycleTheme: () {
+                        if (centralCfg.isActive &&
+                            centralCfg.effectivePolicy.lockTheme) {
+                          showZuoyetieSnackBar(context, '界面主题已由集控锁定');
+                          return;
+                        }
+                        unawaited(selectThemeWithHooks(context, ref));
+                      },
+                      onOpenSettings: () => _openSettings(initialTab: 0),
+                      onOpenSeatSettings: () => _openSettings(initialTab: 8),
+                      showWindowTools: kIsWeb || shellState.isDesktopSupported,
+                      showMobileAccess:
+                          !kIsWeb &&
+                          centralCfg.isManagedDevice &&
+                          centralCfg.classId.isNotEmpty,
+                      onOpenMobileAccess: _openMobileAccessQr,
+                      onToggleFullScreen: shellCtrl.toggleFullScreen,
+                      onOpenOverview: _openOverview,
+                      onToggleMiniMode: () {
+                        if (centralCfg.isActive &&
+                            !centralCfg.effectivePolicy.allowMiniMode) {
+                          showZuoyetieSnackBar(context, '小窗模式已由集控禁用');
+                          return;
+                        }
+                        unawaited(shellCtrl.toggleMiniMode());
+                      },
+                      onOpenAiSettings: kIsWeb
+                          ? _access
+                          : () => _openSettings(initialTab: 7),
+                      onToggleRing: _toggleRing,
+                      pluginPages: pluginState.dockPages,
+                      activePluginPageKey: pluginState.activePageKey,
+                      onSelectPluginPage: (pageKey) {
+                        setState(() {
+                          _ringOpen = false;
+                          _zoomPopoverOpen = false;
+                          _checkinEditing = false;
+                        });
+                        pluginCtrl.openPage(pageKey);
+                      },
+                      pluginButtons: pluginState.dockButtons,
+                      onTapPluginButton: (entry) => unawaited(
                         _dispatchPluginAction(
-                          cap.entry.plugin,
-                          action,
-                          spec.actionParams,
-                          modalTitle: spec.modalTitle,
-                          modalBody: spec.modalBody,
+                          entry.plugin,
+                          entry.button.actionId,
+                          entry.button.actionParams,
+                          modalTitle: entry.button.modalTitle,
+                          modalBody: entry.button.modalBody,
                         ),
-                      );
-                    },
+                      ),
+                      pluginCapsules: <ResolvedDockCapsule>[
+                        for (final cap in pluginState.dockCapsules)
+                          ResolvedDockCapsule(
+                            entry: cap,
+                            title: pluginCtrl.resolveTemplate(
+                              cap.capsule.title,
+                              plugin: cap.plugin,
+                              db: hwState.db,
+                              activeDate: hwState.activeDate,
+                            ),
+                            subtitle: pluginCtrl.resolveTemplate(
+                              cap.capsule.subtitle,
+                              plugin: cap.plugin,
+                              db: hwState.db,
+                              activeDate: hwState.activeDate,
+                            ),
+                          ),
+                      ],
+                      onTapPluginCapsule: (cap) {
+                        final spec = cap.entry.capsule;
+                        final action = spec.actionId;
+                        if (action == null || action.isEmpty) return;
+                        unawaited(
+                          _dispatchPluginAction(
+                            cap.entry.plugin,
+                            action,
+                            spec.actionParams,
+                            modalTitle: spec.modalTitle,
+                            modalBody: spec.modalBody,
+                          ),
+                        );
+                      },
+                    ),
                   ),
                 ),
-              ),
               ),
             ),
           ],
@@ -1329,163 +1360,82 @@ class _LegacyCardReadabilityDialog extends StatelessWidget {
     final t = ZuoyetieTokens.of(context);
     return Dialog(
       key: const ValueKey('legacy-readability-dialog'),
-      insetPadding: const EdgeInsets.all(24),
+      insetPadding: const EdgeInsets.all(16),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 540, maxHeight: 560),
+        constraints: const BoxConstraints(maxWidth: 476, maxHeight: 520),
         child: Padding(
-          padding: const EdgeInsets.all(22),
+          padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFD98A1B).withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.contrast_rounded,
-                      color: Color(0xFFB56E0C),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          '部分已保存卡片可读性偏低',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            color: t.onSurface,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '检测到 ${findings.length} 张旧卡片文字与背景对比度不足，教室后排观看可能较吃力，建议适当调整配色或背景浓度。',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: t.onSurfaceVariant,
-                            height: 1.4,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+            children: [
+              Text(
+                '${findings.length} 张卡片的文字对比度偏低',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: t.onSurface,
+                ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               Flexible(
                 child: ListView.separated(
                   shrinkWrap: true,
                   itemCount: findings.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, idx) {
-                    final f = findings[idx];
-                    final reason = f.report.issues.isNotEmpty
-                        ? f.report.issues.first.message
-                        : f.report.contrastSummary;
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: t.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: t.outlineVariant.withValues(alpha: 0.6),
+                  separatorBuilder: (_, _) => Divider(
+                    height: 1,
+                    color: t.outlineVariant.withValues(alpha: 0.45),
+                  ),
+                  itemBuilder: (_, i) {
+                    final item = findings[i];
+                    final issue = item.report.issues.firstOrNull;
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        item.subject.name,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                      child: Row(
-                        children: <Widget>[
-                          CircleAvatar(
-                            radius: 17,
-                            backgroundColor: t
-                                .accent(f.subject)
-                                .withValues(alpha: 0.14),
-                            child: Icon(
-                              f.subject.icon,
-                              size: 18,
-                              color: t.subjectIconForeground(
-                                t.accent(f.subject),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Row(
-                                  children: <Widget>[
-                                    Text(
-                                      f.subject.name,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w800,
-                                        color: t.onSurface,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      f.report.contrastSummary,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: t.error,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  reason,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: t.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton(
-                            onPressed: () => onOpenStudio(f.subject),
-                            child: const Text('去调整'),
-                          ),
-                        ],
+                      subtitle: Text(
+                        issue == null
+                            ? item.report.contrastSummary
+                            : '${issue.label}  ${issue.contrastRatio.toStringAsFixed(1)}∶1   建议 ${issue.requiredRatio.toStringAsFixed(1)}∶1',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: t.onSurfaceVariant,
+                        ),
+                      ),
+                      trailing: TextButton(
+                        onPressed: () => onOpenStudio(item.subject),
+                        child: const Text('编辑'),
                       ),
                     );
                   },
                 ),
               ),
-              const SizedBox(height: 16),
-              Row(
-                children: <Widget>[
+              const SizedBox(height: 18),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                children: [
                   TextButton(
                     key: const ValueKey('legacy-readability-disable-btn'),
                     onPressed: onDisableCheck,
-                    child: const Text('关闭此检查'),
+                    child: Text(
+                      '关闭检查',
+                      style: TextStyle(color: t.onSurfaceVariant),
+                    ),
                   ),
-                  const Spacer(),
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('暂不调整'),
+                    child: const Text('稍后'),
                   ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
+                  FilledButton(
                     key: const ValueKey('legacy-readability-autofix-all-btn'),
                     onPressed: onAutoFixAll,
-                    icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
-                    label: const Text('一键优化全部'),
+                    child: const Text('全部调整'),
                   ),
                 ],
               ),

@@ -70,8 +70,7 @@ class HomeworkBoard extends StatelessWidget {
       activeDate: activeDate,
       fontPx: fontPx,
       onDispatchAction:
-          onPluginAction ??
-          (_, _, _, {String? modalTitle, modalBody}) {},
+          onPluginAction ?? (_, _, _, {String? modalTitle, modalBody}) {},
     );
   }
 
@@ -107,18 +106,17 @@ class HomeworkBoard extends StatelessWidget {
       hot: hotSubjectId,
       extraCards: <Widget>[
         for (final entry in activePluginCards)
-          _buildPluginCardWidget(entry, (18.0 * previewScale).clamp(13.0, 28.0)),
+          _buildPluginCardWidget(
+            entry,
+            (18.0 * previewScale).clamp(13.0, 28.0),
+          ),
       ],
       suggestion:
           db.prefs.showAiOrder &&
               order != null &&
               dayMap.length <= 5 &&
               db.totalCountForDate(activeDate) >= 2
-          ? _AiOrderSuggestionCard(
-              order: order,
-              fontPx: 18,
-              compact: false,
-            )
+          ? _AiOrderSuggestionCard(order: order, fontPx: 18, compact: false)
           : null,
       empty: Column(
         mainAxisSize: MainAxisSize.min,
@@ -214,7 +212,8 @@ class HomeworkBoard extends StatelessWidget {
         fallback: _EmptyBoardHero(
           db: db,
           activeDate: activeDate,
-          readOnly: readOnly || (kIsWeb && !db.sync.enabled && !db.control.isActive),
+          readOnly:
+              readOnly || (kIsWeb && !db.sync.enabled && !db.control.isActive),
           onOpenSubject: onOpenSubject,
           onOpenRingPicker: onOpenRingPicker,
           onCopyYesterday: onCopyYesterday,
@@ -306,6 +305,9 @@ class HomeworkBoard extends StatelessWidget {
                   items: metric.items,
                   fontPx: mobileFontPx,
                   style: db.styles[metric.subjectId],
+                  managedStyle:
+                      db.control.isActive &&
+                      db.control.effectivePolicy.cardStylePreset.isNotEmpty,
                   bgConfig: db.cardBg[metric.subjectId],
                   isHot: hotSubjectId == metric.subjectId,
                   showStickers: db.prefs.showCardStickers,
@@ -334,6 +336,72 @@ class HomeworkBoard extends StatelessWidget {
           );
         }
 
+        if (kIsWeb) {
+          return ListView(
+            key: const ValueKey('board-content-frame'),
+            padding: const EdgeInsets.fromLTRB(
+              24,
+              20,
+              24,
+              AppConstants.dockHeight + 40,
+            ),
+            children: [
+              Text(
+                ZuoyetieDateUtils.formatDisplay(activeDate),
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w600,
+                  color: ZuoyetieTokens.of(context).onSurface,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var i = 0; i < layout.columns.length; i++) ...[
+                    if (i > 0) SizedBox(width: gutter),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          for (final metric in layout.columns[i]) ...[
+                            SubjectCard(
+                              subject: db.subject(metric.subjectId)!,
+                              items: metric.items,
+                              fontPx: effectiveFontPx,
+                              style: db.styles[metric.subjectId],
+                              managedStyle:
+                                  db.control.isActive &&
+                                  db
+                                      .control
+                                      .effectivePolicy
+                                      .cardStylePreset
+                                      .isNotEmpty,
+                              bgConfig: db.cardBg[metric.subjectId],
+                              isHot: hotSubjectId == metric.subjectId,
+                              showStickers: db.prefs.showCardStickers,
+                              smartAvoidance: db.prefs.stickerSmartAvoidance,
+                              highlightUrgentDue: db.prefs.highlightUrgentDue,
+                              onTap: () => onOpenSubject(metric.subjectId),
+                            ),
+                            SizedBox(height: gutter),
+                          ],
+                          if (canRenderAiOrder && aiColIdx == i)
+                            _AiOrderSuggestionCard(
+                              order: aiOrder,
+                              fontPx: effectiveFontPx,
+                              compact: compactAiOrder,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              for (final entry in activePluginCards)
+                _buildPluginCardWidget(entry, effectiveFontPx),
+            ],
+          );
+        }
         // Full-height ClassTool column-balance layout:
         // Every column stretches to fill 100% of the board height, and every card
         // receives Expanded(flex: flexWeight) proportional to its content weight.
@@ -358,8 +426,9 @@ class HomeworkBoard extends StatelessWidget {
                         subjectMetrics: layout.columns[c],
                         effectiveFontPx: effectiveFontPx,
                         gutter: gutter,
-                        aiOrder:
-                            canRenderAiOrder && c == aiColIdx ? aiOrder : null,
+                        aiOrder: canRenderAiOrder && c == aiColIdx
+                            ? aiOrder
+                            : null,
                         compactAiOrder: compactAiOrder,
                         pluginCards: <RegisteredBoardCard>[
                           for (
@@ -402,6 +471,9 @@ class HomeworkBoard extends StatelessWidget {
             items: metric.items,
             fontPx: effectiveFontPx,
             style: db.styles[metric.subjectId],
+            managedStyle:
+                db.control.isActive &&
+                db.control.effectivePolicy.cardStylePreset.isNotEmpty,
             bgConfig: db.cardBg[metric.subjectId],
             isHot: hotSubjectId == metric.subjectId,
             showStickers: db.prefs.showCardStickers,

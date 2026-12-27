@@ -27,14 +27,7 @@ import 'subject_settings.dart';
 import 'theme_gallery.dart';
 
 /// Top-level consolidated settings pillars (reduced from 11 flat tabs to 6).
-enum SettingsSection {
-  appearance,
-  classroom,
-  sync,
-  ai,
-  plugins,
-  system,
-}
+enum SettingsSection { appearance, classroom, sync, ai, plugins, system }
 
 class _SectionMeta {
   const _SectionMeta({
@@ -161,7 +154,7 @@ const List<_SearchableSettingItem> _kSettingsSearchIndex =
         subTab: 0,
       ),
       _SearchableSettingItem(
-        title: '卡片可读性检查与旧卡提醒',
+        title: '检查文字对比度并提醒旧卡片',
         subtitle: '设计卡片时实时检测对比度，加载低对比度旧卡片时温和提示',
         keywords: '可读性 对比度 清晰度 检查 提醒 旧卡片 配色 readability contrast',
         icon: Icons.contrast_rounded,
@@ -535,7 +528,9 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     final subTabs = kIsWeb && activeSection == SettingsSection.system
         ? const <String>[]
         : meta.subTabs;
-    final safeSubTab = subTabs.isEmpty ? 0 : _subTab.clamp(0, subTabs.length - 1);
+    final safeSubTab = subTabs.isEmpty
+        ? 0
+        : _subTab.clamp(0, subTabs.length - 1);
 
     final pluginPages = pluginState.settingsPages;
     final activePluginPage = _pluginPageKey != null
@@ -545,17 +540,8 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     final screenW = MediaQuery.sizeOf(context).width;
     final isCompact = screenW < 720;
     final isWide = screenW >= 980;
-    final railWidth = isWide ? 224.0 : 196.0;
+    final railWidth = isWide ? 212.0 : 188.0;
     final isSearching = _searchQuery.trim().isNotEmpty;
-
-    final syncActive = db.control.isManagedDevice || db.sync.enabled;
-    final aiReady =
-        (db.control.isActive &&
-            db.control.aiStatus.enabled &&
-            (db.control.aiStatus.llmReady || db.control.aiStatus.asrReady)) ||
-        db.ai.isReady('llm') ||
-        db.ai.isReady('asr');
-    final enabledPluginCount = pluginState.enabledPlugins.length;
 
     final rightWorkspace = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -566,7 +552,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
             isCompact ? 16 : 24,
             isCompact ? 12 : 18,
             isCompact ? 12 : 16,
-            12,
+            subTabs.length > 1 && !isSearching ? 0 : 12,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -594,22 +580,6 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                             color: t.onSurface,
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          isSearching
-                              ? '点击任意结果即可快速跳转至对应设置位置'
-                              : activePluginPage != null
-                              ? (activePluginPage.page.subtitle.isNotEmpty
-                                    ? activePluginPage.page.subtitle
-                                    : '由插件「${activePluginPage.plugin.name}」提供的专属配置页')
-                              : meta.subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: t.onSurfaceVariant,
-                          ),
-                        ),
                       ],
                     ),
                   ),
@@ -631,7 +601,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     onChanged: (v) => setState(() => _searchQuery = v),
                     style: TextStyle(fontSize: 13, color: t.onSurface),
                     decoration: InputDecoration(
-                      hintText: '搜索设置...',
+                      hintText: '搜索设置',
                       prefixIcon: Icon(
                         Icons.search_rounded,
                         size: 17,
@@ -657,10 +627,11 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     children: <Widget>[
                       for (final item in visibleSections)
                         Padding(
+                          // Horizontal section navigation on phones.
                           padding: const EdgeInsets.only(right: 6),
                           child: ChoiceChip(
                             key: ValueKey<String>(item.navKey),
-                            avatar: Icon(item.icon, size: 16),
+                            showCheckmark: false,
                             label: Text(item.label),
                             selected:
                                 !isSearching &&
@@ -683,30 +654,51 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                   alignment: Alignment.centerLeft,
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
-                    child: SegmentedButton<int>(
+                    child: Row(
                       key: ValueKey<String>(
                         'settings-subtabs-${activeSection.name}',
                       ),
-                      showSelectedIcon: false,
-                      style: const ButtonStyle(
-                        visualDensity: VisualDensity.compact,
-                        padding: WidgetStatePropertyAll(
-                          EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        ),
-                      ),
-                      segments: <ButtonSegment<int>>[
+                      children: [
                         for (var i = 0; i < subTabs.length; i++)
-                          ButtonSegment<int>(
-                            value: i,
-                            label: Text(subTabs[i]),
+                          Padding(
+                            padding: const EdgeInsets.only(right: 22),
+                            child: Semantics(
+                              selected: safeSubTab == i,
+                              button: true,
+                              child: InkWell(
+                                onTap: () => setState(() => _subTab = i),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 9,
+                                    horizontal: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      bottom: BorderSide(
+                                        width: 2,
+                                        color: safeSubTab == i
+                                            ? t.primary
+                                            : Colors.transparent,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    subTabs[i],
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: safeSubTab == i
+                                          ? t.primary
+                                          : t.onSurfaceVariant,
+                                      fontWeight: safeSubTab == i
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                       ],
-                      selected: <int>{safeSubTab},
-                      onSelectionChanged: (next) {
-                        if (next.isNotEmpty) {
-                          setState(() => _subTab = next.first);
-                        }
-                      },
                     ),
                   ),
                 ),
@@ -769,7 +761,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
               decoration: BoxDecoration(
                 color: t.surfaceContainer,
                 borderRadius: const BorderRadius.horizontal(
-                  left: Radius.circular(28),
+                  left: Radius.circular(16),
                 ),
                 border: Border(
                   right: BorderSide(
@@ -780,50 +772,21 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  // Brand Header
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Row(
-                      children: <Widget>[
-                        Image.asset(
-                          'assets/icons/icon64.png',
-                          width: 30,
-                          height: 30,
-                        ),
-                        const SizedBox(width: 9),
-                        Expanded(
-                          child: Text(
-                            '设置',
-                            style: TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w800,
-                              color: t.onSurface,
-                            ),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: t.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            'v${AppConstants.appVersion}',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: t.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ],
+                    padding: const EdgeInsets.only(
+                      left: 10,
+                      bottom: 20,
+                      top: 4,
+                    ),
+                    child: Text(
+                      '设置',
+                      style: TextStyle(
+                        color: t.onSurface,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 21,
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 12),
-
                   // Instant Search Bar
                   SizedBox(
                     height: 38,
@@ -833,7 +796,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                       onChanged: (v) => setState(() => _searchQuery = v),
                       style: TextStyle(fontSize: 13, color: t.onSurface),
                       decoration: InputDecoration(
-                        hintText: '搜索设置...',
+                        hintText: '搜索设置',
                         hintStyle: TextStyle(
                           fontSize: 12.5,
                           color: t.onSurfaceVariant,
@@ -900,17 +863,6 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                                 !isSearching &&
                                 activePluginPage == null &&
                                 activeSection == item.section,
-                            statusDotColor: switch (item.section) {
-                              SettingsSection.sync when syncActive =>
-                                const Color(0xFF2E9E5B),
-                              SettingsSection.ai when aiReady => t.primary,
-                              _ => null,
-                            },
-                            badgeText:
-                                item.section == SettingsSection.plugins &&
-                                    enabledPluginCount > 0
-                                ? '$enabledPluginCount'
-                                : null,
                             onTap: () => _selectSection(
                               item.section,
                               subTab:
@@ -967,56 +919,15 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     ),
                   ),
 
-                  // Subtle Bottom Context Badge
-                  const SizedBox(height: 8),
                   if (db.control.isActive)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: t.primaryContainer.withValues(alpha: 0.5),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: <Widget>[
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFF2E9E5B),
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 7),
-                          Expanded(
-                            child: Text(
-                              db.control.displayServiceTitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: t.onPrimaryContainer,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
                     Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
+                      padding: const EdgeInsets.all(10),
                       child: Text(
-                        '${AppConstants.appName} · 教室大屏看板',
+                        db.control.displayServiceTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           color: t.onSurfaceVariant,
                         ),
                       ),
@@ -1058,11 +969,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(
-              Icons.search_off_rounded,
-              size: 40,
-              color: t.onSurfaceVariant,
-            ),
+            Icon(Icons.search_off_rounded, size: 40, color: t.onSurfaceVariant),
             const SizedBox(height: 10),
             Text(
               '没有找到与「$query」匹配的设置项',
@@ -1107,11 +1014,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                   color: t.primaryContainer.withValues(alpha: 0.65),
                   borderRadius: BorderRadius.circular(11),
                 ),
-                child: Icon(
-                  item.icon,
-                  size: 19,
-                  color: t.onPrimaryContainer,
-                ),
+                child: Icon(item.icon, size: 19, color: t.onPrimaryContainer),
               ),
               title: Text(
                 item.title,
@@ -1276,10 +1179,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
         ),
         SettingsSection.plugins =>
           activePluginPage != null
-              ? PluginSettingsPage(
-                  entry: activePluginPage,
-                  showSubtitle: false,
-                )
+              ? PluginSettingsPage(entry: activePluginPage, showSubtitle: true)
               : const PluginSettingsSection(),
         SettingsSection.system => switch (subTab) {
           1 => _buildDataBackupTab(hwState, t),
@@ -1367,7 +1267,8 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                       TextButton(
                         onPressed: scaleLocked || scalePct == 100
                             ? null
-                            : () => ctrl.setZoomScale(AppConstants.defaultScale),
+                            : () =>
+                                  ctrl.setZoomScale(AppConstants.defaultScale),
                         child: const Text('恢复 100%'),
                       ),
                     ],
@@ -1396,12 +1297,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 horizontal: 16,
                 vertical: 2,
               ),
-              secondary: Icon(Icons.auto_awesome_rounded, color: t.primary),
               title: const Text(
                 '显示 AI 完成顺序建议',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
               ),
-              subtitle: const Text('在看板空余区域展示推荐作业完成顺序'),
               value: db.prefs.showAiOrder,
               onChanged: (v) => unawaited(ctrl.setShowAiOrder(v)),
             ),
@@ -1415,16 +1314,16 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 color: t.primary,
               ),
               title: const Text(
-                '科目卡片样式工坊',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                '科目卡片',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
               ),
-              subtitle: Text(
-                policy?.allowCardStudio == false
-                    ? '集控策略已锁定卡片工坊'
-                    : '自定义各科卡片背景、贴纸与文字排版',
-              ),
+              subtitle: policy?.allowCardStudio == false
+                  ? const Text('由学校管理')
+                  : null,
               trailing: FilledButton.tonal(
-                onPressed: policy?.allowCardStudio == false
+                onPressed:
+                    policy?.allowCardStudio == false ||
+                        policy?.lockCardStyles == true
                     ? null
                     : () => setState(() => _subTab = 1),
                 child: const Text('设计卡片'),
@@ -1444,15 +1343,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 horizontal: 16,
                 vertical: 2,
               ),
-              secondary: Icon(
-                Icons.auto_awesome_mosaic_outlined,
-                color: t.primary,
-              ),
               title: const Text(
-                '显示卡片贴纸与插画',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                '显示贴纸',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
               ),
-              subtitle: const Text('关闭后全局隐藏卡片贴纸装饰，专注纯文字阅读'),
               value: db.prefs.showCardStickers,
               onChanged: (v) => unawaited(
                 ctrl.updatePrefs((p) => p.copyWith(showCardStickers: v)),
@@ -1464,15 +1358,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 horizontal: 16,
                 vertical: 2,
               ),
-              secondary: Icon(
-                Icons.wrap_text_rounded,
-                color: t.primary,
-              ),
               title: const Text(
-                '贴纸自动避让作业文字',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                '文字绕开贴纸',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
               ),
-              subtitle: const Text('仅在贴纸实际高度范围内避让，上下方行保持完整宽度'),
               value: db.prefs.stickerSmartAvoidance,
               onChanged: db.prefs.showCardStickers
                   ? (v) => unawaited(
@@ -1488,12 +1377,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 horizontal: 16,
                 vertical: 2,
               ),
-              secondary: Icon(Icons.contrast_rounded, color: t.primary),
               title: const Text(
                 '卡片可读性检查与旧卡提醒',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
               ),
-              subtitle: const Text('设计卡片时实时检测对比度，加载低对比度旧卡片时提示优化'),
               value: db.prefs.cardReadabilityCheck,
               onChanged: (v) => unawaited(
                 ctrl.updatePrefs((p) => p.copyWith(cardReadabilityCheck: v)),
@@ -1513,12 +1400,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 horizontal: 16,
                 vertical: 2,
               ),
-              secondary: Icon(Icons.animation_rounded, color: t.primary),
               title: const Text(
                 '减弱界面动效',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
               ),
-              subtitle: const Text('减少弹窗与切换动画，老旧教室一体机更省电流畅'),
               value: db.prefs.reduceMotion,
               onChanged: (v) => unawaited(
                 ctrl.updatePrefs((p) => p.copyWith(reduceMotion: v)),
@@ -1531,12 +1416,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                   horizontal: 16,
                   vertical: 2,
                 ),
-                secondary: Icon(Icons.play_circle_outline_rounded, color: t.primary),
                 title: const Text(
                   '启动时显示开屏动画',
-                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
                 ),
-                subtitle: const Text('关闭后启动软件直接进入作业看板'),
                 value: db.prefs.showSplashAnimation,
                 onChanged: (v) => unawaited(
                   ctrl.updatePrefs((p) => p.copyWith(showSplashAnimation: v)),
@@ -1571,12 +1454,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 horizontal: 16,
                 vertical: 2,
               ),
-              secondary: Icon(Icons.playlist_add_rounded, color: t.primary),
               title: const Text(
                 '保存后保持录入窗口打开',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
               ),
-              subtitle: const Text('适合连续录入多条作业，免去重复点击打开窗口'),
               value: db.prefs.keepEditorOpenAfterAdd,
               onChanged: (v) => unawaited(
                 ctrl.updatePrefs((p) => p.copyWith(keepEditorOpenAfterAdd: v)),
@@ -1588,12 +1469,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 horizontal: 16,
                 vertical: 2,
               ),
-              secondary: Icon(Icons.history_rounded, color: t.primary),
               title: const Text(
                 '记住各科最近使用的页码',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
               ),
-              subtitle: const Text('录入同本作业本时快捷续接上次页码'),
               value: db.prefs.rememberRecentPages,
               onChanged: (v) => unawaited(
                 ctrl.updatePrefs((p) => p.copyWith(rememberRecentPages: v)),
@@ -1605,12 +1484,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 horizontal: 16,
                 vertical: 2,
               ),
-              secondary: Icon(Icons.mic_none_rounded, color: t.primary),
               title: const Text(
                 '选科轮盘显示语音录入提示',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
               ),
-              subtitle: const Text('打开选科轮盘时显示语音速录入口引导'),
               value: !db.prefs.hideVoiceTip,
               onChanged: (v) => unawaited(
                 ctrl.updatePrefs((p) => p.copyWith(hideVoiceTip: !v)),
@@ -1630,12 +1507,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 horizontal: 16,
                 vertical: 2,
               ),
-              secondary: Icon(Icons.schedule_rounded, color: t.primary),
               title: const Text(
                 '截止时间紧急配色提醒',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
               ),
-              subtitle: const Text('按今天、晚自习、明天等紧迫度以醒目颜色区分截止时间'),
               value: db.prefs.highlightUrgentDue,
               onChanged: (v) => unawaited(
                 ctrl.updatePrefs((p) => p.copyWith(highlightUrgentDue: v)),
@@ -1647,12 +1522,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 horizontal: 16,
                 vertical: 2,
               ),
-              secondary: Icon(Icons.undo_rounded, color: t.primary),
               title: const Text(
                 '删除或清空后显示撤销提示',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
               ),
-              subtitle: const Text('删除作业后在底部提供 7 秒一键撤销'),
               value: db.prefs.showUndoNotifications,
               onChanged: (v) => unawaited(
                 ctrl.updatePrefs((p) => p.copyWith(showUndoNotifications: v)),
@@ -1664,12 +1537,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 horizontal: 16,
                 vertical: 2,
               ),
-              secondary: Icon(Icons.shield_outlined, color: t.primary),
               title: const Text(
                 '清空当天作业前二次确认',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
               ),
-              subtitle: const Text('防止在教室大屏误触底栏「清空」按钮'),
               value: db.prefs.confirmBeforeClearDay,
               onChanged: (v) => unawaited(
                 ctrl.updatePrefs((p) => p.copyWith(confirmBeforeClearDay: v)),
@@ -1681,12 +1552,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 horizontal: 16,
                 vertical: 2,
               ),
-              secondary: Icon(Icons.campaign_outlined, color: t.primary),
               title: const Text(
                 '显示顶部通知公告横幅',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
               ),
-              subtitle: const Text('接收学校集控下发公告时在看板顶部展示提示条'),
               value: db.prefs.showAnnouncementBar,
               onChanged: (v) => unawaited(
                 ctrl.updatePrefs((p) => p.copyWith(showAnnouncementBar: v)),
@@ -1706,10 +1575,9 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 horizontal: 16,
                 vertical: 2,
               ),
-              secondary: Icon(Icons.keyboard_rounded, color: t.primary),
               title: const Text(
                 '启用看板键盘快捷键',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
               ),
               subtitle: const Text('←/→ 切日期、N 选科、T 回今天、D 换主题、F/F11 全屏、+/- 缩放'),
               value: db.prefs.enableKeyboardShortcuts,
@@ -1723,10 +1591,6 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                   horizontal: 16,
                   vertical: 2,
                 ),
-                secondary: Icon(
-                  Icons.power_settings_new_rounded,
-                  color: t.primary,
-                ),
                 title: Text(
                   autoStartLocked ? '开机自动启动（集控已启用）' : '开机自动启动',
                   style: const TextStyle(
@@ -1734,7 +1598,6 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                subtitle: const Text('登录教室电脑后自动在前台显示作业看板'),
                 value: autoStartLocked || shellState.autoStartEnabled,
                 onChanged: autoStartLocked
                     ? null
@@ -1753,7 +1616,6 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                subtitle: const Text('打开看板时的默认窗口大小'),
                 trailing: DropdownButton<StartupWindow>(
                   value: db.prefs.startupWindow,
                   underline: const SizedBox.shrink(),
@@ -1784,12 +1646,10 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                   horizontal: 16,
                   vertical: 2,
                 ),
-                secondary: Icon(Icons.push_pin_outlined, color: t.primary),
                 title: const Text(
                   '小窗模式默认置顶',
-                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
                 ),
-                subtitle: const Text('切换到小窗时自动悬浮在课件与其他窗口上方'),
                 value: db.prefs.miniAlwaysOnTop,
                 onChanged: (v) => unawaited(
                   ctrl.updatePrefs((p) => p.copyWith(miniAlwaysOnTop: v)),
@@ -1806,7 +1666,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                 ),
                 title: const Text(
                   '小窗置顶模式',
-                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
                 ),
                 subtitle: Text(
                   policy?.allowMiniMode == false
@@ -1990,9 +1850,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      wipeDisabled
-                          ? '集控策略已禁止本机抹掉数据'
-                          : '清空所有日期的作业记录与自定义设置，不可恢复',
+                      wipeDisabled ? '集控策略已禁止本机抹掉数据' : '清空所有日期的作业记录与自定义设置，不可恢复',
                       style: TextStyle(
                         fontSize: 12,
                         color: t.onErrorContainer.withValues(alpha: 0.85),
@@ -2239,18 +2097,17 @@ class _SettingsGroupCard extends StatelessWidget {
           child: Text(
             title,
             style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
               color: t.onSurfaceVariant,
-              letterSpacing: 0.2,
             ),
           ),
         ),
         Material(
           color: t.surfaceContainerLow,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(color: t.outlineVariant.withValues(alpha: 0.55)),
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(color: t.outlineVariant.withValues(alpha: 0.32)),
           ),
           clipBehavior: Clip.antiAlias,
           child: Padding(
@@ -2284,16 +2141,12 @@ class _RailNavItem extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.statusDotColor,
-    this.badgeText,
   });
 
   final IconData icon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
-  final Color? statusDotColor;
-  final String? badgeText;
 
   @override
   Widget build(BuildContext context) {
@@ -2301,8 +2154,10 @@ class _RailNavItem extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 5),
       child: Material(
-        color: selected ? t.primaryContainer : Colors.transparent,
-        borderRadius: BorderRadius.circular(14),
+        color: selected
+            ? t.primary.withValues(alpha: 0.09)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -2313,7 +2168,7 @@ class _RailNavItem extends StatelessWidget {
                 Icon(
                   icon,
                   size: 20,
-                  color: selected ? t.onPrimaryContainer : t.onSurfaceVariant,
+                  color: selected ? t.primary : t.onSurfaceVariant,
                 ),
                 const SizedBox(width: 11),
                 Expanded(
@@ -2323,43 +2178,11 @@ class _RailNavItem extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 14,
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                      color: selected ? t.onPrimaryContainer : t.onSurface,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                      color: selected ? t.primary : t.onSurface,
                     ),
                   ),
                 ),
-                if (statusDotColor != null)
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: statusDotColor,
-                      shape: BoxShape.circle,
-                    ),
-                  )
-                else if (badgeText != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 1.5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? t.primary.withValues(alpha: 0.16)
-                          : t.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      badgeText!,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: selected
-                            ? t.onPrimaryContainer
-                            : t.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
@@ -2404,9 +2227,10 @@ class _NotePresetsSettingsSectionState
       showZuoyetieSnackBar(context, '最多支持 40 个备注快捷词', isError: true);
       return;
     }
-    await ref
-        .read(homeworkControllerProvider.notifier)
-        .setNotePresets(<String>[...current, word]);
+    await ref.read(homeworkControllerProvider.notifier).setNotePresets(<String>[
+      ...current,
+      word,
+    ]);
     if (mounted && _inputCtrl.text.trim() == word) _inputCtrl.clear();
   }
 

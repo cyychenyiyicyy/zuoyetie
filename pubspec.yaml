@@ -2,7 +2,7 @@ name: zuoyetie
 description: >-
   作业帖 — 独立跨平台教室大屏每日作业看板（Flutter 原生架构重构版，支持 Windows 与 Linux 全主流发行版）。
 publish_to: none
-version: 2.0.4+24
+version: 2.0.5+25
 
 environment:
   sdk: ^3.13.0
@@ -60,3 +60,11 @@ flutter:
     - LICENSE
     - PLUGIN-EXCEPTION.md
     - THIRD-PARTY-NOTICES.md
+    - assets/type/NotoSansSC-OFL.txt
+  fonts:
+    - family: Board Sans
+      fonts:
+        - asset: assets/type/ui-regular.ttf
+          weight: 400
+        - asset: assets/type/ui-medium.ttf
+          weight: 500

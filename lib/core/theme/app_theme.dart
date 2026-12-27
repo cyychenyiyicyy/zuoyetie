@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import 'zuoyetie_tokens.dart';
@@ -53,14 +52,14 @@ class AppTheme {
     final baseText =
         (t.isDark ? Typography.whiteMountainView : Typography.blackMountainView)
             .apply(
-              fontFamily: pack.font ?? (kIsWeb ? 'Noto Sans CJK SC' : null),
+              fontFamily: pack.font ?? 'Board Sans',
               fontFamilyFallback: ZuoyetieTokens.cjkFontFallback,
               bodyColor: t.onSurface,
               displayColor: t.onSurface,
             );
 
     final theme = ThemeData(
-      fontFamily: pack.font ?? (kIsWeb ? 'Noto Sans CJK SC' : null),
+      fontFamily: pack.font ?? 'Board Sans',
       useMaterial3: true,
       // Use lightweight ripple instead of InkSparkle fragment shaders so
       // button taps stay instant on software-rendered Linux/UOS and iGPUs.
@@ -88,7 +87,7 @@ class AppTheme {
         ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(
-            pack.number('chrome', 'chipRadius', 13),
+            pack.number('chrome', 'chipRadius', 8),
           ),
         ),
       ),
@@ -96,7 +95,7 @@ class AppTheme {
         style: FilledButton.styleFrom(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(
-              pack.number('chrome', 'buttonRadius', 14),
+              pack.number('chrome', 'buttonRadius', 9),
             ),
           ),
         ),
@@ -116,11 +115,11 @@ class AppTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: t.surfaceContainerHigh,
         surfaceTintColor: Colors.transparent,
-        elevation: 3,
+        elevation: 1,
         shadowColor: Colors.black.withValues(alpha: t.isDark ? 0.34 : 0.10),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(
-            pack.number('chrome', 'dialogRadius', 28),
+            pack.number('chrome', 'dialogRadius', 16),
           ),
           side: BorderSide(
             color: t.outlineVariant.withValues(alpha: t.isDark ? 0.65 : 0.8),

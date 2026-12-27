@@ -207,7 +207,7 @@ class CardReadabilityAnalyzer {
             ? 0.0
             : bubbleTheme != null
             ? 0.93
-            : 0.09,
+            : 0.025,
       ),
       base,
     );
