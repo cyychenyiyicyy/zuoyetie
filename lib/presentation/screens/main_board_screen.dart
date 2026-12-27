@@ -50,6 +50,8 @@ import '../widgets/dialogs/setup_wizard.dart';
 /// Optional top-bar override used by unified Web & Android builds to embed
 /// the class switcher, live sync status, and access controls directly inside
 /// the exact same desktop title bar slot.
+final desktopProjectionProvider = Provider<bool>((ref) => false);
+
 final unifiedTopBarOverrideProvider = Provider<WidgetBuilder?>((ref) => null);
 
 /// Root screen switching seamlessly between Full Board Mode & Compact Mini Mode.
@@ -60,7 +62,22 @@ class MainBoardScreen extends ConsumerStatefulWidget {
   ConsumerState<MainBoardScreen> createState() => _MainBoardScreenState();
 }
 
-class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
+class _MainBoardScreenState extends ConsumerState<MainBoardScreen>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (mounted &&
+        ref.read(homeworkControllerProvider).db.control.isManagedDevice) {
+      ref.read(centralControlControllerProvider.notifier).displayChanged();
+    }
+  }
+
   final GlobalKey _fabKey = GlobalKey();
   final FocusNode _shortcutFocus = FocusNode();
 
@@ -78,6 +95,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _draggingScale.dispose();
     _shortcutFocus.dispose();
     super.dispose();
@@ -372,6 +390,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
   }
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (ref.read(desktopProjectionProvider)) return KeyEventResult.ignored;
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     if (ModalRoute.of(context)?.isCurrent != true) {
       return KeyEventResult.ignored;
@@ -677,7 +696,10 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
         if (mounted) unawaited(markBoardHealthy());
       });
     }
-    if (hwState.loaded && !_setupChecked && !shellState.isMiniMode) {
+    if (hwState.loaded &&
+        !_setupChecked &&
+        !shellState.isMiniMode &&
+        !ref.read(desktopProjectionProvider)) {
       _setupChecked = true;
       if (!ref.read(deviceUsageProvider).finished) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -718,6 +740,10 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
               .toList()
         : const <CentralAnnouncement>[];
     final topInset = MediaQuery.paddingOf(context).top;
+    final projecting = ref.watch(desktopProjectionProvider);
+    final displayLocked = projecting
+        ? centralCfg.effectivePolicy.readOnlyMode
+        : _locked;
     final topBarOverride = ref.watch(unifiedTopBarOverrideProvider);
     final titleHeight = topBarOverride == null
         ? AppConstants.titleBarHeight
@@ -761,7 +787,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                             previewScale: dragScale ?? committedScale,
                             onEditingChanged: (v) =>
                                 setState(() => _checkinEditing = v),
-                            readOnly: _locked,
+                            readOnly: displayLocked,
                             onOpenSeatSettings: () =>
                                 _openSettings(initialTab: 8),
                             onSwitchToBoard: () {
@@ -796,7 +822,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                                       activeDate: hwState.activeDate,
                                       previewScale: dragScale ?? committedScale,
                                       hotSubjectId: hwState.hotSubjectId,
-                                      readOnly: _locked,
+                                      readOnly: displayLocked,
                                       onOpenSubject: _openSubjectEditor,
                                       onOpenRingPicker: _toggleRing,
                                       onCopyYesterday: _copyYesterday,
@@ -850,7 +876,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                           height: titleHeight,
                           child: topBarOverride(context),
                         )
-                      : kIsWeb
+                      : kIsWeb && !projecting
                       ? SizedBox(
                           height: AppConstants.titleBarHeight,
                           child: Row(
@@ -882,7 +908,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                             ],
                           ),
                         )
-                      : !shellState.isDesktopSupported
+                      : !shellState.isDesktopSupported && !projecting
                       ? SizedBox(
                           height: AppConstants.titleBarHeight,
                           child: Row(
@@ -1108,7 +1134,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                       },
                       onNextDay: () => hwCtrl.shiftDate(1),
                       onOpenCalendar: _openCalendar,
-                      readOnly: _locked,
+                      readOnly: displayLocked,
                       onOpenSyncSettings:
                           (kIsWeb || ref.read(externalSyncHookProvider) != null)
                           ? _access
@@ -1175,9 +1201,10 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen> {
                       onOpenSettings: () => _openSettings(initialTab: 0),
                       onOpenSeatSettings: () => _openSettings(initialTab: 8),
                       showWindowTools: kIsWeb || shellState.isDesktopSupported,
+                      projectDesktop: projecting,
                       showMobileAccess:
-                          !kIsWeb &&
-                          centralCfg.isManagedDevice &&
+                          (projecting ||
+                              (!kIsWeb && centralCfg.isManagedDevice)) &&
                           centralCfg.classId.isNotEmpty,
                       onOpenMobileAccess: _openMobileAccessQr,
                       onToggleFullScreen: shellCtrl.toggleFullScreen,
@@ -1358,86 +1385,301 @@ class _LegacyCardReadabilityDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
+    final count = findings.length;
     return Dialog(
       key: const ValueKey('legacy-readability-dialog'),
-      insetPadding: const EdgeInsets.all(16),
+      insetPadding: const EdgeInsets.all(24),
+      clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 476, maxHeight: 520),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '${findings.length} 张卡片的文字对比度偏低',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: t.onSurface,
+        constraints: const BoxConstraints(maxWidth: 472, maxHeight: 560),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 18),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: t.secondaryContainer,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: t.outlineVariant.withValues(alpha: .45),
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.contrast_rounded,
+                      size: 22,
+                      color: t.onSecondaryContainer,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          count == 1 ? '这张卡片在大屏上不够清晰' : '$count 张卡片在大屏上不够清晰',
+                          style: TextStyle(
+                            fontSize: 18,
+                            height: 1.3,
+                            fontWeight: FontWeight.w600,
+                            color: t.onSurface,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '文字和底色太接近，坐在后排可能看不清。点开某一张可以单独调整。',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            height: 1.45,
+                            color: t.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: t.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: t.outlineVariant.withValues(alpha: .72),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: t.isDark ? .20 : .04,
+                        ),
+                        blurRadius: 10,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(15),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      padding: EdgeInsets.zero,
+                      itemCount: count,
+                      separatorBuilder: (_, _) => Divider(
+                        height: 1,
+                        thickness: 1,
+                        indent: 72,
+                        color: t.outlineVariant.withValues(alpha: .55),
+                      ),
+                      itemBuilder: (_, i) {
+                        final item = findings[i];
+                        return _ReadabilityFindingRow(
+                          subject: item.subject,
+                          report: item.report,
+                          onTap: () => onOpenStudio(item.subject),
+                        );
+                      },
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 16),
-              Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: findings.length,
-                  separatorBuilder: (_, _) => Divider(
-                    height: 1,
-                    color: t.outlineVariant.withValues(alpha: 0.45),
-                  ),
-                  itemBuilder: (_, i) {
-                    final item = findings[i];
-                    final issue = item.report.issues.firstOrNull;
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        item.subject.name,
+            ),
+            Divider(
+              height: 1,
+              thickness: 1,
+              color: t.outlineVariant.withValues(alpha: .48),
+            ),
+            ColoredBox(
+              color: t.surfaceContainer.withValues(
+                alpha: t.isDark ? .45 : .60,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 20, 16),
+                child: Row(
+                  children: [
+                    TextButton(
+                      key: const ValueKey('legacy-readability-disable-btn'),
+                      onPressed: onDisableCheck,
+                      style: TextButton.styleFrom(
+                        foregroundColor: t.onSurfaceVariant,
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      child: const Text('不再提醒'),
+                    ),
+                    const Spacer(),
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: t.onSurface,
+                        side: BorderSide(
+                          color: t.outlineVariant.withValues(alpha: .9),
+                        ),
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 18),
+                      ),
+                      child: const Text('稍后'),
+                    ),
+                    const SizedBox(width: 10),
+                    FilledButton(
+                      key: const ValueKey('legacy-readability-autofix-all-btn'),
+                      onPressed: onAutoFixAll,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                      ),
+                      child: Text(
+                        count == 1 ? '自动修正' : '全部自动修正',
                         style: const TextStyle(
-                          fontSize: 15,
+                          fontSize: 14.5,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      subtitle: Text(
-                        issue == null
-                            ? item.report.contrastSummary
-                            : '${issue.label}  ${issue.contrastRatio.toStringAsFixed(1)}∶1   建议 ${issue.requiredRatio.toStringAsFixed(1)}∶1',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: t.onSurfaceVariant,
-                        ),
-                      ),
-                      trailing: TextButton(
-                        onPressed: () => onOpenStudio(item.subject),
-                        child: const Text('编辑'),
-                      ),
-                    );
-                  },
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 18),
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                children: [
-                  TextButton(
-                    key: const ValueKey('legacy-readability-disable-btn'),
-                    onPressed: onDisableCheck,
-                    child: Text(
-                      '关闭检查',
-                      style: TextStyle(color: t.onSurfaceVariant),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One finding: a swatch painted with the card's real background and text
+/// colours, the subject, which part fails and the measured contrast.
+class _ReadabilityFindingRow extends StatelessWidget {
+  const _ReadabilityFindingRow({
+    required this.subject,
+    required this.report,
+    required this.onTap,
+  });
+
+  final SubjectConfig subject;
+  final CardReadabilityReport report;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ZuoyetieTokens.of(context);
+    final issue = report.issues.firstOrNull;
+    final background = report.effectiveBackground.withValues(alpha: 1);
+    final ink =
+        issue?.foreground ??
+        (background.computeLuminance() < .38
+            ? Colors.white
+            : const Color(0xff172620));
+    final ratio = issue?.contrastRatio ?? report.minContrastRatio;
+    final required = issue?.requiredRatio ?? 4.5;
+    final severe = report.level == ReadabilityLevel.poor;
+    final more = report.issues.length - 1;
+    final detail = [
+      issue?.label ?? '文字',
+      '建议至少 ${required.toStringAsFixed(1)} : 1',
+      if (more > 0) '另有 $more 处',
+    ].join(' · ');
+
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: background,
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(color: t.outlineVariant),
+                ),
+                child: Text(
+                  'Aa',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: ink,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: t.accent(subject),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                subject.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: t.onSurface,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          detail,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: t.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('稍后'),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: severe
+                      ? t.errorContainer
+                      : t.tertiaryContainer.withValues(alpha: .85),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '${ratio.toStringAsFixed(1)} : 1',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: severe ? t.onErrorContainer : t.onTertiaryContainer,
                   ),
-                  FilledButton(
-                    key: const ValueKey('legacy-readability-autofix-all-btn'),
-                    onPressed: onAutoFixAll,
-                    child: const Text('全部调整'),
-                  ),
-                ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: t.onSurfaceVariant.withValues(alpha: .8),
               ),
             ],
           ),

@@ -87,7 +87,7 @@ class AppTheme {
         ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(
-            pack.number('chrome', 'chipRadius', 8),
+            pack.number('chrome', 'chipRadius', 13),
           ),
         ),
       ),
@@ -95,7 +95,7 @@ class AppTheme {
         style: FilledButton.styleFrom(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(
-              pack.number('chrome', 'buttonRadius', 9),
+              pack.number('chrome', 'buttonRadius', 14),
             ),
           ),
         ),
@@ -115,11 +115,11 @@ class AppTheme {
       dialogTheme: DialogThemeData(
         backgroundColor: t.surfaceContainerHigh,
         surfaceTintColor: Colors.transparent,
-        elevation: 1,
+        elevation: 3,
         shadowColor: Colors.black.withValues(alpha: t.isDark ? 0.34 : 0.10),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(
-            pack.number('chrome', 'dialogRadius', 16),
+            pack.number('chrome', 'dialogRadius', 28),
           ),
           side: BorderSide(
             color: t.outlineVariant.withValues(alpha: t.isDark ? 0.65 : 0.8),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:path/path.dart' as p;
 
@@ -137,6 +138,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
   static const int _maxTrackedCommands = 200;
 
   Timer? _heartbeatTimer;
+  Timer? _displayTimer;
   Timer? _provisioningRetryTimer;
   http.Client? _sseClient;
   String _activeSessionKey = '';
@@ -160,6 +162,12 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
       _provisioningRetryTimer = null;
     });
 
+    ref.listen(
+      homeworkControllerProvider.select(
+        (s) => (s.activeDate, s.mode, s.db.prefs.theme, s.db.prefs.scale),
+      ),
+      (_, _) => displayChanged(),
+    );
     ref.listen<bool>(homeworkControllerProvider.select((s) => s.loaded), (
       prev,
       loaded,
@@ -315,6 +323,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
   }
 
   void _stopLoops() {
+    _displayTimer?.cancel();
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
     _sseClient?.close();
@@ -532,11 +541,29 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
     }
   }
 
+  void displayChanged() {
+    if (kIsWeb ||
+        !ref.read(homeworkControllerProvider).db.control.isManagedDevice) {
+      return;
+    }
+    _displayTimer?.cancel();
+    _displayTimer = Timer(
+      const Duration(milliseconds: 300),
+      () => unawaited(_sendHeartbeat()),
+    );
+  }
+
   Future<void> _sendHeartbeat() async {
     final hwState = ref.read(homeworkControllerProvider);
     final cfg = hwState.db.control;
-    if (!cfg.isActive) return;
+    if (!cfg.isManagedDevice) return;
+    final view = PlatformDispatcher.instance.views.firstOrNull;
     await _ensureHardwareIdentity();
+    if (!ref.mounted ||
+        ref.read(homeworkControllerProvider).db.control.deviceToken !=
+            cfg.deviceToken) {
+      return;
+    }
     final pluginState = ref.read(pluginControllerProvider);
     try {
       final res = await _repo.sendHeartbeat(
@@ -557,6 +584,11 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           ].where((s) => s.isNotEmpty).join(' · '),
           'rejections': _rejectionList,
           'activeDate': hwState.activeDate,
+          if (view != null && !view.physicalSize.isEmpty)
+            'viewport': {
+              'w': (view.physicalSize.width / view.devicePixelRatio).round(),
+              'h': (view.physicalSize.height / view.devicePixelRatio).round(),
+            },
           'theme': hwState.db.prefs.theme,
           'themeName': ref
               .read(themeLibraryProvider)
@@ -1142,8 +1174,7 @@ class CentralControlController extends Notifier<CentralControlRuntimeState> {
           .read(themeLibraryProvider)
           .any((t) => !t.builtIn && t.id == directive.id);
       final shaMatched =
-          alreadyInstalled &&
-          persistedShas[directive.id] == directive.sha256;
+          alreadyInstalled && persistedShas[directive.id] == directive.sha256;
 
       if (!shaMatched) {
         try {

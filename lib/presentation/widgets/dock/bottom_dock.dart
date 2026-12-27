@@ -20,6 +20,7 @@ class BottomDock extends StatelessWidget {
     required this.fabKey,
     this.readOnly = false,
     this.showWindowTools = true,
+    this.projectDesktop = false,
     this.mode = BoardMode.board,
     required this.onChangeMode,
     this.checkinEditing = false,
@@ -67,6 +68,7 @@ class BottomDock extends StatelessWidget {
 
   final bool readOnly;
   final bool showWindowTools;
+  final bool projectDesktop;
   final bool showMobileAccess;
   final VoidCallback? onOpenMobileAccess;
   final BoardMode mode;
@@ -382,7 +384,10 @@ class BottomDock extends StatelessWidget {
                 label: '本周总览',
                 onTap: onOpenOverview,
               ),
-            if (!isCheckin && !kIsWeb && showWindowTools && !isCompact)
+            if (!isCheckin &&
+                (!kIsWeb || projectDesktop) &&
+                showWindowTools &&
+                !isCompact)
               _DockToolButton(
                 icon: Icons.picture_in_picture_alt_rounded,
                 label: '小窗',
@@ -790,7 +795,7 @@ class ZoomSliderPopover extends StatelessWidget {
         decoration: BoxDecoration(
           color: null,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: t.outlineVariant.withValues(alpha: 0.48)),
+          border: Border.all(color: t.outlineVariant, width: 1.0),
           boxShadow: null,
         ),
         child: Column(
@@ -865,12 +870,12 @@ class _DockPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: t.pack.color('chrome', 'dock') ?? (t.surfaceContainer),
         borderRadius: BorderRadius.circular(
-          t.pack.number('chrome', 'dockRadius', 14),
+          t.pack.number('chrome', 'dockRadius', 999),
         ),
-        border: Border.all(color: t.outlineVariant.withValues(alpha: 0.48)),
+        border: Border.all(color: t.outlineVariant, width: 1.0),
         boxShadow: <BoxShadow>[
           BoxShadow(
-            color: Colors.black.withValues(alpha: t.isDark ? 0.18 : 0.035),
+            color: Colors.black.withValues(alpha: t.isDark ? 0.32 : 0.10),
             blurRadius: 12,
             offset: const Offset(0, 2),
           ),
@@ -879,7 +884,7 @@ class _DockPill extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(
-          t.pack.number('chrome', 'dockRadius', 14),
+          t.pack.number('chrome', 'dockRadius', 999),
         ),
         clipBehavior: Clip.antiAlias,
         child: Padding(padding: padding, child: child),

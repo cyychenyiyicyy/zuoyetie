@@ -693,201 +693,240 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
       }
 
       final body = _decodeMap(res.bodyBytes);
-      if (body['board'] is! Map ||
-          body['board']['days'] is! Map ||
-          body['board']['revision'] is! int ||
-          body['class'] is! Map) {
-        throw const FormatException('看板数据无效');
-      }
-      final clsMap = body['class'] is Map
-          ? Map<String, dynamic>.from(body['class'] as Map)
-          : const <String, dynamic>{};
-      final boardMap = body['board'] is Map
-          ? Map<String, dynamic>.from(body['board'] as Map)
-          : const <String, dynamic>{};
-      final policyMap = body['policy'] is Map
-          ? Map<String, dynamic>.from(body['policy'] as Map)
-          : const <String, dynamic>{};
-      final rawAnns = body['announcements'];
-      final anns = rawAnns is List
-          ? rawAnns
-                .map(CentralAnnouncement.fromJson)
-                .where((a) => a.text.isNotEmpty)
-                .toList()
-          : const <CentralAnnouncement>[];
-
-      // Install custom .zytheme ThemePack pushed by Central Control right into ThemeLibrary!
-      String? appliedPackId;
-      if (body['themePack'] is Map) {
-        try {
-          final packBytes = Uint8List.fromList(
-            utf8.encode(jsonEncode(body['themePack'])),
-          );
-          final pack = await ThemePack.decode(packBytes);
-          if (!ref.mounted || reqSeq != _boardRequestSeq) return false;
-          ref.read(themeLibraryProvider.notifier).setSessionTheme(pack);
-          appliedPackId = pack.id;
-        } catch (_) {
-          if (!ref.mounted || reqSeq != _boardRequestSeq) return false;
-        }
-      } else {
-        ref.read(themeLibraryProvider.notifier).setSessionTheme(null);
-      }
-
-      final remoteDb = HomeworkDb.fromJson(boardMap);
-      final prevBaselineDb = HomeworkDb.fromJson(_baseline);
-      _baseline = ServerCloudSyncRepository.payload(remoteDb);
-      final policy = CentralPolicy.fromJson(policyMap);
-      final curDb = ref.read(homeworkControllerProvider).db;
-
-      // Preserve in-flight local edits when a background poll/SSE arrives mid-push.
-      final hasLocalEdits =
-          body['editable'] == true &&
-          !policy.readOnlyMode &&
-          (_pushing || _pendingPushDb != null);
-      final mergedBoard = hasLocalEdits
-          ? ServerCloudSyncRepository.mergeRemoteDays(
-              _pendingPushDb ?? curDb,
-              remoteDb,
-              previous: prevBaselineDb,
-            ).$1
-          : remoteDb;
-
-      var prefs = curDb.prefs;
-      final desiredTheme = policy.theme.isNotEmpty
-          ? policy.theme
-          : (appliedPackId ?? '');
-      final previousPolicy = curDb.control.effectivePolicy;
-      if ((policy.lockTheme || previousPolicy.theme != policy.theme) &&
-          desiredTheme.isNotEmpty &&
-          ref.read(themeLibraryProvider).any((t) => t.id == desiredTheme)) {
-        prefs = prefs.copyWith(theme: desiredTheme);
-      }
-      if (policy.scale != null &&
-          (policy.lockScale || previousPolicy.scale != policy.scale)) {
-        prefs = prefs.copyWith(scale: policy.scale!);
-      }
-
-      var checkin = mergedBoard.checkin;
-      if (policy.seatCount != null || policy.excludedSeats != null) {
-        checkin = checkin.copyWith(
-          seatConfig: checkin.seatConfig.copyWith(
-            seatCount: policy.seatCount ?? checkin.seatConfig.seatCount,
-            excludedSeats:
-                policy.excludedSeats ?? checkin.seatConfig.excludedSeats,
-          ),
-        );
-      }
-
-      var profiles = mergedBoard.profiles;
-      final archived = {...mergedBoard.archived};
-      if (policy.managedSubjects != null &&
-          policy.managedSubjects!.isNotEmpty) {
-        final mergedProfiles = Map<String, SubjectProfile>.from(profiles);
-        for (final raw in policy.managedSubjects!) {
-          final parsed = SubjectProfile.parse(raw);
-          if (parsed != null) {
-            mergedProfiles[parsed.id] = parsed;
-            archived.remove(parsed.id);
-          }
-        }
-        profiles = mergedProfiles;
-      }
-
-      var words = <String, List<String>>{};
-      if (policy.managedWords != null && policy.managedWords!.isNotEmpty) {
-        final mergedWords = Map<String, List<String>>.from(words);
-        for (final e in policy.managedWords!.entries) {
-          if (e.value.isNotEmpty) {
-            mergedWords[e.key] = List<String>.from(e.value);
-          }
-        }
-        words = mergedWords;
-      }
-
-      var styles = curDb.styles;
-      final presetId = policy.cardStylePreset.trim();
-      if (presetId.isNotEmpty) {
-        final CardStyle? targetStyle =
-            presetId == 'custom' && policy.cardStyleCustom != null
-            ? CardStyle.fromJson(policy.cardStyleCustom)
-            : CardStyle.presetById(presetId);
-        if (targetStyle != null) {
-          final allIds = <String>{
-            for (final s in kSubjects) s.id,
-            ...profiles.keys,
-          };
-          styles = <String, CardStyle>{
-            for (final id in allIds) id: targetStyle,
-          };
-        }
-      } else if (curDb.control.effectivePolicy.cardStylePreset.isNotEmpty) {
-        styles = const <String, CardStyle>{};
-      }
-
-      final clsId = (clsMap['id'] ?? refKey).toString();
-      final clsSlug = (clsMap['slug'] ?? clsId).toString();
-      final clsName = (clsMap['name'] ?? state.activeClassName).toString();
-      final role = (body['role'] ?? 'public').toString();
-      final editable = body['editable'] == true && !policy.readOnlyMode;
-
-      final syntheticControl = CentralControlConfig(
-        enrolled: true,
-        serverUrl: base,
-        deviceToken: 'web-view',
-        orgName: state.orgName,
-        orgSubtitle: state.orgSubtitle,
-        classId: clsId,
-        className: clsName,
-        effectivePolicy: policy,
-        announcements: anns,
-      );
-
-      final nextDb = curDb.copyWith(
-        aiOrder: const {},
-        days: mergedBoard.days,
-        profiles: profiles,
-        archived: archived,
-        words: words,
-        checkin: checkin,
-        prefs: prefs,
-        styles: styles,
-        control: syntheticControl,
-      );
-
-      if (!editable) {
-        _pendingPushDb = null;
-        _pushTimer?.cancel();
-      } else if (hasLocalEdits) {
-        _pendingPushDb = nextDb;
-      }
-      state = state.copyWith(
-        activeClassId: clsId,
-        activeClassSlug: clsSlug,
-        activeClassName: clsName,
-        role: role,
-        editable: editable,
-        needsAuth: false,
-        loading: false,
-        error: '',
-        revision: (boardMap['revision'] as num?)?.toInt() ?? state.revision,
-      );
-
-      ref
-          .read(homeworkControllerProvider.notifier)
-          .applyExternalSnapshot(
-            db: nextDb,
-            clearUndo: !editable,
-            syncStatus: SyncIndicatorStatus.ok,
-            syncStatusText: editable ? '$clsName · 可编辑' : '$clsName · 实时同步',
-          );
-      return true;
+      return await _applyBoard(body, reqSeq, base, refKey);
     } catch (_) {
       if (!ref.mounted || reqSeq != _boardRequestSeq) return false;
       state = state.copyWith(loading: false, error: '刷新看板失败，将在后台自动重试');
       _syncControllerReady();
       return false;
     }
+  }
+
+  /// The administrator's embedded desktop renders snapshots only. No token,
+  /// polling or push channel is created, even for an editable classroom.
+  Future<bool> projectDesktop(Map<String, dynamic> body, String base) async {
+    if (state.sessionToken.isNotEmpty || _pushing || state.editable) {
+      return false;
+    }
+    final org = body['org'] as Map?;
+    state = UnifiedSessionState(
+      serverUrl: base,
+      orgName: org?['name']?.toString() ?? '作业帖',
+      orgSubtitle: org?['subtitle']?.toString() ?? '',
+    );
+    return _applyBoard(
+      {...body, 'role': 'public', 'editable': false},
+      ++_boardRequestSeq,
+      base,
+      '',
+      projecting: true,
+    );
+  }
+
+  Future<bool> _applyBoard(
+    Map<String, dynamic> body,
+    int reqSeq,
+    String base,
+    String refKey, {
+    bool projecting = false,
+  }) async {
+    if (body['board'] is! Map ||
+        body['board']['days'] is! Map ||
+        body['board']['revision'] is! int ||
+        body['class'] is! Map) {
+      throw const FormatException('看板数据无效');
+    }
+    final clsMap = body['class'] is Map
+        ? Map<String, dynamic>.from(body['class'] as Map)
+        : const <String, dynamic>{};
+    final boardMap = body['board'] is Map
+        ? Map<String, dynamic>.from(body['board'] as Map)
+        : const <String, dynamic>{};
+    final policyMap = body['policy'] is Map
+        ? Map<String, dynamic>.from(body['policy'] as Map)
+        : const <String, dynamic>{};
+    final rawAnns = body['announcements'];
+    final anns = rawAnns is List
+        ? rawAnns
+              .map(CentralAnnouncement.fromJson)
+              .where((a) => a.text.isNotEmpty)
+              .toList()
+        : const <CentralAnnouncement>[];
+
+    // Install custom .zytheme ThemePack pushed by Central Control right into ThemeLibrary!
+    String? appliedPackId;
+    if (body['themePack'] is Map) {
+      try {
+        final packBytes = Uint8List.fromList(
+          utf8.encode(jsonEncode(body['themePack'])),
+        );
+        final pack = await ThemePack.decode(packBytes);
+        if (!ref.mounted || reqSeq != _boardRequestSeq) return false;
+        ref.read(themeLibraryProvider.notifier).setSessionTheme(pack);
+        appliedPackId = pack.id;
+      } catch (_) {
+        if (!ref.mounted || reqSeq != _boardRequestSeq) return false;
+      }
+    } else {
+      ref.read(themeLibraryProvider.notifier).setSessionTheme(null);
+    }
+
+    final remoteDb = HomeworkDb.fromJson(boardMap);
+    final prevBaselineDb = HomeworkDb.fromJson(_baseline);
+    _baseline = ServerCloudSyncRepository.payload(remoteDb);
+    final policy = CentralPolicy.fromJson(policyMap);
+    final curDb = ref.read(homeworkControllerProvider).db;
+
+    // Preserve in-flight local edits when a background poll/SSE arrives mid-push.
+    final hasLocalEdits =
+        body['editable'] == true &&
+        !policy.readOnlyMode &&
+        (_pushing || _pendingPushDb != null);
+    final mergedBoard = hasLocalEdits
+        ? ServerCloudSyncRepository.mergeRemoteDays(
+            _pendingPushDb ?? curDb,
+            remoteDb,
+            previous: prevBaselineDb,
+          ).$1
+        : remoteDb;
+
+    var prefs = projecting ? HomeworkDb.blank().prefs : curDb.prefs;
+    final desiredTheme = policy.theme.isNotEmpty
+        ? policy.theme
+        : (appliedPackId ?? '');
+    final previousPolicy = curDb.control.effectivePolicy;
+    if ((projecting ||
+            policy.lockTheme ||
+            previousPolicy.theme != policy.theme) &&
+        desiredTheme.isNotEmpty &&
+        ref.read(themeLibraryProvider).any((t) => t.id == desiredTheme)) {
+      prefs = prefs.copyWith(theme: desiredTheme);
+    }
+    if (policy.scale != null &&
+        (projecting ||
+            policy.lockScale ||
+            previousPolicy.scale != policy.scale)) {
+      prefs = prefs.copyWith(scale: policy.scale!);
+    }
+
+    var checkin = mergedBoard.checkin;
+    if (policy.seatCount != null || policy.excludedSeats != null) {
+      checkin = checkin.copyWith(
+        seatConfig: checkin.seatConfig.copyWith(
+          seatCount: policy.seatCount ?? checkin.seatConfig.seatCount,
+          excludedSeats:
+              policy.excludedSeats ?? checkin.seatConfig.excludedSeats,
+        ),
+      );
+    }
+
+    var profiles = mergedBoard.profiles;
+    final archived = {...mergedBoard.archived};
+    if (policy.managedSubjects != null && policy.managedSubjects!.isNotEmpty) {
+      final mergedProfiles = Map<String, SubjectProfile>.from(profiles);
+      for (final raw in policy.managedSubjects!) {
+        final parsed = SubjectProfile.parse(raw);
+        if (parsed != null) {
+          mergedProfiles[parsed.id] = parsed;
+          archived.remove(parsed.id);
+        }
+      }
+      profiles = mergedProfiles;
+    }
+
+    var words = <String, List<String>>{};
+    if (policy.managedWords != null && policy.managedWords!.isNotEmpty) {
+      final mergedWords = Map<String, List<String>>.from(words);
+      for (final e in policy.managedWords!.entries) {
+        if (e.value.isNotEmpty) {
+          mergedWords[e.key] = List<String>.from(e.value);
+        }
+      }
+      words = mergedWords;
+    }
+
+    var styles = projecting ? remoteDb.styles : curDb.styles;
+    final presetId = policy.cardStylePreset.trim();
+    if (presetId.isNotEmpty) {
+      final CardStyle? targetStyle =
+          presetId == 'custom' && policy.cardStyleCustom != null
+          ? CardStyle.fromJson(policy.cardStyleCustom)
+          : CardStyle.presetById(presetId);
+      if (targetStyle != null) {
+        final allIds = <String>{
+          for (final s in kSubjects) s.id,
+          ...profiles.keys,
+        };
+        styles = <String, CardStyle>{for (final id in allIds) id: targetStyle};
+      }
+    } else if (!projecting &&
+        curDb.control.effectivePolicy.cardStylePreset.isNotEmpty) {
+      styles = const <String, CardStyle>{};
+    }
+
+    final clsId = (clsMap['id'] ?? refKey).toString();
+    final clsSlug = (clsMap['slug'] ?? clsId).toString();
+    final clsName = (clsMap['name'] ?? state.activeClassName).toString();
+    final role = (body['role'] ?? 'public').toString();
+    final editable = body['editable'] == true && !policy.readOnlyMode;
+
+    final syntheticControl = CentralControlConfig(
+      enrolled: true,
+      serverUrl: base,
+      deviceToken: 'web-view',
+      orgName: state.orgName,
+      orgSubtitle: state.orgSubtitle,
+      classId: clsId,
+      className: clsName,
+      effectivePolicy: policy,
+      announcements: anns,
+    );
+
+    final nextDb = curDb.copyWith(
+      aiOrder: const {},
+      days: mergedBoard.days,
+      profiles: profiles,
+      archived: archived,
+      words: words,
+      checkin: checkin,
+      prefs: prefs,
+      styles: styles,
+      control: syntheticControl,
+    );
+
+    if (!editable) {
+      _pendingPushDb = null;
+      _pushTimer?.cancel();
+    } else if (hasLocalEdits) {
+      _pendingPushDb = nextDb;
+    }
+    state = state.copyWith(
+      activeClassId: clsId,
+      activeClassSlug: clsSlug,
+      activeClassName: clsName,
+      role: role,
+      editable: editable,
+      needsAuth: false,
+      loading: false,
+      error: '',
+      revision: (boardMap['revision'] as num?)?.toInt() ?? state.revision,
+    );
+
+    ref
+        .read(homeworkControllerProvider.notifier)
+        .applyExternalSnapshot(
+          db: nextDb,
+          activeDate: projecting ? body['activeDate'] as String? : null,
+          mode: projecting
+              ? (body['mode'] == 'checkin'
+                    ? BoardMode.checkin
+                    : BoardMode.board)
+              : null,
+          clearUndo: !editable,
+          syncStatus: SyncIndicatorStatus.ok,
+          syncStatusText: editable ? '$clsName · 可编辑' : '$clsName · 实时同步',
+        );
+    return true;
   }
 
   /// Called by HomeworkController._commit whenever the user edits homework/checkin.

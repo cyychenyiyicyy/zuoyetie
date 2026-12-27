@@ -291,8 +291,12 @@ class HomeworkController extends Notifier<HomeworkState> {
     SyncIndicatorStatus? syncStatus,
     String? syncStatusText,
     bool clearUndo = false,
+    String? activeDate,
+    BoardMode? mode,
   }) {
     state = state.copyWith(
+      activeDate: activeDate,
+      mode: mode,
       db: db,
       loaded: true,
       syncStatus: syncStatus ?? state.syncStatus,

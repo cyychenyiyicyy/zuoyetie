@@ -42,6 +42,7 @@ class ReadabilityIssue {
     required this.requiredRatio,
     required this.message,
     this.part,
+    this.foreground,
   });
 
   final String label;
@@ -49,6 +50,9 @@ class ReadabilityIssue {
   final double requiredRatio;
   final String message;
   final CardPart? part;
+
+  /// Resolved text colour of [part] (null for non-text issues such as images).
+  final Color? foreground;
 }
 
 class CardReadabilityReport {
@@ -307,6 +311,7 @@ class CardReadabilityAnalyzer {
             contrastRatio: ratio,
             requiredRatio: req,
             part: part,
+            foreground: fg,
             message: '$label不透明度过低（${(spec.opacity * 100).round()}%），远距不易辨认',
           ),
         );
@@ -318,6 +323,7 @@ class CardReadabilityAnalyzer {
             contrastRatio: ratio,
             requiredRatio: req,
             part: part,
+            foreground: fg,
             message:
                 '$label与背景对比度偏低（${ratio.toStringAsFixed(1)}:1，建议 ≥ ${req.toStringAsFixed(1)}:1）',
           ),

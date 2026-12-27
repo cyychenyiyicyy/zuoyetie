@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
@@ -17,9 +18,14 @@ import 'data/repositories/local_homework_repository.dart';
 import 'domain/entities/homework_db.dart';
 import 'presentation/screens/main_board_screen.dart';
 
+bool get _isProjection =>
+    Uri.base.queryParameters['projection'] == 'desktop' &&
+    web.window.parent != web.window;
+
 class _BrowserMemoryRepository extends LocalHomeworkRepository {
   @override
   Future<HomeworkDb> load() async {
+    if (_isProjection) return HomeworkDb.blank();
     try {
       return HomeworkDb.blank().copyWith(
         prefs: UserPrefs.fromJson(
@@ -104,18 +110,26 @@ Future<void> main() async {
         ),
         externalSyncHookProvider.overrideWith((ref) {
           return ExternalBoardSyncHook(
-            savePreferences: _BrowserMemoryRepository.savePreferences,
-            isReadOnly: () => !ref.read(unifiedClassSessionProvider).editable,
-            onBoardEdited: (nextDb) => ref
-                .read(unifiedClassSessionProvider.notifier)
-                .schedulePushBoard(nextDb),
-            onRequestAccess: (ctx) =>
-                showUnifiedUnlockDialog(ctx as BuildContext),
+            savePreferences: _isProjection
+                ? null
+                : _BrowserMemoryRepository.savePreferences,
+            isReadOnly: () =>
+                _isProjection || !ref.read(unifiedClassSessionProvider).editable,
+            onBoardEdited: _isProjection
+                ? (_) {}
+                : (nextDb) => ref
+                      .read(unifiedClassSessionProvider.notifier)
+                      .schedulePushBoard(nextDb),
+            onRequestAccess: _isProjection
+                ? (_) async {}
+                : (ctx) => showUnifiedUnlockDialog(ctx as BuildContext),
           );
         }),
-        unifiedTopBarOverrideProvider.overrideWithValue(
-          (context) => const UnifiedClassTopBar(),
-        ),
+        desktopProjectionProvider.overrideWithValue(_isProjection),
+        if (!_isProjection)
+          unifiedTopBarOverrideProvider.overrideWithValue(
+            (context) => const UnifiedClassTopBar(),
+          ),
       ],
       child: const _UnifiedWebRoot(),
     ),
@@ -139,12 +153,53 @@ class _UnifiedWebRootState extends ConsumerState<_UnifiedWebRoot> {
   final Set<int> _loadedShards = <int>{};
   final Set<int> _loadingShards = <int>{};
 
+  StreamSubscription<web.MessageEvent>? _messages;
+  void _reply(String message) {
+    web.window.parent?.postMessage(message.toJS, Uri.base.origin.toJS);
+  }
+
+  Future<void> _project(web.MessageEvent event) async {
+    if (!mounted ||
+        event.origin != Uri.base.origin ||
+        event.source != web.window.parent) {
+      return;
+    }
+    final data = event.data;
+    if (data == null || !data.isA<JSString>()) return;
+    final raw = (data as JSString).toDart;
+    if (!raw.startsWith('zyt:board:')) return;
+    try {
+      final snapshot = jsonDecode(
+        raw.substring('zyt:board:'.length),
+      ) as Map<String, dynamic>;
+      final ok = await ref
+          .read(unifiedClassSessionProvider.notifier)
+          .projectDesktop(snapshot, _resolveServerBaseUrl());
+      if (!mounted || !ok) return;
+      await WidgetsBinding.instance.endOfFrame;
+      if (mounted) _reply('zyt:painted:${snapshot['serial']}');
+    } catch (_) {
+      if (mounted) _reply('zyt:failed');
+    }
+  }
+
+  @override
+  void dispose() {
+    _messages?.cancel();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final serverBase = _resolveServerBaseUrl();
+      if (_isProjection) {
+        _messages = web.window.onMessage.listen(_project);
+        _reply('zyt:ready');
+        return;
+      }
       final preferredClass = _extractInitialClassRef();
       final qrTicket = _consumeQrTicketFromHash();
       unawaited(
