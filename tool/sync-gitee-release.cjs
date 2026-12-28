@@ -18,6 +18,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
+const https = require('node:https');
 
 const GITEE_API = 'https://gitee.com/api/v5';
 const GITHUB_FALLBACK_MIRRORS = [
@@ -127,6 +128,109 @@ async function downloadFile(url, destPath, { expectedSize = 0, expectedSha256 = 
     }
   }
   throw new Error(`Download failed for ${url}: ${errors.join(' | ')}`);
+}
+
+function uploadAttachmentHttps(apiPath, { token, fileName, buf }) {
+  return new Promise((resolve, reject) => {
+    const sep = apiPath.includes('?') ? '&' : '?';
+    const fullPath = `/api/v5${apiPath}${sep}access_token=${encodeURIComponent(token)}`;
+    const boundary = `----ZytGiteeBoundary${crypto.randomBytes(12).toString('hex')}`;
+    const safeName = fileName.replace(/["\\\r\n]/g, '_');
+    const head = Buffer.from(
+      `--${boundary}\r\n` +
+      `Content-Disposition: form-data; name="file"; filename="${safeName}"\r\n` +
+      `Content-Type: application/octet-stream\r\n\r\n`,
+      'utf8'
+    );
+    const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
+    const totalLen = head.length + buf.length + tail.length;
+    const startedAt = Date.now();
+
+    const req = https.request(
+      {
+        hostname: 'gitee.com',
+        port: 443,
+        path: fullPath,
+        method: 'POST',
+        headers: {
+          'User-Agent': 'Zuoyetie-Gitee-Sync/2.0',
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          'Content-Length': totalLen,
+          Connection: 'close',
+        },
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          let data = null;
+          try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+          const sec = Math.max(0.1, (Date.now() - startedAt) / 1000);
+          const kbps = Math.round(buf.length / 1024 / sec);
+          console.log(`Uploaded ${fileName}: HTTP ${res.statusCode} in ${sec.toFixed(1)}s (${kbps} KB/s)`);
+          resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, data });
+        });
+      }
+    );
+
+    // Idle socket timeout (120s without socket progress), NOT total transfer time
+    req.setTimeout(120000, () => {
+      req.destroy(new Error(`Socket idle timeout uploading ${fileName}`));
+    });
+    req.on('error', (err) => {
+      const msg = String(err.message || err).replace(/access_token=[^&\s]+/gi, 'access_token=[REDACTED]');
+      reject(new Error(msg));
+    });
+
+    const CHUNK = 64 * 1024;
+    let offset = 0;
+    let lastLogAt = startedAt;
+    req.write(head);
+
+    function pump() {
+      while (offset < buf.length) {
+        const end = Math.min(offset + CHUNK, buf.length);
+        const ok = req.write(buf.subarray(offset, end));
+        offset = end;
+        const now = Date.now();
+        if (buf.length >= 1024 * 1024 && now - lastLogAt >= 20000) {
+          lastLogAt = now;
+          const pct = Math.round((offset / buf.length) * 100);
+          const kbps = Math.round(offset / 1024 / Math.max(0.1, (now - startedAt) / 1000));
+          console.log(`  [${fileName}] ${pct}% (${(offset / 1048576).toFixed(1)}/${(buf.length / 1048576).toFixed(1)} MB, ${kbps} KB/s)`);
+        }
+        if (!ok) {
+          req.once('drain', pump);
+          return;
+        }
+      }
+      req.end(tail);
+    }
+    pump();
+  });
+}
+
+async function uploadWithRetry(apiPath, { token, fileName, buf, maxAttempts = 4 }) {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const up = await uploadAttachmentHttps(apiPath, { token, fileName, buf });
+      if (up.ok) return up;
+      lastErr = new Error(`HTTP ${up.status}: ${typeof up.data === 'string' ? up.data.slice(0, 200) : JSON.stringify(up.data)}`);
+      if (up.status >= 400 && up.status < 500 && up.status !== 408 && up.status !== 429) {
+        throw lastErr;
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+    if (attempt < maxAttempts) {
+      const waitMs = attempt * 5000;
+      console.log(`Retry ${attempt}/${maxAttempts - 1} for ${fileName} in ${waitMs / 1000}s (${lastErr.message})...`);
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
+  throw new Error(`Failed to upload ${fileName} after ${maxAttempts} attempts: ${lastErr?.message || lastErr}`);
 }
 
 async function main() {
@@ -275,7 +379,10 @@ async function main() {
     );
     const existingAttachments = Array.isArray(attachRes.data) ? attachRes.data : [];
 
-    for (const filePath of filesToUpload) {
+    // Sort small metadata files first, then upload with 3-way concurrency + explicit Content-Length + retries
+    const sortedFiles = [...filesToUpload].sort((a, b) => fs.statSync(a).size - fs.statSync(b).size);
+    const pendingUploads = [];
+    for (const filePath of sortedFiles) {
       const fileName = path.basename(filePath);
       const buf = fs.readFileSync(filePath);
       const dup = existingAttachments.find((a) => a.name === fileName);
@@ -291,19 +398,21 @@ async function main() {
           { token }
         );
       }
-
-      console.log(`Uploading ${fileName} (${buf.length} bytes) to Gitee release #${releaseId}...`);
-      const form = new FormData();
-      form.append('file', new Blob([buf]), fileName);
-      const up = await giteeRequest(
-        'POST',
-        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/${releaseId}/attach_files`,
-        { token, formData: form }
-      );
-      if (!up.ok) {
-        throw new Error(`Failed to upload ${fileName} (${up.status}): ${JSON.stringify(up.data)}`);
-      }
+      pendingUploads.push({ fileName, buf });
     }
+
+    const attachApiPath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/${releaseId}/attach_files`;
+    const concurrency = Math.min(3, Math.max(1, pendingUploads.length));
+    let cursor = 0;
+    await Promise.all(
+      Array.from({ length: concurrency }, async () => {
+        while (cursor < pendingUploads.length) {
+          const item = pendingUploads[cursor++];
+          console.log(`Uploading ${item.fileName} (${item.buf.length} bytes) to Gitee release #${releaseId}...`);
+          await uploadWithRetry(attachApiPath, { token, fileName: item.fileName, buf: item.buf });
+        }
+      })
+    );
 
     console.log(`Gitee release sync complete: https://gitee.com/${owner}/${repo}/releases/tag/${tag}`);
   } finally {

@@ -23,7 +23,7 @@ concurrency:
 jobs:
   mirror-git-and-release:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     env:
       GITEE_OWNER: x3678
       GITEE_REPO: zuoyetie-flutter
