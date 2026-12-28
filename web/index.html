@@ -10,6 +10,8 @@
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="apple-touch-icon" href="logo.png" />
   <link rel="manifest" href="manifest.json" />
+  <link rel="preload" href="main.dart.js" as="script" />
+  <link rel="preload" href="assets/FontManifest.json" as="fetch" crossorigin />
   <style>
     html, body {
       margin: 0;
@@ -29,8 +31,10 @@
       align-items: center;
       justify-content: center;
       gap: 14px;
+      padding: 20px;
+      box-sizing: border-box;
       background: radial-gradient(circle at 20% 15%, #e2f5eb 0%, transparent 50%), #f3f7f4;
-      transition: opacity 0.22s ease;
+      transition: opacity 0.24s ease;
     }
     #boot-shell.done {
       opacity: 0;
@@ -46,71 +50,634 @@
       font-size: 20px;
       font-weight: 700;
       color: #16211b;
+      letter-spacing: 0.01em;
     }
-    #launch-art {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
-    #boot-shell.branded #launch-art {display:block}
-    #boot-shell.branded {justify-content:flex-end;padding-bottom:max(7vh,env(safe-area-inset-bottom));box-sizing:border-box}
-    #boot-shell.branded::before {content:"";position:absolute;inset:50% 0 0;background:linear-gradient(transparent,#071c15bf);z-index:1}
-    #boot-shell.branded #boot-logo,#boot-shell.branded #boot-title {display:none}
-    .branded #boot-meter,.branded .boot-line,.branded #boot-retry {z-index:2;color:white}
-    .branded #boot-meter {background:#ffffff50}
-    .branded #boot-meter span {background:#a2ffd3}
-    .boot-line {display:flex;justify-content:space-between;gap:12px;width:min(268px,76vw);font-size:13px;color:#466153;font-variant-numeric:tabular-nums}
-    #boot-meter {width:min(268px,76vw);height:5px;border-radius:10px;overflow:hidden;background:#dbe8e0}
-    #boot-meter span {display:block;background:#087749;width:10%;height:100%;transition:width .24s ease;border-radius:inherit}
-    #boot-shell a {font-size:14px;color:#006d40}
-    @media (prefers-reduced-motion:reduce){#boot-shell,#boot-meter span{transition:none}}
+    #launch-art {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: none;
+    }
+    #boot-shell.branded #launch-art { display: block; }
+    #boot-shell.branded {
+      justify-content: flex-end;
+      padding-bottom: max(4.2vh, calc(env(safe-area-inset-bottom) + 14px));
+    }
+    #boot-shell.branded::before {
+      content: "";
+      position: absolute;
+      inset: 58% 0 0;
+      background: linear-gradient(transparent, rgba(6, 24, 18, 0.72));
+      z-index: 1;
+      pointer-events: none;
+    }
+    #boot-shell.branded #boot-logo,
+    #boot-shell.branded #boot-title { display: none; }
+
+    .boot-panel {
+      position: relative;
+      z-index: 2;
+      width: min(312px, calc(100vw - 32px));
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      box-sizing: border-box;
+    }
+    #boot-shell.branded .boot-panel {
+      padding: 13px 16px;
+      border-radius: 16px;
+      background: rgba(7, 25, 19, 0.76);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+    #boot-shell.projection { gap: 22px; }
+    #boot-shell.projection #boot-logo { width: 96px; height: 96px; border-radius: 26px; }
+    #boot-shell.projection #boot-title { font-size: 32px; }
+    #boot-shell.projection .boot-panel { width: min(540px, 72vw); gap: 14px; }
+    #boot-shell.projection .boot-line { font-size: 22px; }
+    #boot-shell.projection #boot-hint { font-size: 19px; }
+    #boot-shell.projection #boot-meter { height: 11px; }
+    #boot-shell.projection #boot-retry { font-size: 20px; padding: 10px 24px; }
+
+    .boot-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: #243b31;
+      font-variant-numeric: tabular-nums;
+    }
+    #boot-sub {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #boot-count {
+      flex-shrink: 0;
+      font-weight: 700;
+      color: #006d40;
+    }
+    #boot-hint {
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: #536e61;
+      font-variant-numeric: tabular-nums;
+    }
+    #boot-meter {
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: #d8e7df;
+    }
+    #boot-meter span {
+      position: relative;
+      display: block;
+      width: 4%;
+      height: 100%;
+      border-radius: inherit;
+      background: #087749;
+      transition: width 0.22s ease-out, background-color 0.2s ease;
+    }
+    #boot-shell.loading #boot-meter span::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.38) 50%, transparent 100%);
+      transform: translateX(-100%);
+      animation: boot-sheen 1.6s ease-in-out infinite;
+    }
+    @keyframes boot-sheen {
+      100% { transform: translateX(100%); }
+    }
+
+    #boot-shell.branded .boot-line { color: #ffffff; }
+    #boot-shell.branded #boot-count { color: #9cf8c8; }
+    #boot-shell.branded #boot-hint { color: rgba(255, 255, 255, 0.8); }
+    #boot-shell.branded #boot-meter { background: rgba(255, 255, 255, 0.26); }
+    #boot-shell.branded #boot-meter span { background: #8ef5c2; }
+
+    #boot-shell.error #boot-meter span { background: #c62828; }
+    #boot-shell.error #boot-count { color: #b71c1c; }
+    #boot-shell.branded.error #boot-meter span { background: #ff8a80; }
+    #boot-shell.branded.error #boot-count { color: #ffb4ab; }
+
+    #boot-retry {
+      align-self: flex-start;
+      margin-top: 2px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: #006d40;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    #boot-retry:hover { background: #005834; }
+    #boot-shell.branded #boot-retry {
+      background: #ffffff;
+      color: #0b3c28;
+    }
+    #boot-shell.branded #boot-retry:hover { background: #e8f5ee; }
+    #boot-retry[hidden] { display: none; }
+
+    @media (prefers-reduced-motion: reduce) {
+      #boot-shell, #boot-meter span { transition: none; }
+      #boot-shell.loading #boot-meter span::after { animation: none; display: none; }
+    }
   </style>
 </head>
 <body>
-  <div id="boot-shell">
-    <img id="launch-art" alt="" />
+  <div id="boot-shell" class="loading">
+    <img id="launch-art" alt="" decoding="async" fetchpriority="high" />
     <img id="boot-logo" src="favicon.svg" alt="" />
     <div id="boot-title">作业帖</div>
-    <div id="boot-meter" role="progressbar" aria-label="看板加载阶段" aria-valuenow="1" aria-valuemin="0" aria-valuemax="5"><span></span></div>
-    <div class="boot-line" role="status"><span id="boot-sub">正在加载看板资源</span><span id="boot-count">1 / 5</span></div>
-    <a hidden href="" id="boot-retry">重新加载</a>
+    <div class="boot-panel">
+      <div class="boot-line" role="status">
+        <span id="boot-sub">正在加载看板资源</span>
+        <span id="boot-count">4%</span>
+      </div>
+      <div id="boot-meter" role="progressbar" aria-label="看板加载进度" aria-valuenow="1" aria-valuemin="0" aria-valuemax="5" aria-valuetext="4%"><span></span></div>
+      <div id="boot-hint">首次加载资源较多，请耐心等待</div>
+      <a hidden href="" id="boot-retry">重新加载</a>
+    </div>
   </div>
   <script>
     (() => {
       const shell = document.getElementById('boot-shell');
       const meter = document.getElementById('boot-meter');
+      const fill = meter.firstElementChild;
       const label = document.getElementById('boot-sub');
+      const count = document.getElementById('boot-count');
+      const hint = document.getElementById('boot-hint');
       const retry = document.getElementById('boot-retry');
-      retry.href = location.href;
-      const portrait = matchMedia('(orientation: portrait)');
       const art = document.getElementById('launch-art');
+      const WARM_KEY = 'zyt.web.warm.v1';
+      const isProjection = window.parent !== window &&
+        new URLSearchParams(location.search).get('projection') === 'desktop';
+      retry.href = location.href;
+      if (isProjection) shell.classList.add('projection');
+
+      // Splash artwork (skip in embedded admin projection to avoid wasted 600KB fetch)
+      const portrait = typeof matchMedia === 'function' ? matchMedia('(orientation: portrait)') : null;
       function updateSplash() {
-        if (!shell.isConnected || shell.classList.contains('done')) return;
-        art.src = new URL('api/v1/public/splash?orientation=' + (portrait.matches ? 'portrait' : 'landscape'),document.baseURI).href;
+        if (isProjection || !shell.isConnected || shell.classList.contains('done')) return;
+        art.src = new URL(
+          'api/v1/public/splash?orientation=' + (portrait && portrait.matches ? 'portrait' : 'landscape'),
+          document.baseURI
+        ).href;
       }
-      art.onload = () => shell.classList.add('branded');
-      art.onerror = () => shell.classList.remove('branded');
-      portrait.addEventListener?.('change',updateSplash);
-      updateSplash();
-      let slow;
-      window.boardStage = (step, message) => {
-        clearTimeout(slow);
+      if (!isProjection) {
+        art.onload = () => shell.classList.add('branded');
+        art.onerror = () => shell.classList.remove('branded');
+        portrait?.addEventListener?.('change', updateSplash);
+        updateSplash();
+      }
+
+      // Cold vs warm load detection (localStorage seed + real transferSize calibration)
+      let warm = false;
+      try { warm = localStorage.getItem(WARM_KEY) === '1'; } catch {}
+      let sawColdTransfer = false;
+      let heavyTransferBytes = 0;
+
+      const startTime = performance.now();
+      let stage = 1;
+      let stageTime = startTime;
+      let shownPct = 4;
+      let failed = false;
+      let finished = false;
+      let customMessage = '';
+
+      const flags = { mainDone: false, ckJsDone: false, wasmDone: false, fontsExpected: 3 };
+      const streams = new Map();
+
+      function fallbackSize(path) {
+        if (/chromium\/canvaskit\.wasm$/i.test(path)) return 5500000;
+        if (/canvaskit\.wasm$/i.test(path)) return 7300000;
+        if (/skwasm_heavy\.wasm$/i.test(path)) return 5250000;
+        if (/skwasm\.wasm$|wimp\.wasm$/i.test(path)) return 3650000;
+        if (/MaterialIcons-Regular\.otf$/i.test(path)) return 35000;
+        if (/ui-(?:regular|medium)\.ttf$/i.test(path)) return 1170000;
+        if (/core(?:-medium)?(?:\.[0-9a-f]+)?\.otf$/i.test(path)) return 835000;
+        if (/\.zytheme$/i.test(path)) return 420000;
+        return 0;
+      }
+
+      function classifyResource(path) {
+        if (/\.wasm$/i.test(path)) return 'engine';
+        if (/\.(?:otf|ttf|woff2)$/i.test(path)) return 'font';
+        if (/\.zytheme$/i.test(path)) return 'theme';
+        return '';
+      }
+
+      function isCriticalResource(path) {
+        return /\.wasm$|FontManifest\.json$|AssetManifest|main\.dart\.js$|canvaskit\.js$/i.test(path);
+      }
+
+      function categoryRatio(kind, expectedMinCount) {
+        let ratioSum = 0;
+        let count = 0;
+        for (const rec of streams.values()) {
+          if (rec.kind === kind) {
+            ratioSum += rec.ratio;
+            count++;
+          }
+        }
+        if (!count) return 0;
+        const denom = Math.max(count, expectedMinCount || count);
+        return Math.min(1, ratioSum / denom);
+      }
+
+      function computeTargetPct() {
+        const now = performance.now();
+        const elapsedSec = (now - startTime) / 1000;
+        const stageSec = (now - stageTime) / 1000;
+        if (stage === 5) return 100;
+        if (stage === 4) {
+          return 87 + 9 * (1 - Math.exp(-stageSec / 2.6));
+        }
+        if (stage === 3) {
+          const fontRatio = categoryRatio('font', flags.fontsExpected);
+          const themeRatio = categoryRatio('theme', 1);
+          const dataPct = 58 + fontRatio * 24 + themeRatio * 3;
+          const creepPct = 58 + 26 * (1 - Math.exp(-stageSec / (warm ? 2.4 : 7.5)));
+          return Math.min(86, Math.max(dataPct, creepPct));
+        }
+        if (stage === 2) {
+          const fontRatio = categoryRatio('font', flags.fontsExpected);
+          const creepPct = 49 + 9 * (1 - Math.exp(-stageSec / (warm ? 1.8 : 3.2)));
+          return Math.min(58 + fontRatio * 14, Math.max(49, creepPct));
+        }
+        // Stage 1: downloading canvaskit.wasm + main.dart.js
+        const engineRatio = flags.wasmDone ? 1 : categoryRatio('engine', 1);
+        const mainRatio = flags.mainDone ? 1 : Math.min(0.88, 1 - Math.exp(-elapsedSec / (warm ? 1.6 : 7.8)));
+        const ckRatio = flags.ckJsDone ? 1 : 0;
+        const realPct = 4 + engineRatio * 29 + mainRatio * 13 + ckRatio * 2;
+        const gentleCreep = 4 + 26 * (1 - Math.exp(-elapsedSec / (warm ? 2.0 : 9.5)));
+        return Math.min(48, Math.max(realPct, gentleCreep));
+      }
+
+      function resolveStageLabel() {
+        if (failed) return customMessage || '核心资源加载失败，请重试';
+        if (stage === 5) return '看板已就绪';
+        if (stage === 4) return customMessage || '正在同步班级作业';
+        if (stage === 3) {
+          const fontRatio = categoryRatio('font', flags.fontsExpected);
+          if (fontRatio > 0.02 && fontRatio < 0.99 && !warm) return '正在加载中文字体与主题';
+          return customMessage || (warm ? '正在准备字体与界面' : '正在准备字体与主题');
+        }
+        if (stage === 2) return customMessage || '正在初始化绘图引擎';
+        const engineRatio = categoryRatio('engine', 1);
+        if (engineRatio > 0.02 && engineRatio < 0.99) {
+          return warm ? '正在载入绘图引擎与主程序' : '正在下载绘图引擎与主程序';
+        }
+        if (flags.mainDone) return warm ? '正在启动看板程序' : '正在载入绘图引擎';
+        return warm ? '正在载入主程序' : '正在下载主程序与绘图引擎';
+      }
+
+      function resolveHint(elapsedSec) {
+        if (failed) return '请检查网络连接，或点击下方按钮重新加载';
+        if (stage === 5) return '即将进入作业看板';
+        const base = warm
+          ? '正在初始化界面，请稍候'
+          : (sawColdTransfer && hasWarmOrigin
+              ? '正在加载新版资源，请耐心等待'
+              : '首次加载资源较多，请耐心等待');
+        if (elapsedSec >= 12) return base + ' · 已等待 ' + Math.floor(elapsedSec) + ' 秒';
+        return base;
+      }
+
+      const hasWarmOrigin = warm;
+      let lastReportAt = 0;
+
+      function notifyParent(pct, text, hintText, elapsedSec, force) {
+        if (!isProjection) return;
+        const now = performance.now();
+        if (!force && now - lastReportAt < 250) return;
+        lastReportAt = now;
+        try {
+          window.parent.postMessage('zyt:progress:' + JSON.stringify({
+            step: failed ? 0 : stage,
+            percent: Math.round(pct),
+            label: text,
+            hint: hintText,
+            warm,
+            elapsedSec: Math.floor(elapsedSec),
+            error: failed,
+          }), location.origin);
+        } catch {}
+      }
+
+      function paint(force) {
         if (!shell.isConnected) return;
-        label.textContent = message;
-        retry.hidden = step !== 0;
-        if (!step) return;
-        meter.setAttribute('aria-valuenow', step);
-        meter.firstElementChild.style.width = (step === 5 ? 100 : step * 20 - 10) + '%';
-        document.getElementById('boot-count').textContent = step + ' / 5';
+        const elapsedSec = (performance.now() - startTime) / 1000;
+        if (!failed) {
+          const target = computeTargetPct();
+          if (stage === 5) {
+            shownPct = 100;
+          } else if (target > shownPct) {
+            shownPct = force ? target : Math.min(target, shownPct + Math.max(0.6, (target - shownPct) * 0.32));
+          }
+        }
+        const rounded = Math.max(1, Math.min(100, Math.round(shownPct)));
+        const text = resolveStageLabel();
+        const hintText = resolveHint(elapsedSec);
+        label.textContent = text;
+        count.textContent = failed ? '加载中断' : (rounded + '%');
+        hint.textContent = hintText;
+        fill.style.width = rounded + '%';
+        meter.setAttribute('aria-valuetext', rounded + '%');
+        if (!failed && !finished && elapsedSec >= 25) retry.hidden = false;
+        notifyParent(rounded, text, hintText, elapsedSec, force);
+      }
+
+      // Wrap same-origin fetch to measure real streaming byte progress without breaking WebAssembly.compileStreaming
+      const origFetch = typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
+      function restoreFetch() {
+        if (origFetch && window.fetch !== origFetch) window.fetch = origFetch;
+      }
+
+      if (origFetch) {
+        window.fetch = function(input, init) {
+          let url;
+          try {
+            const raw = typeof input === 'string' ? input : (input && input.url) || '';
+            url = new URL(raw, document.baseURI);
+          } catch {
+            return origFetch(input, init);
+          }
+          const sameOrigin = url.origin === location.origin;
+          const kind = sameOrigin ? classifyResource(url.pathname) : '';
+          const critical = sameOrigin && isCriticalResource(url.pathname);
+          if (!kind && !critical) return origFetch(input, init);
+
+          return origFetch(input, init).then((res) => {
+            if (!res.ok) {
+              if (critical && !finished) window.boardStage(0, '核心资源加载失败（HTTP ' + res.status + '）');
+              return res;
+            }
+            if (!kind || !res.body || typeof ReadableStream !== 'function' || finished) return res;
+
+            const cl = Number(res.headers.get('content-length') || 0);
+            const encoded = Boolean(res.headers.get('content-encoding'));
+            const est = fallbackSize(url.pathname);
+            const total = !encoded && cl > 0 ? cl : Math.max(est, cl > 0 ? Math.round(cl * 2.5) : 500000);
+            let rec = streams.get(url.pathname);
+            if (rec && rec.ratio >= 1) return res;
+            if (!rec) {
+              rec = { kind, loaded: 0, total, ratio: 0 };
+              streams.set(url.pathname, rec);
+            }
+
+            const reader = res.body.getReader();
+            const stream = new ReadableStream({
+              pull(controller) {
+                return reader.read().then(({ done, value }) => {
+                  if (done) {
+                    rec.ratio = 1;
+                    if (kind === 'engine') flags.wasmDone = true;
+                    controller.close();
+                    paint(false);
+                    return;
+                  }
+                  rec.loaded += value.byteLength;
+                  if (rec.loaded > rec.total) rec.total = Math.round(rec.loaded * 1.15);
+                  rec.ratio = Math.min(0.97, rec.loaded / rec.total);
+                  controller.enqueue(value);
+                  paint(false);
+                }, (err) => {
+                  controller.error(err);
+                  if (critical && !finished) window.boardStage(0, '资源传输中断，请检查网络');
+                });
+              },
+              cancel(reason) { return reader.cancel(reason); },
+            });
+            return new Response(stream, {
+              status: res.status,
+              statusText: res.statusText,
+              headers: res.headers,
+            });
+          }, (err) => {
+            if (critical && !finished) window.boardStage(0, '网络连接中断，请检查网络后重试');
+            throw err;
+          });
+        };
+      }
+
+      // Observe PerformanceResourceTiming for script completion & cold/warm transferSize calibration
+      let perfObs = null;
+      function handleEntry(entry) {
+        if (!entry || typeof entry.name !== 'string') return;
+        let path = '';
+        try {
+          const u = new URL(entry.name);
+          if (u.origin !== location.origin) return;
+          path = u.pathname;
+        } catch { return; }
+        if (/main\.dart\.js$/i.test(path)) flags.mainDone = true;
+        if (/canvaskit\.js$/i.test(path)) flags.ckJsDone = true;
+        if (/\.wasm$/i.test(path)) flags.wasmDone = true;
+        if (isCriticalResource(path) || /\.(?:otf|ttf|woff2)$/i.test(path)) {
+          const xfer = typeof entry.transferSize === 'number' ? entry.transferSize : -1;
+          if (xfer > 0) {
+            heavyTransferBytes += xfer;
+            if (heavyTransferBytes >= 450000) {
+              sawColdTransfer = true;
+              warm = false;
+            }
+          } else if (xfer === 0 && flags.mainDone && flags.wasmDone && !sawColdTransfer) {
+            warm = true;
+          }
+        }
+        paint(false);
+      }
+      if (typeof PerformanceObserver === 'function') {
+        try {
+          perfObs = new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) handleEntry(entry);
+          });
+          perfObs.observe({ type: 'resource', buffered: true });
+        } catch {}
+      }
+
+      const ticker = setInterval(() => {
+        if (finished || failed || !shell.isConnected) {
+          clearInterval(ticker);
+          return;
+        }
+        paint(false);
+      }, 160);
+
+      function cleanup() {
+        clearInterval(ticker);
+        restoreFetch();
+        try { perfObs?.disconnect(); } catch {}
+        portrait?.removeEventListener?.('change', updateSplash);
+      }
+
+      window.boardStage = (step, message) => {
+        if (!shell.isConnected || finished) return;
+        customMessage = message || '';
+        if (!step) {
+          failed = true;
+          shell.classList.remove('loading');
+          shell.classList.add('error');
+          retry.hidden = false;
+          meter.setAttribute('aria-valuenow', '0');
+          cleanup();
+          paint(true);
+          return;
+        }
+        if (step > stage) {
+          stage = step;
+          stageTime = performance.now();
+          if (stage >= 3) startBoardPrefetch();
+          // Calibrate warm load if engine started very quickly without heavy transfer
+          if (stage >= 2 && !sawColdTransfer && (stageTime - startTime) < 2800 && heavyTransferBytes < 120000) {
+            warm = true;
+          }
+        }
+        meter.setAttribute('aria-valuenow', String(step));
         if (step === 5) {
-          portrait.removeEventListener?.('change',updateSplash);
-          shell.classList.add('done');
-          setTimeout(() => shell.remove(), 260);
+          finished = true;
+          shell.classList.remove('loading', 'error');
+          retry.hidden = true;
+          try { localStorage.setItem(WARM_KEY, '1'); } catch {}
+          cleanup();
+          paint(true);
+          setTimeout(() => {
+            shell.classList.add('done');
+            setTimeout(() => shell.remove(), 260);
+          }, 120);
         } else {
-          slow = setTimeout(() => { retry.hidden = false; }, 30000);
+          paint(false);
         }
       };
-      window.boardStage(1, label.textContent);
-      window.addEventListener('error', e => {
-        if (e.target instanceof HTMLScriptElement) window.boardStage(0, '资源加载失败，请检查网络');
+
+      window.boardStage(1, '正在加载看板资源');
+      window.addEventListener('error', (e) => {
+        if (e.target instanceof HTMLScriptElement) {
+          window.boardStage(0, '核心脚本加载失败，请检查网络');
+        }
       }, true);
-      window.addEventListener('zyt:board-ready', () => window.boardStage(5, '看板已就绪'), { once:true });
+      window.addEventListener('unhandledrejection', (e) => {
+        if (finished || failed) return;
+        const msg = String(e?.reason?.message || e?.reason || '');
+        if (/fetch|network|wasm|script|load/i.test(msg)) {
+          window.boardStage(0, '资源加载异常，请重试');
+        }
+      });
+      window.addEventListener('zyt:board-ready', () => window.boardStage(5, '看板已就绪'), { once: true });
+
+      // Parallel API prefetch: fetch /classes early, then /board once engine starts runApp() (stage 3)
+      const hasQrHash = /(?:^|[#&])qr=/.test(location.hash || '');
+      let prefetchClassesPromise = null;
+      let prefetchBoardPromise = null;
+      let prefetchClassesUsed = false;
+      let prefetchBoardUsed = false;
+      const prefetchAt = Date.now();
+
+      function resolveInitialClassRef() {
+        const q = new URLSearchParams(location.search).get('class');
+        if (q && q.trim()) return q.trim();
+        const segs = location.pathname.split('/').filter(Boolean);
+        const idx = segs.indexOf('c');
+        if (idx >= 0 && idx + 1 < segs.length && segs[idx + 1].trim()) {
+          try { return decodeURIComponent(segs[idx + 1].trim()); } catch { return segs[idx + 1].trim(); }
+        }
+        return '';
+      }
+
+      if (!isProjection && !hasQrHash && origFetch) {
+        const classesUrl = new URL('api/v1/public/classes', document.baseURI).href;
+        prefetchClassesPromise = origFetch(classesUrl, { credentials: 'same-origin', cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null);
+      }
+
+      function startBoardPrefetch() {
+        if (prefetchBoardPromise || !prefetchClassesPromise || isProjection || hasQrHash || !origFetch) return;
+        prefetchBoardPromise = prefetchClassesPromise.then((data) => {
+          if (!data || typeof data !== 'object') return null;
+          const list = Array.isArray(data.classes) ? data.classes : [];
+          let targetRef = resolveInitialClassRef();
+          const cookieCid = data.session && data.session.classId ? String(data.session.classId) : '';
+          if (!targetRef && cookieCid) targetRef = cookieCid;
+          if (!targetRef && list.length > 0 && list[0] && list[0].id) targetRef = String(list[0].id);
+          if (!targetRef) return null;
+          const matched = list.find((c) => c && (c.id === targetRef || c.slug === targetRef));
+          const boardUrl = new URL(
+            'api/v1/public/classes/' + encodeURIComponent(targetRef) + '/board',
+            document.baseURI
+          ).href;
+          return origFetch(boardUrl, { credentials: 'same-origin', cache: 'no-store' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((board) => (board && typeof board === 'object' ? {
+              reqRef: targetRef,
+              classId: matched && matched.id ? String(matched.id) : targetRef,
+              classSlug: matched && matched.slug ? String(matched.slug) : targetRef,
+              raw: JSON.stringify(board),
+            } : null))
+            .catch(() => null);
+        });
+      }
+
+      window.__zytConsumePrefetch = async (kind, refKey) => {
+        if (Date.now() - prefetchAt > 60000) return '';
+        try {
+          if (kind === 'classes') {
+            if (prefetchClassesUsed || !prefetchClassesPromise) return '';
+            prefetchClassesUsed = true;
+            const data = await prefetchClassesPromise;
+            return data ? JSON.stringify(data) : '';
+          }
+          if (kind === 'board') {
+            if (prefetchBoardUsed || !prefetchBoardPromise) return '';
+            const rec = await prefetchBoardPromise;
+            if (!rec) return '';
+            const key = String(refKey || '');
+            if (key === rec.reqRef || key === rec.classId || key === rec.classSlug) {
+              prefetchBoardUsed = true;
+              return rec.raw;
+            }
+          }
+        } catch {}
+        return '';
+      };
+
+      // Warm-fetch Flutter font assets from FontManifest.json in background to eliminate the post-WASM waterfall gap
+      if (origFetch) {
+        setTimeout(() => {
+          if (finished || failed) return;
+          const manifestUrl = new URL('assets/FontManifest.json', document.baseURI).href;
+          origFetch(manifestUrl, { credentials: 'same-origin' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((manifest) => {
+              if (!Array.isArray(manifest) || finished || failed) return;
+              const seen = new Set();
+              for (const fam of manifest) {
+                for (const f of (fam && Array.isArray(fam.fonts) ? fam.fonts : [])) {
+                  if (f && typeof f.asset === 'string' && f.asset) seen.add(f.asset);
+                }
+              }
+              if (seen.size > 0) flags.fontsExpected = seen.size;
+              for (const asset of seen) {
+                const url = new URL('assets/' + asset, document.baseURI).href;
+                window.fetch(url, { credentials: 'same-origin', priority: 'low' })
+                  .then((r) => (r.ok ? r.arrayBuffer() : null))
+                  .catch(() => {});
+              }
+            })
+            .catch(() => {});
+        }, 120);
+      }
     })();
   </script>
   <script src="flutter_bootstrap.js" async></script>

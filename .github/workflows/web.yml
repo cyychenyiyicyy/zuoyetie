@@ -19,10 +19,10 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
-      - name: Install fonttools
+      - name: Install fonttools & brotli
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-fonttools curl
+          sudo apt-get install -y --no-install-recommends python3-fonttools curl brotli
       - name: Set up Flutter ${{ env.FLUTTER_VERSION }}
         run: |
           git -c advice.detachedHead=false clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
@@ -33,9 +33,13 @@ jobs:
         run: |
           test -f build/web/flutter_bootstrap.js
           test -f build/web/canvaskit/canvaskit.wasm
+          test -f build/web/canvaskit/chromium/canvaskit.wasm.br
+          test -f build/web/main.dart.js.br
           test -f build/web/fonts/core.otf
           test -f build/web/fonts/shards/index.json
           test -f build/web/favicon.svg
+          test ! -f build/web/assets/assets/type/ui-regular.ttf
+          test ! -f build/web/assets/assets/type/ui-medium.ttf
       - uses: actions/upload-artifact@v4
         with:
           name: zuoyetie-unified-web

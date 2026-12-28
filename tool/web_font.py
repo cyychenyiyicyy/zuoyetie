@@ -25,6 +25,8 @@ def collect_core_chars(repo_root: Path) -> set[str]:
     chars.update(chr(i) for i in range(0x2190, 0x21FF))
     chars.update(chr(i) for i in range(0x3000, 0x303F))
     chars.update(chr(i) for i in range(0xFF00, 0xFF65))
+    # Match ui-regular.ttf extra glyphs (bullet, CJK symbols, Kylin OS name)
+    chars.update("●\u303f麒麟\uff65")
 
     # Every character used in Flutter Dart UI code & built-in textbook assets
     for src in (repo_root / "lib").rglob("*.dart"):
@@ -71,7 +73,8 @@ def run_subset(source_font: Path, out_file: Path, glyphs: list[str], font_number
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--source", default="web-font/full.otf", help="Input CJK OTF/TTF/TTC font")
+    parser.add_argument("--source", default="web-font/full.otf", help="Input CJK Regular OTF/TTF/TTC font")
+    parser.add_argument("--medium", default="", help="Optional CJK Medium OTF/TTF/TTC font for Board Sans weight 500")
     parser.add_argument("--out", default="web-font", help="Output directory")
     parser.add_argument("--shards", type=int, default=16, help="Number of lazy CJK shards")
     args = parser.parse_args()
@@ -99,6 +102,18 @@ def main() -> None:
     core_path = out_dir / "core.otf"
     core_size = run_subset(source, core_path, core_sorted, font_number=font_num)
     print(f"Core CJK font: {core_path} ({core_size:,} bytes, {len(core_sorted)} glyphs)")
+
+    if args.medium:
+        med_source = Path(args.medium)
+        if not med_source.is_absolute():
+            med_source = repo_root / med_source
+        if not med_source.exists():
+            print(f"ERROR: Medium font not found: {med_source}", file=sys.stderr)
+            sys.exit(1)
+        med_num = 0 if med_source.suffix.lower() == ".ttc" else None
+        med_path = out_dir / "core-medium.otf"
+        med_size = run_subset(med_source, med_path, core_sorted, font_number=med_num)
+        print(f"Core CJK Medium font: {med_path} ({med_size:,} bytes, {len(core_sorted)} glyphs)")
 
     extra_chars = collect_extended_gb2312_chars(core_chars)
     shard_count = max(1, args.shards)

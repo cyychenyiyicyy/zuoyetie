@@ -141,6 +141,14 @@ final unifiedHttpClientFactoryProvider = Provider<http.Client Function()>(
   (ref) => http.Client.new,
 );
 
+/// Optional single-use JSON prefetch resolver (e.g. parallel API prefetch from web/index.html).
+typedef InitialPrefetchResolver =
+    Future<Map<String, dynamic>?> Function(String kind, String refKey);
+
+final unifiedInitialPrefetchProvider = Provider<InitialPrefetchResolver?>(
+  (ref) => null,
+);
+
 final unifiedClassSessionProvider =
     NotifierProvider<UnifiedClassSessionController, UnifiedSessionState>(
       UnifiedClassSessionController.new,
@@ -238,61 +246,71 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
     }
 
     try {
-      final clsRes = await _http
-          .get(
-            Uri.parse('$base/api/v1/public/classes'),
-            headers: _authHeaders(),
-          )
-          .timeout(const Duration(seconds: 12));
-      if (!_current(epoch)) return;
-      if (clsRes.statusCode == 200) {
-        final raw = jsonDecode(utf8.decode(clsRes.bodyBytes));
-        if (raw is Map<String, dynamic>) {
-          final org = raw['org'] is Map
-              ? Map<String, dynamic>.from(raw['org'] as Map)
-              : const <String, dynamic>{};
-          final list = (raw['classes'] as List? ?? const [])
-              .map(UnifiedClassItem.fromJson)
-              .where((c) => c.id.isNotEmpty)
-              .toList();
-          final sess = raw['session'] is Map
-              ? Map<String, dynamic>.from(raw['session'] as Map)
-              : null;
-          final cookieClassId = (sess?['classId'] ?? '').toString();
-          final cookieRole = (sess?['role'] ?? '').toString();
-
-          var nextRole = state.role;
-          const nextEditable = false;
-          if (cookieRole == 'edit' || cookieRole == 'read') {
-            nextRole = cookieRole;
-          }
-
-          String targetRef = preferredClass.trim();
-          if (targetRef.isEmpty && cookieClassId.isNotEmpty) {
-            targetRef = cookieClassId;
-          }
-          if (targetRef.isEmpty && list.isNotEmpty) {
-            targetRef = list.first.id;
-          }
-
-          state = state.copyWith(
-            orgName: (org['name'] ?? '作业帖').toString(),
-            orgSubtitle: (org['subtitle'] ?? '').toString(),
-            classes: list,
-            role: nextRole,
-            editable: nextEditable,
-            legacyV1: false,
-            loading: false,
-          );
-
-          if (targetRef.isNotEmpty) {
-            await selectClass(targetRef);
-          } else {
-            state = state.copyWith(needsAuth: true, loading: false);
-            _syncControllerReady();
-          }
-          return;
+      Map<String, dynamic>? raw;
+      if (savedToken.isEmpty) {
+        raw = await ref
+            .read(unifiedInitialPrefetchProvider)
+            ?.call('classes', '');
+        if (!_current(epoch)) return;
+      }
+      if (raw == null) {
+        final clsRes = await _http
+            .get(
+              Uri.parse('$base/api/v1/public/classes'),
+              headers: _authHeaders(),
+            )
+            .timeout(const Duration(seconds: 12));
+        if (!_current(epoch)) return;
+        if (clsRes.statusCode == 200) {
+          final decoded = jsonDecode(utf8.decode(clsRes.bodyBytes));
+          if (decoded is Map<String, dynamic>) raw = decoded;
         }
+      }
+      if (raw != null) {
+        final org = raw['org'] is Map
+            ? Map<String, dynamic>.from(raw['org'] as Map)
+            : const <String, dynamic>{};
+        final list = (raw['classes'] as List? ?? const [])
+            .map(UnifiedClassItem.fromJson)
+            .where((c) => c.id.isNotEmpty)
+            .toList();
+        final sess = raw['session'] is Map
+            ? Map<String, dynamic>.from(raw['session'] as Map)
+            : null;
+        final cookieClassId = (sess?['classId'] ?? '').toString();
+        final cookieRole = (sess?['role'] ?? '').toString();
+
+        var nextRole = state.role;
+        const nextEditable = false;
+        if (cookieRole == 'edit' || cookieRole == 'read') {
+          nextRole = cookieRole;
+        }
+
+        String targetRef = preferredClass.trim();
+        if (targetRef.isEmpty && cookieClassId.isNotEmpty) {
+          targetRef = cookieClassId;
+        }
+        if (targetRef.isEmpty && list.isNotEmpty) {
+          targetRef = list.first.id;
+        }
+
+        state = state.copyWith(
+          orgName: (org['name'] ?? '作业帖').toString(),
+          orgSubtitle: (org['subtitle'] ?? '').toString(),
+          classes: list,
+          role: nextRole,
+          editable: nextEditable,
+          legacyV1: false,
+          loading: false,
+        );
+
+        if (targetRef.isNotEmpty) {
+          await selectClass(targetRef);
+        } else {
+          state = state.copyWith(needsAuth: true, loading: false);
+          _syncControllerReady();
+        }
+        return;
       }
     } catch (_) {
       // Fall through to legacy v1 check
@@ -653,6 +671,15 @@ class UnifiedClassSessionController extends Notifier<UnifiedSessionState> {
     if (base.isEmpty || refKey.isEmpty) return false;
 
     try {
+      if (state.sessionToken.isEmpty) {
+        final prefetched = await ref
+            .read(unifiedInitialPrefetchProvider)
+            ?.call('board', refKey);
+        if (!ref.mounted || reqSeq != _boardRequestSeq) return false;
+        if (prefetched != null) {
+          return await _applyBoard(prefetched, reqSeq, base, refKey);
+        }
+      }
       final res = await _http
           .get(
             Uri.parse(

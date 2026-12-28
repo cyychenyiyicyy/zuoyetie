@@ -52,6 +52,27 @@ class _BrowserMemoryRepository extends LocalHomeworkRepository {
   Future<String> getDataDirectoryPath() async => '';
 }
 
+@JS('__zytConsumePrefetch')
+external JSPromise<JSString> _zytConsumePrefetch(
+  JSString kind,
+  JSString refKey,
+);
+
+Future<Map<String, dynamic>?> _consumeWebPrefetch(
+  String kind,
+  String refKey,
+) async {
+  try {
+    final raw = (await _zytConsumePrefetch(kind.toJS, refKey.toJS).toDart)
+        .toDart;
+    if (raw.isEmpty) return null;
+    final decoded = jsonDecode(raw);
+    return decoded is Map<String, dynamic> ? decoded : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 http.Client _createBrowserHttpClient() =>
     BrowserClient()..withCredentials = true;
 
@@ -109,6 +130,8 @@ Future<void> main() async {
         unifiedHttpClientFactoryProvider.overrideWithValue(
           _createBrowserHttpClient,
         ),
+        if (!_isProjection)
+          unifiedInitialPrefetchProvider.overrideWithValue(_consumeWebPrefetch),
         externalSyncHookProvider.overrideWith((ref) {
           return ExternalBoardSyncHook(
             savePreferences: _isProjection
