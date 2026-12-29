@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +11,7 @@ import '../../../application/providers/plugin_controller.dart';
 import '../../../core/constants/bubble_themes.dart';
 import '../../../core/constants/subjects.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
+import '../../../core/utils/card_image.dart';
 import '../../../core/utils/card_readability.dart';
 import '../../../domain/entities/card_style.dart';
 import '../../../domain/entities/homework_item.dart';
@@ -421,14 +421,11 @@ class _StudioState extends ConsumerState<CardStudio> {
       error = '';
     });
     try {
-      const formats = XTypeGroup(
-        label: '贴纸图片',
-        extensions: ['png', 'webp', 'jpg', 'jpeg'],
-      );
       final files =
           await (widget.chooseStickers?.call() ??
-              openFiles(acceptedTypeGroups: const [formats]));
+              openFiles(acceptedTypeGroups: const [cardImageTypes]));
       var failed = 0;
+      var reason = '';
       for (final file in files) {
         if (!mounted) return;
         if (draft.stickers.length >= CardSticker.maxCount) {
@@ -436,10 +433,10 @@ class _StudioState extends ConsumerState<CardStudio> {
           break;
         }
         try {
-          final sticker = await decodeSticker(file);
+          final image = await readCardImage(file, sticker: true);
           if (!mounted) return;
           final hwState = ref.read(homeworkControllerProvider);
-          final sBytes = sticker.bytes;
+          final sBytes = image.bytes;
           final decision = await ref
               .read(pluginControllerProvider.notifier)
               .runBeforeHook(
@@ -447,8 +444,8 @@ class _StudioState extends ConsumerState<CardStudio> {
                 payload: <String, dynamic>{
                   'subjectIds': _targets.map((s) => s.id).toList(),
                   'fileName': file.name,
-                  if (sBytes != null) 'sizeBytes': sBytes.length,
-                  if (sBytes != null) 'base64Preview': base64Encode(sBytes),
+                  'sizeBytes': sBytes.length,
+                  'base64Preview': base64Encode(sBytes),
                 },
                 db: hwState.db,
                 activeDate: hwState.activeDate,
@@ -458,13 +455,17 @@ class _StudioState extends ConsumerState<CardStudio> {
             await showPluginHookRejectionDialog(context, decision);
             continue;
           }
-          addSticker(sticker);
+          addSticker(CardSticker.photo(sBytes));
+        } on CardImageError catch (e) {
+          failed++;
+          reason = e.message;
         } catch (_) {
           failed++;
+          reason = '贴纸处理失败，请重试';
         }
       }
       if (mounted && failed > 0) {
-        setState(() => error = '有 $failed 张图片无法载入，请检查格式和大小');
+        setState(() => error = '$failed 张未添加。$reason');
       }
     } catch (_) {
       if (mounted) setState(() => error = '无法打开图片，请重新选择。');
@@ -473,54 +474,29 @@ class _StudioState extends ConsumerState<CardStudio> {
     }
   }
 
+  void clearBackground() {
+    setState(() {
+      draft = draft.change('texture', .32)
+        ..image = null
+        ..imageFile = null;
+      error = '';
+    });
+    _refreshImageStats(null);
+  }
+
   Future<void> pickImage() async {
-    const formats = XTypeGroup(
-      label: '图片',
-      extensions: ['png', 'jpg', 'jpeg', 'webp'],
-    );
-    final file =
-        await (widget.chooseBackground?.call() ??
-            openFile(acceptedTypeGroups: const [formats]));
-    if (file == null) return;
+    if (importing) return;
+    setState(() {
+      importing = true;
+      error = '';
+    });
     try {
-      if (await file.length() > 15 * 1024 * 1024) throw const FormatException();
-      final bytes = await file.readAsBytes();
-      // L8: Verify PNG/JPEG/WebP magic bytes before invoking native image decoder.
-      if (!CardStyle.isValidImageBytes(bytes)) throw const FormatException();
-      final codec = await ui.instantiateImageCodec(
-        bytes,
-        targetWidth: 800,
-        allowUpscaling: false,
-      );
-      Uint8List? pngBytes;
-      var imgW = 0;
-      var imgH = 0;
-      try {
-        final frame = await codec.getNextFrame();
-        try {
-          // L8: Guard decoded pixel dimensions against decompression bombs.
-          if (frame.image.width <= 0 ||
-              frame.image.height <= 0 ||
-              frame.image.width > 4096 ||
-              frame.image.height > 4096 ||
-              frame.image.width * frame.image.height > 16000000) {
-            throw const FormatException();
-          }
-          imgW = frame.image.width;
-          imgH = frame.image.height;
-          final data = await frame.image.toByteData(
-            format: ui.ImageByteFormat.png,
-          );
-          if (data == null || data.lengthInBytes > 1800000) {
-            throw const FormatException();
-          }
-          pngBytes = data.buffer.asUint8List();
-        } finally {
-          frame.image.dispose();
-        }
-      } finally {
-        codec.dispose();
-      }
+      final file =
+          await (widget.chooseBackground?.call() ??
+              openFile(acceptedTypeGroups: const [cardImageTypes]));
+      if (file == null || !mounted) return;
+      final image = await readCardImage(file, sticker: false);
+      final pngBytes = image.bytes;
       if (!mounted) return;
       final hwState = ref.read(homeworkControllerProvider);
       final decision = await ref
@@ -531,8 +507,8 @@ class _StudioState extends ConsumerState<CardStudio> {
               'subjectIds': _targets.map((s) => s.id).toList(),
               'fileName': file.name,
               'sizeBytes': pngBytes.length,
-              'width': imgW,
-              'height': imgH,
+              'width': image.width,
+              'height': image.height,
               'mimeType': 'image/png',
               'base64Preview': base64Encode(pngBytes),
             },
@@ -552,10 +528,12 @@ class _StudioState extends ConsumerState<CardStudio> {
         error = '';
       });
       _refreshImageStats(pngBytes);
+    } on CardImageError catch (e) {
+      if (mounted) setState(() => error = e.message);
     } catch (_) {
-      if (mounted) {
-        setState(() => error = '无法载入，请选用 15 MB 以内的有效 PNG/JPG/WebP 图片。');
-      }
+      if (mounted) setState(() => error = '背景图片处理失败，请重新选择');
+    } finally {
+      if (mounted) setState(() => importing = false);
     }
   }
 
@@ -898,7 +876,9 @@ class _StudioState extends ConsumerState<CardStudio> {
               _StudioActionCard(
                 icon: Icons.image_outlined,
                 title: '上传本地背景图',
-                subtitle: '仅存本地备份，不占用云同步空间',
+                subtitle: widget.onDesignSaved != null
+                    ? '保存后随科目样式下发'
+                    : '仅存本地备份，不占用云同步空间',
                 accent: const Color(0xFF285EAD),
                 onTap: pickImage,
               ),
@@ -1739,6 +1719,31 @@ class _StudioState extends ConsumerState<CardStudio> {
                                   ListView(
                                     padding: EdgeInsets.zero,
                                     children: <Widget>[
+                                      Wrap(
+                                        spacing: 8,
+                                        children: [
+                                          FilledButton.tonalIcon(
+                                            onPressed: importing ||
+                                                    currentDraft.stickers.length >=
+                                                        CardSticker.maxCount
+                                                ? null
+                                                : importStickers,
+                                            icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                                            label: const Text('上传贴纸'),
+                                          ),
+                                          OutlinedButton.icon(
+                                            onPressed: importing ? null : pickImage,
+                                            icon: const Icon(Icons.image_outlined, size: 18),
+                                            label: const Text('上传背景'),
+                                          ),
+                                          if (currentDraft.image != null)
+                                            TextButton(
+                                              onPressed: importing ? null : clearBackground,
+                                              child: const Text('移除背景'),
+                                            ),
+                                        ],
+                                      ),
+                                      if (importing) const LinearProgressIndicator(),
                                       colors(
                                         '底色',
                                         'fill',
@@ -2023,7 +2028,7 @@ class _StudioState extends ConsumerState<CardStudio> {
                                                       ),
                                                     ),
                                                     OutlinedButton.icon(
-                                                      onPressed: pickImage,
+                                                      onPressed: importing ? null : pickImage,
                                                       icon: const Icon(
                                                         Icons.image_outlined,
                                                         size: 18,
@@ -2033,18 +2038,7 @@ class _StudioState extends ConsumerState<CardStudio> {
                                                     if (currentDraft.image !=
                                                         null)
                                                       TextButton(
-                                                        onPressed: () =>
-                                                            setState(
-                                                              () => draft =
-                                                                  draft.change(
-                                                                      'texture',
-                                                                      .32,
-                                                                    )
-                                                                    ..image =
-                                                                        null
-                                                                    ..imageFile =
-                                                                        null,
-                                                            ),
+                                                        onPressed: importing ? null : clearBackground,
                                                         child: const Text(
                                                           '移除图片',
                                                         ),
@@ -2288,6 +2282,9 @@ class _StudioState extends ConsumerState<CardStudio> {
               ),
               const SizedBox(height: 12),
 
+              if (isCompactStudio && error.isNotEmpty)
+                Text(error, style: TextStyle(color: t.error)),
+
               // Bottom Footer Actions
               Row(
                 children: [
@@ -2307,7 +2304,9 @@ class _StudioState extends ConsumerState<CardStudio> {
                     child: const Text('恢复默认'),
                   ),
                   Expanded(
-                    child: Text(error, style: TextStyle(color: t.error)),
+                    child: isCompactStudio
+                        ? const SizedBox.shrink()
+                        : Text(error, style: TextStyle(color: t.error)),
                   ),
                   TextButton(
                     onPressed: () => Navigator.pop(context),
@@ -2691,46 +2690,5 @@ class _BuiltinStickerGallery extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-/// Strip metadata and bound decoded dimensions before embedding an image in the database.
-Future<CardSticker> decodeSticker(XFile file) async {
-  if (await file.length() > 15 * 1024 * 1024) throw const FormatException();
-  final buffer = await ui.ImmutableBuffer.fromUint8List(
-    await file.readAsBytes(),
-  );
-  try {
-    final image = await ui.ImageDescriptor.encoded(buffer);
-    try {
-      if (image.width * image.height > 40000000) throw const FormatException();
-      final wide = image.width >= image.height;
-      final codec = await image.instantiateCodec(
-        targetWidth: wide ? image.width.clamp(1, 400) : null,
-        targetHeight: wide ? null : image.height.clamp(1, 400),
-      );
-      try {
-        final frame = await codec.getNextFrame();
-        try {
-          final data = await frame.image.toByteData(
-            format: ui.ImageByteFormat.png,
-          );
-          if (data == null || data.lengthInBytes > 750000) {
-            throw const FormatException();
-          }
-          return CardSticker.photo(
-            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-          );
-        } finally {
-          frame.image.dispose();
-        }
-      } finally {
-        codec.dispose();
-      }
-    } finally {
-      image.dispose();
-    }
-  } finally {
-    buffer.dispose();
   }
 }
