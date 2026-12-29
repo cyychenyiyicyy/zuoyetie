@@ -225,6 +225,20 @@
       retry.href = location.href;
       if (isProjection) shell.classList.add('projection');
 
+      // Flutter Web removes its temporary accessibility placeholder during the
+      // first few touches. Keep the matching pointerup on the stable view even
+      // if that placeholder disappears between pointerdown and pointerup.
+      if (isProjection && typeof document.addEventListener === 'function') {
+        document.addEventListener('pointerdown', function (event) {
+          const target = event.target;
+          if (event.pointerType !== 'touch' || target?.localName !== 'flt-semantics-placeholder') return;
+          const view = typeof target.closest === 'function' && target.closest('flutter-view');
+          if (view && typeof view.setPointerCapture === 'function') {
+            try { view.setPointerCapture(event.pointerId); } catch (_) { /* Already released. */ }
+          }
+        }, true);
+      }
+
       // Splash artwork (skip in embedded admin projection to avoid wasted 600KB fetch)
       const portrait = typeof matchMedia === 'function' ? matchMedia('(orientation: portrait)') : null;
       function updateSplash() {
