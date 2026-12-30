@@ -88,8 +88,8 @@ class HomeworkBoard extends StatelessWidget {
     required String tier,
   }) {
     final slot = pluginCenterSlots.first;
-    final padH = (28.0 * compactness).clamp(14.0, 30.0);
-    final padV = (30.0 * compactness).clamp(16.0, 32.0);
+    final padH = 20.0 * compactness;
+    final padV = 16.0 * compactness;
     return _BoardCenterShowcaseFrame(
       key: ValueKey<String>('board-center-card-$tier'),
       padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
@@ -286,12 +286,11 @@ class HomeworkBoard extends StatelessWidget {
         final gutter = ZuoyetieTokens.of(context).pack
             .number('board', 'gutter', 16);
 
-        // Always-centered showcase card mode (`board.center` slot):
-        // Desktop & wide web viewports symmetrically flank the centered card
-        // with LPT-balanced Left & Right homework columns, automatically
-        // shrinking the center card as homework load grows so nothing clips.
+        // Match the two middle bands exactly so item counts cannot push
+        // the showcase away from the geometric center of the board.
         if (hasCenterSlot && width >= 920) {
-          final availH = math.max(240.0, height - AppConstants.dockHeight - 38);
+          final availH = math.max(0.0, height - AppConstants.dockHeight - 38);
+          final gap = math.min(gutter,availH < 700 ? 12.0 : 20.0);
           final centered = BoardLptBalancer.balanceAroundCenter(
             dayMap: dayMap,
             subjectOrder: db.allSubjects.map((s) => s.id).toList(),
@@ -299,17 +298,9 @@ class HomeworkBoard extends StatelessWidget {
             availableHeight: availH,
             baseFontPx: rawFontPx,
           );
-          final minEffFont =
-              (centered.totalItems >= 12 && availH < 700) ? 8.6 : 12.0;
-          final effFont = (rawFontPx * centered.autoFitScale).clamp(
-            minEffFont,
-            38.0,
-          );
-          final tightCards = centered.totalItems >= 12 && availH < 700;
-          final centerMaxH = math.max(
-            260.0,
-            availH * centered.centerMaxHeightRatio,
-          );
+          final effFont = (rawFontPx * centered.autoFitScale).clamp(10.0,38.0);
+          final tightCards = availH < 700 || centered.totalItems >= 15;
+          final centerH = availH * centered.centerMaxHeightRatio;
           final aiOrder = db.aiOrder[activeDate];
           final showAi =
               db.prefs.showAiOrder &&
@@ -317,71 +308,62 @@ class HomeworkBoard extends StatelessWidget {
               dayMap.length <= 4 &&
               db.totalCountForDate(activeDate) >= 2 &&
               centered.autoFitScale >= 0.78;
-          final aiOnRight =
+          final hasRight = centered.rightColumn.isNotEmpty;
+          final aiOnRight = hasRight &&
               centered.rightColumn.length <= centered.leftColumn.length;
-
+          final pack = ZuoyetieTokens.of(context).pack;
+          Widget column(int index, List<BoardCardMetric> cards) {
+            final band = index >= 2;
+            final units = cards.fold<double>(0, (sum, m) => sum + m.estimatedWeight);
+            final bandHeight = (availH - centerH) / 2 - gap * cards.length;
+            final bandFont = bandHeight / math.max(1.0, units * (tightCards ? 1.05 : 1.24));
+            return _buildColumnCards(
+              columnIndex: index,
+              subjectMetrics: cards,
+              effectiveFontPx: band ? math.min(effFont,math.max(10.0,bandFont)) : effFont,
+              gutter: gap,
+              tightCards: tightCards || (band && bandFont < effFont),
+              fitContent: true,
+              themePack: pack,
+              aiOrder: showAi && index == (aiOnRight ? 1 : 0) ? aiOrder : null,
+              compactAiOrder: centered.autoFitScale < 0.85,
+              pluginCards: index == (hasRight ? 1 : 0) ? activePluginCards : const [],
+            );
+          }
+          final showcase = _buildCenterShowcaseCard(
+            context,
+            compactness: centered.centerCompactness,
+            fontPx: effFont,
+            tier: centered.tier,
+          );
+          final middle = centered.above.isEmpty ? showcase : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: column(2,centered.above)),
+              SizedBox(height: gap),
+              SizedBox(height: centerH,child: showcase),
+              SizedBox(height: gap),
+              Expanded(child: column(3,centered.below)),
+            ],
+          );
           return Padding(
-            padding: const EdgeInsets.fromLTRB(
-              20,
-              8,
-              20,
-              AppConstants.dockHeight + 30,
-            ),
+            padding: const EdgeInsets.fromLTRB(20,8,20,AppConstants.dockHeight + 30),
             child: Center(
               child: ConstrainedBox(
                 key: const ValueKey('board-content-frame'),
                 constraints: BoxConstraints(maxWidth: centered.maxContentWidth),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Expanded(
-                      flex: centered.sideFlex,
-                      child: centered.leftColumn.isEmpty
-                          ? const SizedBox.shrink()
-                          : _buildColumnCards(
-                              columnIndex: 0,
-                              subjectMetrics: centered.leftColumn,
-                              effectiveFontPx: effFont,
-                              gutter: gutter,
-                              tightCards: tightCards,
-                              themePack: ZuoyetieTokens.of(context).pack,
-                              aiOrder: showAi && !aiOnRight ? aiOrder : null,
-                              compactAiOrder: centered.autoFitScale < 0.85,
-                              pluginCards: const <RegisteredBoardCard>[],
-                            ),
-                    ),
-                    SizedBox(width: gutter),
-                    Expanded(
-                      flex: centered.centerFlex,
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxHeight: centerMaxH),
-                          child: _buildCenterShowcaseCard(
-                            context,
-                            compactness: centered.centerCompactness,
-                            fontPx: effFont,
-                            tier: centered.tier,
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: gutter),
-                    Expanded(
-                      flex: centered.sideFlex,
-                      child: centered.rightColumn.isEmpty && !showAi
-                          ? const SizedBox.shrink()
-                          : _buildColumnCards(
-                              columnIndex: 1,
-                              subjectMetrics: centered.rightColumn,
-                              effectiveFontPx: effFont,
-                              gutter: gutter,
-                              tightCards: tightCards,
-                              themePack: ZuoyetieTokens.of(context).pack,
-                              aiOrder: showAi && aiOnRight ? aiOrder : null,
-                              compactAiOrder: centered.autoFitScale < 0.85,
-                              pluginCards: activePluginCards,
-                            ),
-                    ),
+                  children: [
+                    if (centered.leftColumn.isNotEmpty) ...[
+                      Expanded(flex: centered.sideFlex, child: column(0,centered.leftColumn)),
+                      SizedBox(width: gap),
+                    ],
+                    Expanded(flex: centered.centerFlex,child: middle),
+                    if (hasRight) ...[
+                      SizedBox(width: gap),
+                      Expanded(flex: centered.sideFlex,child: column(1,centered.rightColumn)),
+                    ],
                   ],
                 ),
               ),
@@ -619,6 +601,7 @@ class HomeworkBoard extends StatelessWidget {
     required bool compactAiOrder,
     required List<RegisteredBoardCard> pluginCards,
     bool tightCards = false,
+    bool fitContent = false,
     ThemePack? themePack,
   }) {
     CardStyle resolveStyle(String subjectId) {
@@ -643,6 +626,7 @@ class HomeworkBoard extends StatelessWidget {
             items: metric.items,
             fontPx: effectiveFontPx,
             style: resolveStyle(metric.subjectId),
+            fitContent: fitContent,
             managedStyle: tightCards || db.hasManagedCard(metric.subjectId),
             bgConfig: db.displayBackground(metric.subjectId),
             isHot: hotSubjectId == metric.subjectId,
@@ -1096,13 +1080,14 @@ class _BoardCenterShowcaseFrame extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: Stack(
+          alignment: Alignment.center,
           children: <Widget>[
             // Subtle champagne-crimson festive hairline highlight along top edge
             Positioned(
               left: 0,
               right: 0,
               top: 0,
-              height: 2.6,
+              height: 3.5,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -1118,6 +1103,10 @@ class _BoardCenterShowcaseFrame extends StatelessWidget {
                 ),
               ),
             ),
+            Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
+              gradient: LinearGradient(begin: Alignment.topCenter, end: const Alignment(0,-.68),
+                colors: [t.primary.withValues(alpha: 0.095),t.primary.withValues(alpha: 0)]),
+            ))),
             Padding(padding: padding, child: child),
           ],
         ),

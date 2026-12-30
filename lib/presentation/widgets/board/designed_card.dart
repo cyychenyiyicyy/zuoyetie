@@ -31,6 +31,7 @@ class DesignedCard extends StatelessWidget {
     this.onTransform,
     this.onTap,
     this.hot = false,
+    this.fitContent = false,
     this.stickerIndex,
     this.onStickerSelect,
     this.onStickerChange,
@@ -55,6 +56,7 @@ class DesignedCard extends StatelessWidget {
   final int? stickerIndex;
   final ValueChanged<int>? onStickerSelect;
   final void Function(int, CardSticker)? onStickerChange;
+  final bool fitContent;
   final bool showStickers;
   final bool smartAvoidance;
   final bool highlightUrgentDue;
@@ -545,6 +547,11 @@ class DesignedCard extends StatelessWidget {
                 child: Stack(children: [...layers, ...controls]),
               );
               if (bounded && naturalHeight > bounds.maxHeight + 0.5) {
+                // Use the measured canvas, including notes and wrapped rows.
+                // Only the fixed-height wrap board must fit without scrolling.
+                if (fitContent) {
+                  return FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.topCenter, child: canvas);
+                }
                 return SingleChildScrollView(child: canvas);
               }
               return canvas;

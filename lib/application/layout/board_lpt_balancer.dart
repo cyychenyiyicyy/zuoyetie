@@ -228,10 +228,9 @@ class BoardLptBalancer {
     );
   }
 
-  /// Balances all active subject cards into a symmetrical Left / Right pair
-  /// flanking an always-centered showcase card (`board.center`), dynamically
-  /// tightening the center card's flex share & compactness when homework load
-  /// grows or screen space tightens so homework never overflows or clips.
+  /// Reserve the shortest matched pairs above and below the showcase.
+  /// The two sides get the longer cards first, with equal capacity for
+  /// even subject counts. Never reserve an empty band on a sparse board.
   static CenteredBoardLayout balanceAroundCenter({
     required Map<String, List<HomeworkItem>> dayMap,
     required List<String> subjectOrder,
@@ -262,12 +261,24 @@ class BoardLptBalancer {
       return b.items.length.compareTo(a.items.length);
     });
 
+    final n = metrics.length;
+    final pairs = n < 4 ? 0 : math.max(1, (n + 1) ~/ 6);
+    final sideCount = n - 2 * pairs;
+    final top = <BoardCardMetric>[];
+    final bottom = <BoardCardMetric>[];
+    for (var i = sideCount; i < n; i += 2) {
+      final reverse = top.length.isOdd;
+      top.add(metrics[reverse ? i + 1 : i]);
+      bottom.add(metrics[reverse ? i : i + 1]);
+    }
     final left = <BoardCardMetric>[];
     final right = <BoardCardMetric>[];
+    final capacity = (sideCount + 1) ~/ 2;
     var leftLoad = 0.0;
     var rightLoad = 0.0;
-    for (final m in metrics) {
-      if (leftLoad <= rightLoad) {
+    for (final m in metrics.take(sideCount)) {
+      if (right.length == capacity ||
+          (left.length < capacity && leftLoad <= rightLoad)) {
         left.add(m);
         leftLoad += m.estimatedWeight + 0.8;
       } else {
@@ -276,69 +287,27 @@ class BoardLptBalancer {
       }
     }
 
-    final maxSideLoad = math.max(leftLoad, rightLoad);
-
-    // Three adaptive tiers for the always-centered showcase card:
-    //   relaxed (1.00) -> balanced (0.86) -> compact (0.68)
-    // Heavy homework load (e.g., 15-20+ items) or smaller viewports automatically
-    // narrow and compact the center card, handing extra width to homework columns.
-    final int centerFlex;
-    final int sideFlex;
-    final double centerCompactness;
-    final double centerMaxHeightRatio;
-    final String tier;
-    if (totalItems >= 15 ||
-        maxSideLoad >= 30.0 ||
-        metrics.length >= 8 ||
-        viewportWidth < 1260 ||
-        availableHeight < 680) {
-      centerFlex = 22;
-      sideFlex = 39;
-      centerCompactness = viewportWidth < 1180 || availableHeight < 620
-          ? 0.64
-          : 0.72;
-      centerMaxHeightRatio = 0.74;
-      tier = 'compact';
-    } else if (totalItems >= 11 ||
-        maxSideLoad >= 23.5 ||
-        viewportWidth < 1480 ||
-        availableHeight < 800) {
-      centerFlex = 26;
-      sideFlex = 37;
-      centerCompactness = 0.86;
-      centerMaxHeightRatio = 0.78;
-      tier = 'balanced';
-    } else {
-      centerFlex = 30;
-      sideFlex = 35;
-      centerCompactness = 1.0;
-      centerMaxHeightRatio = 0.82;
-      tier = 'relaxed';
-    }
-
-    final maxCardsInCol = math.max(left.length, right.length);
-    final verticalGutterPx = math.max(0, maxCardsInCol - 1) * 14.0;
-    final usableH = math.max(120.0, availableHeight - verticalGutterPx);
-
-    // Estimate pixel height accurately including header + rows + notes + padding.
-    // On short viewports (e.g. 1366x768 with 18 items), allow tighter auto-fit
-    // down to 0.56 so every single homework line stays completely visible.
-    final estimatedPxAtOne = maxSideLoad * baseFontPx * 1.82;
-    var fit = 1.0;
-    if (availableHeight > 120 && maxSideLoad > 0) {
-      if (estimatedPxAtOne > usableH * AppConstants.fitSafetyMargin) {
-        final minFit = (totalItems >= 12 && availableHeight < 700)
-            ? 0.54
-            : (totalItems >= 15 ? 0.62 : AppConstants.minAutoFit);
-        fit = (usableH * AppConstants.fitSafetyMargin) / estimatedPxAtOne;
-        fit = fit.clamp(minFit, 1.0);
-      }
-    }
+    final compact = totalItems >= 15 || n >= 8 ||
+        viewportWidth < 1260 || availableHeight < 680;
+    final balanced = totalItems >= 11 || viewportWidth < 1480 ||
+        availableHeight < 800;
+    final tier = compact ? 'compact' : balanced ? 'balanced' : 'relaxed';
+    final centerFlex = compact ? 32 : balanced ? 34 : 36;
+    final sideFlex = (100 - centerFlex) ~/ 2;
+    final centerCompactness = compact ? 0.64 : balanced ? 0.83 : 1.0;
+    final centerMaxHeightRatio = pairs == 0 ? 1.0 :
+        compact ? 0.30 : balanced ? 0.37 : 0.43;
+    final sideHeight = math.max(100.0, availableHeight -
+        (math.max(left.length,right.length) - 1) * 20);
+    final estimated = math.max(leftLoad,rightLoad) * baseFontPx * 1.24;
+    final fit = (sideHeight / math.max(1.0, estimated)).clamp(0.60,1.0);
 
     final innerAvail = math.max(320.0, viewportWidth - 40.0);
     final maxContentWidth = math.min(innerAvail, 1920.0);
 
     return CenteredBoardLayout(
+      above: top,
+      below: bottom,
       leftColumn: left,
       rightColumn: right,
       sideFlex: sideFlex,
@@ -355,6 +324,8 @@ class BoardLptBalancer {
 
 class CenteredBoardLayout {
   const CenteredBoardLayout({
+    required this.above,
+    required this.below,
     required this.leftColumn,
     required this.rightColumn,
     required this.sideFlex,
@@ -367,6 +338,8 @@ class CenteredBoardLayout {
     required this.totalItems,
   });
 
+  final List<BoardCardMetric> above;
+  final List<BoardCardMetric> below;
   final List<BoardCardMetric> leftColumn;
   final List<BoardCardMetric> rightColumn;
   final int sideFlex;

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
+import 'package:zuoyetie/presentation/widgets/board/subject_card.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -82,6 +84,46 @@ Widget _wrapPluginNode(
 }
 
 void main() {
+  testWidgets('splitFlap handles midnight, hidden resume and stable zero', (tester) async {
+    final target=DateTime.parse('2027-01-01T00:00:00+08:00');
+    var now=target.subtract(const Duration(milliseconds:800));
+    const plugin=ZuoyetiePluginManifest(id:'community.newyear',name:'NY',version:'1.0.0',author:'test',permissions:['timer:schedule']);
+    final node=PluginUiNode.fromJson({'type':'countdown','props':{
+      'style':'splitFlap','title':'距离 2027','reachedTitle':'2027 元旦快乐',
+      'targetDate': target.toIso8601String(),'showSeconds':true,
+    }});
+    await withClock(Clock(()=>now),() async {
+      await tester.pumpWidget(_wrapPluginNode(node,plugin,disableAnimations:true));
+      expect(find.text('01'), findsWidgets);
+      expect(find.text('天'), findsNothing);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      now=target;
+      await tester.pump(const Duration(milliseconds:800));
+      expect(find.text('距离 2027'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(find.text('2027 元旦快乐'), findsOneWidget);
+      expect(find.text('01'), findsNothing);
+      expect(find.text('00'), findsWidgets);
+      final rect=tester.getRect(find.text('2027 元旦快乐'));
+      now=target.add(const Duration(seconds:5));
+      await tester.pump(const Duration(seconds:5));
+      expect(tester.getRect(find.text('2027 元旦快乐')), rect);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  testWidgets('empty and one-item carousels have no extra transition', (tester) async {
+    const plugin=ZuoyetiePluginManifest(id:'community.carousel',name:'Test',version:'1.0.0',author:'test',permissions:['timer:schedule']);
+    for (final items in [<String>[],['新岁如意']]){
+      final node=PluginUiNode.fromJson({'type':'carousel','props':{'items':items,'prefix':'愿今年','showIndicators':false}});
+      await tester.pumpWidget(_wrapPluginNode(node,plugin));
+      await tester.pump(const Duration(seconds:10));
+      expect(find.text('新岁如意'), findsNWidgets(items.length));
+      expect(tester.takeException(),isNull);
+    }
+  });
+
   testWidgets(
     'countdown style=splitFlap renders title and warm split-flap units cleanly',
     (tester) async {
@@ -372,13 +414,25 @@ void main() {
         baseFontPx: 16,
       );
 
-      expect(relaxed.leftColumn.length, 3);
-      expect(relaxed.rightColumn.length, 3);
+      expect(relaxed.leftColumn.length, 2);
+      expect(relaxed.rightColumn.length, 2);
+      expect(relaxed.above.single.items.length, 1);
+      expect(relaxed.below.single.items.length, 1);
+      for (var count=0; count<=16; count++){
+        final ids=List.generate(count,(i)=>'subject-$i');
+        final layout=BoardLptBalancer.balanceAroundCenter(
+          dayMap:{for(final id in ids) id:makeItems(2)},
+          subjectOrder:ids,viewportWidth:1366,availableHeight:580,baseFontPx:16);
+        expect([...layout.leftColumn,...layout.rightColumn,...layout.above,...layout.below]
+            .map((e)=>e.subjectId),unorderedEquals(ids));
+        expect(layout.above.length,layout.below.length);
+        if(count>=4) expect(layout.above,isNotEmpty);
+      }
       expect(relaxed.tier, 'relaxed');
-      expect(relaxed.centerFlex, 30);
+      expect(relaxed.centerFlex, 36);
 
-      expect(heavy.leftColumn.length, 3);
-      expect(heavy.rightColumn.length, 3);
+      expect(heavy.leftColumn.length, 2);
+      expect(heavy.rightColumn.length, 2);
       expect(heavy.tier, 'compact');
       expect(heavy.centerFlex, lessThan(relaxed.centerFlex));
       expect(heavy.sideFlex, greaterThan(relaxed.sideFlex));
@@ -400,6 +454,7 @@ void main() {
           book: '导学案',
           detail: '完成第 ${i + 1} 节巩固练习并红笔订正',
           due: '明早',
+          note: '记录 $s-$i',
           ts: i,
         ),
       );
@@ -510,7 +565,36 @@ void main() {
               ),
         );
         expect(cardFinder, findsOneWidget);
-        return tester.getRect(cardFinder);
+        final rect=tester.getRect(cardFinder);
+        final cards=find.byType(SubjectCard);
+        final subjects=db.dayMap('2026-12-30');
+        expect(cards,findsNWidgets(subjects.length));
+        expect(find.descendant(of:cards,matching:find.byType(SingleChildScrollView)),findsNothing);
+        final boxes=[for(final e in cards.evaluate()) tester.getRect(find.byWidget(e.widget))];
+        if(subjects.length>=4){
+          final frame=tester.getRect(find.byKey(const ValueKey('board-content-frame')));
+          expect((frame.center-rect.center).distance,lessThan(1));
+          expect(boxes.any((b)=>b.bottom<rect.top && b.left<rect.center.dx && b.right>rect.center.dx),isTrue);
+          expect(boxes.any((b)=>b.top>rect.bottom && b.left<rect.center.dx && b.right>rect.center.dx),isTrue);
+          expect(boxes.any((b)=>b.right<rect.left),isTrue);
+          expect(boxes.any((b)=>b.left>rect.right),isTrue);
+        }
+        final all=[rect,...boxes];
+        for(var i=0;i<all.length;i++){
+          expect(all[i].isEmpty,isFalse);
+          expect((Offset.zero & size).contains(all[i].center),isTrue);
+          for(final other in all.skip(i+1)){expect(all[i].overlaps(other),isFalse);}
+        }
+        for(final card in tester.widgetList<SubjectCard>(cards)){
+          final box=tester.getRect(find.byWidget(card)).inflate(.5);
+          for(final item in card.items){
+            final note=find.descendant(of:find.byWidget(card),matching:find.text(item.note,findRichText:true));
+            expect(note,findsOneWidget);
+            final bounds=tester.getRect(note);
+            expect(box.contains(bounds.topLeft) && box.contains(bounds.bottomRight),isTrue);
+          }
+        }
+        return rect;
       }
 
       final normalRect = await mountAndMeasure(normalDb, const Size(1920, 1080));
@@ -526,6 +610,14 @@ void main() {
       final smallRect = await mountAndMeasure(normalDb, const Size(1366, 768));
       expect((smallRect.center.dx - 683.0).abs(), lessThan(6.0));
       expect(smallRect.width, lessThan(normalRect.width));
+      for(final size in [const Size(1920,1080),const Size(1366,768),const Size(1366,686)]){
+        await mountAndMeasure(heavyDb,size);
+        for(final n in [0,1,2,3,4,5,6,7,8,9,10]){
+          final ids=base.allSubjects.take(n).map((s)=>s.id).toList();
+          final day={for(var i=0;i<ids.length;i++) ids[i]:makeItems(ids[i],n==6 && i==5 ? 1 : 2)};
+          await mountAndMeasure(base.copyWith(days:{'2026-12-30':day}),size);
+        }
+      }
     },
   );
 }

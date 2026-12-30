@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../application/providers/plugin_controller.dart';
@@ -358,6 +359,7 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
         final cdStyle = (n.props['style'] ?? '').toString().trim().toLowerCase();
         if (cdStyle == 'splitflap' || cdStyle == 'split_flap' || cdStyle == 'flip') {
           return _SplitFlapCountdownCard(
+            reachedTitle: _txt(n.props['reachedTitle'] ?? ''),
             title: _txt(n.props['title']),
             subtitle: _txt(n.props['subtitle']),
             targetDateStr: _txt(n.props['targetDate']),
@@ -2518,6 +2520,7 @@ class _LiveCountdownCardState extends State<_LiveCountdownCard> {
 class _SplitFlapCountdownCard extends StatefulWidget {
   const _SplitFlapCountdownCard({
     required this.title,
+    required this.reachedTitle,
     required this.subtitle,
     required this.targetDateStr,
     required this.fallbackDays,
@@ -2535,6 +2538,7 @@ class _SplitFlapCountdownCard extends StatefulWidget {
   });
 
   final String title;
+  final String reachedTitle;
   final String subtitle;
   final String targetDateStr;
   final int fallbackDays;
@@ -2587,37 +2591,28 @@ class _SplitFlapCountdownCardState extends State<_SplitFlapCountdownCard>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _resumed = state == AppLifecycleState.resumed;
+    if (_resumed && mounted) setState(() {});
     _syncTimer();
-  }
-
-  bool _needsSecondTick(DateTime? parsed) {
-    if (widget.showSeconds ||
-        widget.units == 'hms' ||
-        widget.units == 'dhms') {
-      return true;
-    }
-    if (parsed == null) return false;
-    final diff = parsed.difference(DateTime.now());
-    return !diff.isNegative && diff.inDays == 0;
   }
 
   void _syncTimer() {
     _timer?.cancel();
     _timer = null;
     if (!_resumed || !_tickerEnabled) return;
-    final parsed = DateTime.tryParse(widget.targetDateStr.trim());
-    final period = _needsSecondTick(parsed)
-        ? const Duration(seconds: 1)
-        : const Duration(seconds: 10);
-    _timer = Timer.periodic(period, (_) {
+    final target = DateTime.tryParse(widget.targetDateStr.trim());
+    if (target == null) return;
+    final remaining = target.difference(clock.now()).inMicroseconds;
+    if (remaining <= 0) return;
+    // Schedule against the target, so late callbacks never accumulate drift.
+    const second = Duration.microsecondsPerSecond;
+    final step = widget.showSeconds || widget.units == 'hms' ||
+        widget.units == 'dhms' || remaining <= Duration.microsecondsPerDay
+        ? second : 10 * second;
+    final delay = (remaining - 1) % step + 1;
+    _timer = Timer(Duration(milliseconds: (delay + 999) ~/ 1000), () {
       if (!mounted) return;
-      final nowNeedsSec = _needsSecondTick(
-        DateTime.tryParse(widget.targetDateStr.trim()),
-      );
-      if ((period.inSeconds == 1) != nowNeedsSec) {
-        _syncTimer();
-      }
       setState(() {});
+      _syncTimer();
     });
   }
 
@@ -2634,21 +2629,17 @@ class _SplitFlapCountdownCardState extends State<_SplitFlapCountdownCard>
   Widget build(BuildContext context) {
     final t = ZuoyetieTokens.of(context);
     final parsed = DateTime.tryParse(widget.targetDateStr.trim());
-    int days = 0;
-    int hours = 0;
-    int minutes = 0;
-    int seconds = 0;
-    if (parsed != null) {
-      final diff = parsed.difference(DateTime.now());
-      if (!diff.isNegative) {
-        days = diff.inDays;
-        hours = diff.inHours % 24;
-        minutes = diff.inMinutes % 60;
-        seconds = diff.inSeconds % 60;
-      }
-    } else {
-      days = widget.fallbackDays.clamp(0, 9999);
-    }
+    final remaining = parsed?.difference(clock.now());
+    final reached = remaining != null && remaining <= Duration.zero;
+    final title = reached && widget.reachedTitle.isNotEmpty
+        ? widget.reachedTitle : widget.title;
+    final secondsLeft = remaining == null || reached ? 0 :
+        (remaining.inMicroseconds + Duration.microsecondsPerSecond - 1) ~/
+            Duration.microsecondsPerSecond;
+    final days = parsed == null ? widget.fallbackDays.clamp(0,9999) : secondsLeft ~/ 86400;
+    final hours = secondsLeft ~/ 3600 % 24;
+    final minutes = secondsLeft ~/ 60 % 60;
+    final seconds = secondsLeft % 60;
 
     final accent = widget.accentColor ?? t.primary;
     final cardBg = widget.backgroundColor ?? t.surfaceContainerLow;
@@ -2769,9 +2760,9 @@ class _SplitFlapCountdownCardState extends State<_SplitFlapCountdownCard>
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: <Widget>[
-                  if (widget.title.isNotEmpty)
+                  if (title.isNotEmpty)
                     Text(
-                      widget.title,
+                      title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
@@ -2796,7 +2787,7 @@ class _SplitFlapCountdownCardState extends State<_SplitFlapCountdownCard>
                       ),
                     ),
                   ],
-                  if (widget.title.isNotEmpty || widget.subtitle.isNotEmpty)
+                  if (title.isNotEmpty || widget.subtitle.isNotEmpty)
                     SizedBox(height: veryCompact ? 8 : (narrow ? 10 : 14)),
                   FittedBox(fit: BoxFit.scaleDown, child: tilesRow),
                 ],
@@ -2804,15 +2795,15 @@ class _SplitFlapCountdownCardState extends State<_SplitFlapCountdownCard>
             : Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: <Widget>[
-                  if (widget.title.isNotEmpty || widget.subtitle.isNotEmpty)
+                  if (title.isNotEmpty || widget.subtitle.isNotEmpty)
                     Expanded(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          if (widget.title.isNotEmpty)
+                          if (title.isNotEmpty)
                             Text(
-                              widget.title,
+                              title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -2838,7 +2829,7 @@ class _SplitFlapCountdownCardState extends State<_SplitFlapCountdownCard>
                         ],
                       ),
                     ),
-                  if (widget.title.isNotEmpty || widget.subtitle.isNotEmpty)
+                  if (title.isNotEmpty || widget.subtitle.isNotEmpty)
                     SizedBox(width: narrow ? 10 : 16),
                   Flexible(
                     flex: 0,
@@ -3019,13 +3010,13 @@ class _SplitFlapTileState extends State<_SplitFlapTile>
         : const Color(0xFFE5D7CA);
     final slitColor = widget.isDark
         ? const Color(0x70060A14)
-        : const Color(0x22241810);
+        : const Color(0x609A6527);
     final catchLight = widget.isDark
         ? const Color(0x18FFFFFF)
         : const Color(0xC0FFFFFF);
     final hingeColor = widget.isDark
-        ? const Color(0xFF3A4B6C)
-        : const Color(0xFFD8C8B9);
+        ? const Color(0xFFB49465)
+        : const Color(0xFFCE9F60);
 
     return RepaintBoundary(
       child: SizedBox(
@@ -3392,12 +3383,14 @@ class _RotatingTextCarouselState extends State<_RotatingTextCarousel>
   double _measureTextWidth(String text, TextStyle style, TextScaler scaler) {
     if (text.isEmpty) return 0;
     final tp = TextPainter(
-      text: TextSpan(text: text, style: style),
+      text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)),
       maxLines: 1,
       textDirection: TextDirection.ltr,
       textScaler: scaler,
     )..layout();
-    return tp.width;
+    final width = tp.width;
+    tp.dispose();
+    return width;
   }
 
   @override
@@ -3421,8 +3414,9 @@ class _RotatingTextCarouselState extends State<_RotatingTextCarousel>
         final double widthScale = hasComposite
             ? (maxW / 440.0).clamp(0.68, 1.0)
             : 1.0;
+        final inlineArt = hasAnyImage && widget.middleChild != null && maxH < 415 && maxW >= 290;
         final double heightScale = (hasComposite && maxH.isFinite)
-            ? (maxH / 560.0).clamp(0.62, 1.0)
+            ? (maxH / (inlineArt ? 250.0 : 460.0)).clamp(0.69, 1.0)
             : 1.0;
         final double scale = math.min(widthScale, heightScale);
 
@@ -3664,24 +3658,21 @@ class _RotatingTextCarouselState extends State<_RotatingTextCarousel>
                         filterQuality: FilterQuality.high,
                         gaplessPlayback: true,
                       );
-                final Widget framedVisual = t.isDark
-                    ? Container(
-                        width: resolvedImgSize,
-                        height: resolvedImgSize,
-                        padding: EdgeInsets.all(resolvedImgSize * 0.08),
+                // Midnight uses a porcelain medallion with a thin gold rim.
+                // Keep the same footprint through the empty transition frame.
+                final framedVisual = t.isDark
+                    ? DecoratedBox(
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFAF6F0),
-                          borderRadius: BorderRadius.circular(
-                            resolvedImgSize * 0.24,
-                          ),
-                          border: Border.all(
-                            color: const Color(0x33DFB46C),
-                            width: 1.0,
-                          ),
+                          color: const Color(0xFFFFF8EE),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFFD7AF75),width: 2),
                         ),
-                        child: imgVisual,
+                        child: Padding(
+                          padding: const EdgeInsets.all(3),
+                          child: ClipOval(child: imgVisual),
+                        ),
                       )
-                    : imgVisual;
+                    : ClipOval(child: imgVisual);
                 illustrationWidget = SizedBox(
                   width: resolvedImgSize,
                   height: resolvedImgSize,
@@ -3703,12 +3694,22 @@ class _RotatingTextCarouselState extends State<_RotatingTextCarousel>
                     ? CrossAxisAlignment.center
                     : CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  if (illustrationWidget != null) ...<Widget>[
+                  if (inlineArt && illustrationWidget != null) ...[
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        SizedBox.square(dimension: math.min(maxW * .34,resolvedImgSize),
+                          child: FittedBox(child: illustrationWidget)),
+                        SizedBox(width: resolvedGap),
+                        Flexible(child: widget.middleChild!),
+                      ],
+                    ),
+                  ] else if (illustrationWidget != null) ...<Widget>[
                     illustrationWidget,
                     SizedBox(height: resolvedGap),
                   ],
                   if (widget.middleChild != null) ...<Widget>[
-                    widget.middleChild!,
+                    if (!inlineArt) widget.middleChild!,
                     SizedBox(height: (resolvedGap * 0.85).clamp(8.0, 20.0)),
                     if (widget.caption.isNotEmpty) ...<Widget>[
                       Center(

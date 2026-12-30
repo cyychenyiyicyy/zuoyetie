@@ -72,7 +72,7 @@ jobs:
             const sig = Buffer.from(fs.readFileSync(probe + ".sig", "utf8").trim(), "base64");
             const msg = Buffer.from("release:v2:" + path.basename(probe) + ":" + sha);
             if (!crypto.verify(null, msg, pubKey, sig)) throw new Error("Signature verification failed against embedded k2 public key");
-            console.log("VERIFIED k2 signing & verification roundtrip:", m[1]);
+            console.log("VERIFIED k2 signing & verification roundtrip");
           ' "$probe"
           rm -f "$probe" "$probe.sha256" "$probe.sig"
       - name: Verify static analysis
@@ -342,10 +342,10 @@ jobs:
       - uses: actions/download-artifact@v6
         with:
           path: artifacts
-      - name: Sign portable packages with the pinned release identity
+      - name: Sign Linux and portable Windows packages with the pinned release identity
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: node tool/sign-release.cjs artifacts/Linux/*.tar.gz artifacts/Windows/*-windows-x64.zip
+        run: node tool/sign-release.cjs artifacts/Linux/*.deb artifacts/Linux/*.tar.gz artifacts/Windows/*-windows-x64.zip
       - name: Verify and publish the tested installers together
         env:
           GH_TOKEN: ${{ github.token }}
@@ -361,7 +361,7 @@ jobs:
           zip -j "$ui" artifacts/UI/*.png
           gh release create "$tag" --verify-tag --latest --notes-file RELEASE_NOTES.md \
             --title "作业帖 Zuoyetie $tag" "$ui" \
-            artifacts/Linux/"zuoyetie_${ver}_amd64.deb"{,.sha256} \
+            artifacts/Linux/"zuoyetie_${ver}_amd64.deb"{,.sha256,.sig} \
             artifacts/Linux/"Zuoyetie-$ver-linux-x64.tar.gz"{,.sha256,.sig} \
             artifacts/Windows/"Zuoyetie-$ver-Setup-x64.exe"{,.sha256} \
             artifacts/Windows/"Zuoyetie-$ver-windows-x64.zip"{,.sha256,.sig}
@@ -386,7 +386,7 @@ jobs:
             --name "作业帖 Zuoyetie $tag" \
             --body-file RELEASE_NOTES.md \
             "$ui" \
-            artifacts/Linux/"zuoyetie_${ver}_amd64.deb"{,.sha256} \
+            artifacts/Linux/"zuoyetie_${ver}_amd64.deb"{,.sha256,.sig} \
             artifacts/Linux/"Zuoyetie-$ver-linux-x64.tar.gz"{,.sha256,.sig} \
             artifacts/Windows/"Zuoyetie-$ver-Setup-x64.exe"{,.sha256} \
             artifacts/Windows/"Zuoyetie-$ver-windows-x64.zip"{,.sha256,.sig}

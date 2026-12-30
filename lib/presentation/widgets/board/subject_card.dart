@@ -20,6 +20,7 @@ class SubjectCard extends StatelessWidget {
     this.style,
     this.managedStyle = false,
     this.isHot = false,
+    this.fitContent = false,
     this.showStickers = true,
     this.smartAvoidance = true,
     this.highlightUrgentDue = true,
@@ -33,6 +34,7 @@ class SubjectCard extends StatelessWidget {
   final CardStyle? style;
   final bool managedStyle;
   final bool isHot;
+  final bool fitContent;
   final bool showStickers;
   final bool smartAvoidance;
   final bool highlightUrgentDue;
@@ -61,6 +63,7 @@ class SubjectCard extends StatelessWidget {
           : null,
       onTap: onTap,
       hot: isHot,
+      fitContent: fitContent,
       showStickers: showStickers,
       smartAvoidance: smartAvoidance,
       highlightUrgentDue: highlightUrgentDue,
