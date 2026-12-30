@@ -117,7 +117,7 @@ export const SETTING_TYPES = Object.freeze([
 export const UI_NODE_TYPES = Object.freeze([
   'column', 'row', 'wrap', 'grid', 'statGrid', 'card', 'tabs', 'accordion',
   'scrollBox', 'spacer', 'statCard', 'section', 'notice', 'listTile', 'kvList',
-  'table', 'timeline', 'countdown', 'barChart', 'ringProgress', 'tagGroup',
+  'table', 'timeline', 'countdown', 'carousel', 'rotatingText', 'barChart', 'ringProgress', 'tagGroup',
   'avatar', 'emptyState', 'badge', 'progress', 'divider', 'button',
   'textInput', 'switchInput', 'sliderInput', 'selectInput', 'checkboxList',
   'homeworkSummary', 'checkinSummary', 'text',
@@ -153,6 +153,8 @@ export const ui = {
   table: (columns, rows) => ({ type: 'table', props: { columns, rows } }),
   timeline: (items) => ({ type: 'timeline', props: { items } }),
   countdown: (props) => ({ type: 'countdown', props }),
+  carousel: (props) => ({ type: 'carousel', props }),
+  rotatingText: (props) => ({ type: 'rotatingText', props }),
   barChart: (items) => ({ type: 'barChart', props: { items } }),
   ringProgress: (props) => ({ type: 'ringProgress', props }),
   tagGroup: (tags) => ({ type: 'tagGroup', props: { tags } }),

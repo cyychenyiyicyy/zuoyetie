@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -354,12 +355,59 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
         if (!widget.plugin.hasPermission('timer:schedule')) {
           return _buildPermissionBlockedBox(t, '需要 timer:schedule 权限');
         }
+        final cdStyle = (n.props['style'] ?? '').toString().trim().toLowerCase();
+        if (cdStyle == 'splitflap' || cdStyle == 'split_flap' || cdStyle == 'flip') {
+          return _SplitFlapCountdownCard(
+            title: _txt(n.props['title']),
+            subtitle: _txt(n.props['subtitle']),
+            targetDateStr: _txt(n.props['targetDate']),
+            fallbackDays: int.tryParse(_txt(n.props['fallbackDays'])) ?? 0,
+            units: (n.props['units'] ?? 'auto').toString().trim().toLowerCase(),
+            showSeconds: n.props['showSeconds'] == true,
+            titleSize: PluginStyleUtils.parseDouble(
+              n.props['titleSize'],
+              min: 14,
+              max: 56,
+            ),
+            digitSize: PluginStyleUtils.parseDouble(
+              n.props['digitSize'],
+              min: 16,
+              max: 56,
+            ),
+            radius: PluginStyleUtils.parseDouble(
+              n.props['radius'],
+              min: 0,
+              max: 40,
+            ),
+            minHeight: PluginStyleUtils.parseDouble(
+              n.props['minHeight'],
+              min: 60,
+              max: 240,
+            ),
+            backgroundColor: PluginStyleUtils.parseColor(
+              n.props['background'],
+              t,
+            ),
+            borderColor: PluginStyleUtils.parseColor(
+              n.props['borderColor'],
+              t,
+            ),
+            accentColor: PluginStyleUtils.parseColor(
+              n.props['accentColor'] ?? n.props['color'],
+              t,
+            ),
+          );
+        }
         return _LiveCountdownCard(
           title: _txt(n.props['title']),
           subtitle: _txt(n.props['subtitle']),
           targetDateStr: _txt(n.props['targetDate']),
           fallbackDays: int.tryParse(_txt(n.props['fallbackDays'])) ?? 0,
         );
+
+      case 'carousel':
+      case 'rotatingText':
+        return _buildRotatingTextNode(t, n);
 
       case 'barChart':
         return _buildBarChart(t, n);
@@ -2055,6 +2103,93 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
         : FilledButton.tonal(style: style, onPressed: handle, child: Text(label));
   }
 
+  Widget _buildRotatingTextNode(ZuoyetieTokens t, PluginUiNode n) {
+    final rawItems = n.props['items'];
+    final items = <String>[
+      if (rawItems is List)
+        for (final entry in rawItems)
+          if (_txt(entry).trim().isNotEmpty) _txt(entry),
+    ];
+    if (items.isEmpty) {
+      final fallback = _txt(n.props['text'] ?? '');
+      if (fallback.isEmpty) return const SizedBox.shrink();
+      items.add(fallback);
+    }
+    final prefix = _txt(n.props['prefix'] ?? '');
+    final fontSize =
+        PluginStyleUtils.parseDouble(
+          n.props['fontSize'] ?? n.props['size'],
+          min: 10,
+          max: 72,
+        ) ??
+        24.0;
+    final prefixFontSize =
+        PluginStyleUtils.parseDouble(
+          n.props['prefixFontSize'],
+          min: 10,
+          max: 72,
+        ) ??
+        fontSize;
+    final weight = PluginStyleUtils.parseFontWeight(
+      n.props['weight'],
+      bold: n.props['bold'] == true,
+      fallback: FontWeight.w700,
+    );
+    final prefixWeight = PluginStyleUtils.parseFontWeight(
+      n.props['prefixWeight'],
+      bold: n.props['bold'] == true,
+      fallback: weight,
+    );
+    final baseFg = widget.defaultTextColor ?? t.onSurface;
+    final color = PluginStyleUtils.parseColor(n.props['color'], t) ?? baseFg;
+    final prefixColor =
+        PluginStyleUtils.parseColor(n.props['prefixColor'], t) ?? color;
+    final intervalMs =
+        (PluginStyleUtils.parseDouble(
+                  n.props['intervalMs'],
+                  min: 1200,
+                  max: 60000,
+                ) ??
+                ((PluginStyleUtils.parseDouble(
+                          n.props['intervalSec'],
+                          min: 1.2,
+                          max: 60,
+                        ) ??
+                        4.2) *
+                    1000.0))
+            .round();
+    final transitionMs =
+        (PluginStyleUtils.parseDouble(
+                  n.props['transitionMs'],
+                  min: 150,
+                  max: 1200,
+                ) ??
+                520.0)
+            .round();
+    final showIndicators = n.props['showIndicators'] == true;
+    final lineHeight =
+        PluginStyleUtils.parseDouble(
+          n.props['lineHeight'],
+          min: 1.0,
+          max: 2.2,
+        ) ??
+        1.28;
+    return _RotatingTextCarousel(
+      prefix: prefix,
+      items: items,
+      intervalMs: intervalMs,
+      transitionMs: transitionMs,
+      fontSize: fontSize,
+      prefixFontSize: prefixFontSize,
+      weight: weight,
+      prefixWeight: prefixWeight,
+      color: color,
+      prefixColor: prefixColor,
+      lineHeight: lineHeight,
+      showIndicators: showIndicators,
+    );
+  }
+
   Widget _buildHomeworkSummary(ZuoyetieTokens t) {
     if (!widget.plugin.hasPermission('homework:read')) {
       return _buildPermissionBlockedBox(t, '该插件未声明 homework:read 权限，已禁止读取作业');
@@ -2287,5 +2422,824 @@ class _LiveCountdownCardState extends State<_LiveCountdownCard> {
         ],
       ),
     );
+  }
+}
+
+class _SplitFlapCountdownCard extends StatefulWidget {
+  const _SplitFlapCountdownCard({
+    required this.title,
+    required this.subtitle,
+    required this.targetDateStr,
+    required this.fallbackDays,
+    required this.units,
+    required this.showSeconds,
+    this.titleSize,
+    this.digitSize,
+    this.radius,
+    this.minHeight,
+    this.backgroundColor,
+    this.borderColor,
+    this.accentColor,
+  });
+
+  final String title;
+  final String subtitle;
+  final String targetDateStr;
+  final int fallbackDays;
+  final String units;
+  final bool showSeconds;
+  final double? titleSize;
+  final double? digitSize;
+  final double? radius;
+  final double? minHeight;
+  final Color? backgroundColor;
+  final Color? borderColor;
+  final Color? accentColor;
+
+  @override
+  State<_SplitFlapCountdownCard> createState() =>
+      _SplitFlapCountdownCardState();
+}
+
+class _SplitFlapCountdownCardState extends State<_SplitFlapCountdownCard>
+    with WidgetsBindingObserver {
+  Timer? _timer;
+  bool _resumed = true;
+  bool _tickerEnabled = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _syncTimer();
+  }
+
+  @override
+  void didUpdateWidget(_SplitFlapCountdownCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.showSeconds != widget.showSeconds ||
+        oldWidget.units != widget.units ||
+        oldWidget.targetDateStr != widget.targetDateStr) {
+      _syncTimer();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _resumed = state == AppLifecycleState.resumed;
+    _syncTimer();
+  }
+
+  bool _needsSecondTick(DateTime? parsed) {
+    if (widget.showSeconds ||
+        widget.units == 'hms' ||
+        widget.units == 'dhms') {
+      return true;
+    }
+    if (parsed == null) return false;
+    final diff = parsed.difference(DateTime.now());
+    return !diff.isNegative && diff.inDays == 0;
+  }
+
+  void _syncTimer() {
+    _timer?.cancel();
+    _timer = null;
+    if (!_resumed || !_tickerEnabled) return;
+    final parsed = DateTime.tryParse(widget.targetDateStr.trim());
+    final period = _needsSecondTick(parsed)
+        ? const Duration(seconds: 1)
+        : const Duration(seconds: 10);
+    _timer = Timer.periodic(period, (_) {
+      if (!mounted) return;
+      final nowNeedsSec = _needsSecondTick(
+        DateTime.tryParse(widget.targetDateStr.trim()),
+      );
+      if ((period.inSeconds == 1) != nowNeedsSec) {
+        _syncTimer();
+      }
+      setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  String _pad2(int v) => v.toString().padLeft(2, '0');
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ZuoyetieTokens.of(context);
+    final parsed = DateTime.tryParse(widget.targetDateStr.trim());
+    int days = 0;
+    int hours = 0;
+    int minutes = 0;
+    int seconds = 0;
+    if (parsed != null) {
+      final diff = parsed.difference(DateTime.now());
+      if (!diff.isNegative) {
+        days = diff.inDays;
+        hours = diff.inHours % 24;
+        minutes = diff.inMinutes % 60;
+        seconds = diff.inSeconds % 60;
+      }
+    } else {
+      days = widget.fallbackDays.clamp(0, 9999);
+    }
+
+    final accent = widget.accentColor ?? t.primary;
+    final cardBg = widget.backgroundColor ?? t.surfaceContainerLow;
+    final cardBorder = widget.borderColor ?? t.outlineVariant;
+    final cardRadius = widget.radius ?? 24.0;
+    final titleSize = widget.titleSize ?? 30.0;
+    final digitSize = widget.digitSize ?? 28.0;
+
+    final List<({String value, String label, bool accent, bool colonAfter})>
+    tiles;
+    if (widget.units == 'dhm') {
+      tiles = [
+        (value: _pad2(days), label: '天', accent: true, colonAfter: false),
+        (value: _pad2(hours), label: '时', accent: false, colonAfter: true),
+        (value: _pad2(minutes), label: '分', accent: false, colonAfter: false),
+      ];
+    } else if (widget.units == 'hms' ||
+        (parsed != null && days == 0 && widget.units != 'dhms')) {
+      tiles = [
+        (value: _pad2(hours), label: '时', accent: true, colonAfter: true),
+        (value: _pad2(minutes), label: '分', accent: false, colonAfter: true),
+        (value: _pad2(seconds), label: '秒', accent: true, colonAfter: false),
+      ];
+    } else if (widget.showSeconds || widget.units == 'dhms') {
+      tiles = [
+        (value: _pad2(days), label: '天', accent: true, colonAfter: false),
+        (value: _pad2(hours), label: '时', accent: false, colonAfter: true),
+        (value: _pad2(minutes), label: '分', accent: false, colonAfter: true),
+        (value: _pad2(seconds), label: '秒', accent: true, colonAfter: false),
+      ];
+    } else {
+      tiles = [
+        (value: _pad2(days), label: '天', accent: true, colonAfter: false),
+        (value: _pad2(hours), label: '时', accent: false, colonAfter: true),
+        (value: _pad2(minutes), label: '分', accent: false, colonAfter: false),
+      ];
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final narrow =
+            constraints.hasBoundedWidth && constraints.maxWidth < 500;
+        final resolvedTitleSize = narrow
+            ? (titleSize * 0.82).clamp(18.0, 26.0)
+            : titleSize;
+        final resolvedTileW = tiles.length >= 4
+            ? (narrow ? 44.0 : 58.0)
+            : (narrow ? 50.0 : 62.0);
+        final resolvedTileH = tiles.length >= 4
+            ? (narrow ? 46.0 : 58.0)
+            : (narrow ? 52.0 : 62.0);
+        final resolvedDigitSize = narrow
+            ? (digitSize * 0.80).clamp(18.0, 24.0)
+            : (tiles.length >= 4 ? digitSize : digitSize + 2);
+        final hPad = narrow ? 16.0 : 26.0;
+
+        final tilesRow = Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            for (var i = 0; i < tiles.length; i++) ...<Widget>[
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  _SplitFlapTile(
+                    value: tiles[i].value,
+                    width: resolvedTileW,
+                    height: resolvedTileH,
+                    fontSize: resolvedDigitSize,
+                    textColor: tiles[i].accent ? accent : t.onSurface,
+                    isDark: t.isDark,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    tiles[i].label,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: t.onSurfaceVariant,
+                      height: 1.0,
+                    ),
+                  ),
+                ],
+              ),
+              if (i < tiles.length - 1)
+                tiles[i].colonAfter
+                    ? Padding(
+                        padding: EdgeInsets.only(
+                          left: narrow ? 3 : 4,
+                          right: narrow ? 3 : 4,
+                          bottom: 16,
+                        ),
+                        child: Text(
+                          ':',
+                          style: TextStyle(
+                            fontSize: narrow ? 15 : 18,
+                            fontWeight: FontWeight.w800,
+                            color: t.outlineVariant,
+                            height: 1.0,
+                          ),
+                        ),
+                      )
+                    : SizedBox(width: narrow ? 6 : 9),
+            ],
+          ],
+        );
+
+        return Container(
+          constraints: BoxConstraints(minHeight: widget.minHeight ?? 108.0),
+          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 14),
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(cardRadius),
+            border: Border.all(color: cardBorder, width: 1.2),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: t.isDark
+                    ? const Color(0x2A000000)
+                    : const Color(0x0E22140A),
+                blurRadius: 14,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: <Widget>[
+              if (widget.title.isNotEmpty || widget.subtitle.isNotEmpty)
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      if (widget.title.isNotEmpty)
+                        Text(
+                          widget.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: resolvedTitleSize,
+                            fontWeight: FontWeight.w800,
+                            color: t.onSurface,
+                            letterSpacing: -0.4,
+                            height: 1.15,
+                          ),
+                        ),
+                      if (widget.subtitle.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 3),
+                        Text(
+                          widget.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: t.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              if (widget.title.isNotEmpty || widget.subtitle.isNotEmpty)
+                SizedBox(width: narrow ? 10 : 16),
+              Flexible(
+                flex: 0,
+                child: FittedBox(fit: BoxFit.scaleDown, child: tilesRow),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SplitFlapTile extends StatefulWidget {
+  const _SplitFlapTile({
+    required this.value,
+    required this.width,
+    required this.height,
+    required this.fontSize,
+    required this.textColor,
+    required this.isDark,
+  });
+
+  final String value;
+  final double width;
+  final double height;
+  final double fontSize;
+  final Color textColor;
+  final bool isDark;
+
+  @override
+  State<_SplitFlapTile> createState() => _SplitFlapTileState();
+}
+
+class _SplitFlapTileState extends State<_SplitFlapTile>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late String _current;
+  late String _previous;
+
+  @override
+  void initState() {
+    super.initState();
+    _current = widget.value;
+    _previous = widget.value;
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+      value: 1.0,
+    );
+  }
+
+  @override
+  void didUpdateWidget(_SplitFlapTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value != _current) {
+      _previous = _current;
+      _current = widget.value;
+      final reduceMotion = MediaQuery.disableAnimationsOf(context);
+      if (reduceMotion) {
+        _ctrl.value = 1.0;
+      } else {
+        _ctrl.forward(from: 0.0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Widget _buildHalf({
+    required String text,
+    required bool isTop,
+    double shadeAlpha = 0.0,
+  }) {
+    final topColors = widget.isDark
+        ? const <Color>[Color(0xFF1F2B42), Color(0xFF182235)]
+        : const <Color>[Color(0xFFFFFDFB), Color(0xFFF8F1EA)];
+    final botColors = widget.isDark
+        ? const <Color>[Color(0xFF131B2B), Color(0xFF1A2438)]
+        : const <Color>[Color(0xFFF3EAE0), Color(0xFFFAF4EE)];
+    final rimColor = widget.isDark
+        ? const Color(0xFF2D3C58)
+        : const Color(0xFFE9DDD2);
+    final radius = isTop
+        ? const BorderRadius.vertical(top: Radius.circular(12))
+        : const BorderRadius.vertical(bottom: Radius.circular(12));
+    final halfH = widget.height / 2;
+
+    return ClipRRect(
+      borderRadius: radius,
+      child: SizedBox(
+        width: widget.width,
+        height: halfH,
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: isTop ? topColors : botColors,
+                ),
+                border: Border.all(color: rimColor, width: 0.9),
+                borderRadius: radius,
+              ),
+            ),
+            ClipRect(
+              child: OverflowBox(
+                alignment: isTop ? Alignment.topCenter : Alignment.bottomCenter,
+                minHeight: widget.height,
+                maxHeight: widget.height,
+                minWidth: widget.width,
+                maxWidth: widget.width,
+                child: Center(
+                  child: Text(
+                    text,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: widget.fontSize,
+                      fontWeight: FontWeight.w900,
+                      color: widget.textColor,
+                      height: 1.0,
+                      letterSpacing: -0.6,
+                      fontFeatures: const <FontFeature>[
+                        FontFeature.tabularFigures(),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (shadeAlpha > 0.005)
+              ColoredBox(
+                color: (widget.isDark
+                        ? const Color(0xFF000000)
+                        : const Color(0xFF2A1B12))
+                    .withValues(alpha: shadeAlpha),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final halfH = widget.height / 2;
+    final lipColor = widget.isDark
+        ? const Color(0xFF0C1220)
+        : const Color(0xFFE5D7CA);
+    final slitColor = widget.isDark
+        ? const Color(0x70060A14)
+        : const Color(0x22241810);
+    final catchLight = widget.isDark
+        ? const Color(0x18FFFFFF)
+        : const Color(0xC0FFFFFF);
+    final hingeColor = widget.isDark
+        ? const Color(0xFF3A4B6C)
+        : const Color(0xFFD8C8B9);
+
+    return RepaintBoundary(
+      child: SizedBox(
+        width: widget.width,
+        height: widget.height + 2.5,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: <Widget>[
+            // Subtle tactile paper-stack shadow lip
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 2.5,
+              height: widget.height,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: lipColor,
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(
+                      color: widget.isDark
+                          ? const Color(0x36000000)
+                          : const Color(0x1422140C),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            AnimatedBuilder(
+              animation: _ctrl,
+              builder: (_, _) {
+                final v = _ctrl.value;
+                final flipping = v < 0.999 && _previous != _current;
+                final firstHalf = flipping && v < 0.5;
+                final secondHalf = flipping && v >= 0.5;
+
+                return SizedBox(
+                  width: widget.width,
+                  height: widget.height,
+                  child: Stack(
+                    children: <Widget>[
+                      // Static top half (reveals incoming value)
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: halfH,
+                        child: _buildHalf(text: _current, isTop: true),
+                      ),
+                      // Static bottom half (holds outgoing value during flip)
+                      Positioned(
+                        top: halfH,
+                        left: 0,
+                        right: 0,
+                        height: halfH,
+                        child: _buildHalf(
+                          text: flipping ? _previous : _current,
+                          isTop: false,
+                        ),
+                      ),
+                      // Phase 1: folding upper flap (previous value)
+                      if (firstHalf)
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          height: halfH,
+                          child: Transform(
+                            alignment: Alignment.bottomCenter,
+                            transform: Matrix4.identity()
+                              ..setEntry(3, 2, 0.0038)
+                              ..rotateX(
+                                Curves.easeIn.transform(v * 2.0) *
+                                    (math.pi / 2),
+                              ),
+                            child: _buildHalf(
+                              text: _previous,
+                              isTop: true,
+                              shadeAlpha:
+                                  0.18 * Curves.easeIn.transform(v * 2.0),
+                            ),
+                          ),
+                        ),
+                      // Phase 2: snapping lower flap (current value)
+                      if (secondHalf)
+                        Positioned(
+                          top: halfH,
+                          left: 0,
+                          right: 0,
+                          height: halfH,
+                          child: Transform(
+                            alignment: Alignment.topCenter,
+                            transform: Matrix4.identity()
+                              ..setEntry(3, 2, 0.0038)
+                              ..rotateX(
+                                -(1.0 -
+                                        Curves.easeOutCubic.transform(
+                                          (v - 0.5) * 2.0,
+                                        )) *
+                                    (math.pi / 2),
+                              ),
+                            child: _buildHalf(
+                              text: _current,
+                              isTop: false,
+                              shadeAlpha:
+                                  0.15 *
+                                  (1.0 -
+                                      Curves.easeOutCubic.transform(
+                                        (v - 0.5) * 2.0,
+                                      )),
+                            ),
+                          ),
+                        ),
+                      // Crisp hairline center mechanical slit + lower catch-light
+                      Positioned(
+                        left: 2,
+                        right: 2,
+                        top: halfH - 0.6,
+                        height: 1.1,
+                        child: ColoredBox(color: slitColor),
+                      ),
+                      Positioned(
+                        left: 2,
+                        right: 2,
+                        top: halfH + 0.5,
+                        height: 0.8,
+                        child: ColoredBox(color: catchLight),
+                      ),
+                      // Minimal side hinge ticks
+                      Positioned(
+                        left: 0,
+                        top: halfH - 4,
+                        width: 2.2,
+                        height: 8,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: hingeColor,
+                            borderRadius: BorderRadius.circular(1.5),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: 0,
+                        top: halfH - 4,
+                        width: 2.2,
+                        height: 8,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: hingeColor,
+                            borderRadius: BorderRadius.circular(1.5),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RotatingTextCarousel extends StatefulWidget {
+  const _RotatingTextCarousel({
+    required this.prefix,
+    required this.items,
+    required this.intervalMs,
+    required this.transitionMs,
+    required this.fontSize,
+    required this.prefixFontSize,
+    required this.weight,
+    required this.prefixWeight,
+    required this.color,
+    required this.prefixColor,
+    required this.lineHeight,
+    required this.showIndicators,
+  });
+
+  final String prefix;
+  final List<String> items;
+  final int intervalMs;
+  final int transitionMs;
+  final double fontSize;
+  final double prefixFontSize;
+  final FontWeight weight;
+  final FontWeight prefixWeight;
+  final Color color;
+  final Color prefixColor;
+  final double lineHeight;
+  final bool showIndicators;
+
+  @override
+  State<_RotatingTextCarousel> createState() => _RotatingTextCarouselState();
+}
+
+class _RotatingTextCarouselState extends State<_RotatingTextCarousel>
+    with WidgetsBindingObserver {
+  Timer? _timer;
+  int _index = 0;
+  bool _resumed = true;
+  bool _tickerEnabled = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tickerEnabled = TickerMode.valuesOf(context).enabled;
+    _syncTimer();
+  }
+
+  @override
+  void didUpdateWidget(_RotatingTextCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_index >= widget.items.length) {
+      _index = 0;
+    }
+    if (oldWidget.intervalMs != widget.intervalMs ||
+        oldWidget.items.length != widget.items.length) {
+      _syncTimer();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _resumed = state == AppLifecycleState.resumed;
+    _syncTimer();
+  }
+
+  void _syncTimer() {
+    _timer?.cancel();
+    _timer = null;
+    if (!_resumed || !_tickerEnabled || widget.items.length <= 1) return;
+    _timer = Timer.periodic(Duration(milliseconds: widget.intervalMs), (_) {
+      if (!mounted || widget.items.length <= 1) return;
+      setState(() {
+        _index = (_index + 1) % widget.items.length;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ZuoyetieTokens.of(context);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final safeIdx = _index % widget.items.length;
+    final currentText = widget.items[safeIdx];
+
+    final prefixStyle = TextStyle(
+      fontSize: widget.prefixFontSize,
+      fontWeight: widget.prefixWeight,
+      color: widget.prefixColor,
+      height: widget.lineHeight,
+    );
+    final itemStyle = TextStyle(
+      fontSize: widget.fontSize,
+      fontWeight: widget.weight,
+      color: widget.color,
+      height: widget.lineHeight,
+    );
+
+    final row = Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: <Widget>[
+        if (widget.prefix.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Text(widget.prefix, maxLines: 1, style: prefixStyle),
+          ),
+        Expanded(
+          child: ClipRect(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: AnimatedSwitcher(
+                duration: reduceMotion
+                    ? Duration.zero
+                    : Duration(milliseconds: widget.transitionMs),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeOutCubic,
+                layoutBuilder: (currentChild, previousChildren) => Stack(
+                  alignment: Alignment.centerLeft,
+                  children: <Widget>[...previousChildren, ?currentChild],
+                ),
+                transitionBuilder: (child, animation) {
+                  if (reduceMotion) return child;
+                  final isIncoming = child.key == ValueKey<int>(safeIdx);
+                  final offsetTween = isIncoming
+                      ? Tween<Offset>(
+                          begin: const Offset(0, 0.58),
+                          end: Offset.zero,
+                        )
+                      : Tween<Offset>(
+                          begin: const Offset(0, -0.58),
+                          end: Offset.zero,
+                        );
+                  return FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: offsetTween.animate(animation),
+                      child: child,
+                    ),
+                  );
+                },
+                child: Align(
+                  key: ValueKey<int>(safeIdx),
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    currentText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: itemStyle,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (widget.showIndicators && widget.items.length > 1) ...<Widget>[
+          const SizedBox(width: 16),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              for (var i = 0; i < widget.items.length; i++) ...<Widget>[
+                AnimatedContainer(
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 280),
+                  curve: Curves.easeOutCubic,
+                  width: i == safeIdx ? 20 : 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: i == safeIdx ? t.primary : t.outlineVariant,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+                if (i < widget.items.length - 1) const SizedBox(width: 5),
+              ],
+            ],
+          ),
+        ],
+      ],
+    );
+
+    return RepaintBoundary(child: row);
   }
 }
