@@ -828,6 +828,8 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen>
                                       onCopyYesterday: _copyYesterday,
                                       onOpenOverview: _openOverview,
                                       pluginBoardCards: pluginState.boardCards,
+                                      pluginCenterSlots: pluginState
+                                          .uiSlotsFor('board.center'),
                                       pluginController: pluginCtrl,
                                       onPluginAction:
                                           (

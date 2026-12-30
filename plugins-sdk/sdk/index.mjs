@@ -67,6 +67,7 @@ export const HOOK_EVENTS = Object.freeze([
 export const UI_SLOTS = Object.freeze([
   'titleBar.trailing',
   'board.top',
+  'board.center',
   'board.bottom',
   'subjectCard.header',
   'subjectCard.footer',

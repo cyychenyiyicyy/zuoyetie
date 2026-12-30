@@ -396,6 +396,8 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
               n.props['accentColor'] ?? n.props['color'],
               t,
             ),
+            layout: (n.props['layout'] ?? 'row').toString().trim().toLowerCase(),
+            framed: n.props['framed'] != false,
           );
         }
         return _LiveCountdownCard(
@@ -407,7 +409,7 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
 
       case 'carousel':
       case 'rotatingText':
-        return _buildRotatingTextNode(t, n);
+        return _buildRotatingTextNode(context, t, n, path);
 
       case 'barChart':
         return _buildBarChart(t, n);
@@ -2103,19 +2105,44 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
         : FilledButton.tonal(style: style, onPressed: handle, child: Text(label));
   }
 
-  Widget _buildRotatingTextNode(ZuoyetieTokens t, PluginUiNode n) {
+  Widget _buildRotatingTextNode(
+    BuildContext context,
+    ZuoyetieTokens t,
+    PluginUiNode n,
+    String path,
+  ) {
     final rawItems = n.props['items'];
-    final items = <String>[
-      if (rawItems is List)
-        for (final entry in rawItems)
-          if (_txt(entry).trim().isNotEmpty) _txt(entry),
-    ];
-    if (items.isEmpty) {
+    final slides = <_CarouselSlide>[];
+    if (rawItems is List) {
+      for (final entry in rawItems) {
+        if (entry is Map) {
+          final text = _txt(entry['text'] ?? entry['label'] ?? '');
+          final imgRaw = entry['image'] ?? entry['src'] ?? entry['illustration'];
+          final imgStr = imgRaw == null ? null : _txt(imgRaw).trim();
+          if (text.trim().isNotEmpty || (imgStr != null && imgStr.isNotEmpty)) {
+            slides.add(
+              _CarouselSlide(
+                text: text,
+                imageSrc: (imgStr != null && imgStr.isNotEmpty) ? imgStr : null,
+              ),
+            );
+          }
+        } else {
+          final text = _txt(entry);
+          if (text.trim().isNotEmpty) {
+            slides.add(_CarouselSlide(text: text));
+          }
+        }
+      }
+    }
+    if (slides.isEmpty) {
       final fallback = _txt(n.props['text'] ?? '');
       if (fallback.isEmpty) return const SizedBox.shrink();
-      items.add(fallback);
+      slides.add(_CarouselSlide(text: fallback));
     }
     final prefix = _txt(n.props['prefix'] ?? '');
+    final caption = _txt(n.props['caption'] ?? n.props['eyebrow'] ?? '');
+    final align = (n.props['align'] ?? 'left').toString().trim().toLowerCase();
     final fontSize =
         PluginStyleUtils.parseDouble(
           n.props['fontSize'] ?? n.props['size'],
@@ -2130,6 +2157,13 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
           max: 72,
         ) ??
         fontSize;
+    final captionSize =
+        PluginStyleUtils.parseDouble(
+          n.props['captionSize'] ?? n.props['eyebrowSize'],
+          min: 10,
+          max: 32,
+        ) ??
+        13.5;
     final weight = PluginStyleUtils.parseFontWeight(
       n.props['weight'],
       bold: n.props['bold'] == true,
@@ -2144,6 +2178,12 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
     final color = PluginStyleUtils.parseColor(n.props['color'], t) ?? baseFg;
     final prefixColor =
         PluginStyleUtils.parseColor(n.props['prefixColor'], t) ?? color;
+    final captionColor =
+        PluginStyleUtils.parseColor(
+          n.props['captionColor'] ?? n.props['eyebrowColor'],
+          t,
+        ) ??
+        t.onSurfaceVariant;
     final intervalMs =
         (PluginStyleUtils.parseDouble(
                   n.props['intervalMs'],
@@ -2161,8 +2201,8 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
     final transitionMs =
         (PluginStyleUtils.parseDouble(
                   n.props['transitionMs'],
-                  min: 150,
-                  max: 1200,
+                  min: 200,
+                  max: 1400,
                 ) ??
                 520.0)
             .round();
@@ -2173,20 +2213,70 @@ class _PluginUiRendererState extends State<PluginUiRenderer> {
           min: 1.0,
           max: 2.2,
         ) ??
-        1.28;
+        1.32;
+    final imageSize =
+        PluginStyleUtils.parseDouble(
+          n.props['imageSize'],
+          min: 48,
+          max: 320,
+        ) ??
+        164.0;
+    final minImageSize =
+        PluginStyleUtils.parseDouble(
+          n.props['minImageSize'],
+          min: 40,
+          max: 220,
+        ) ??
+        76.0;
+    final sectionGap =
+        PluginStyleUtils.parseDouble(
+          n.props['sectionGap'] ?? n.props['gap'],
+          min: 4,
+          max: 48,
+        ) ??
+        18.0;
+    final initialIndex =
+        int.tryParse(_txt(n.props['initialIndex'] ?? '0').trim()) ?? 0;
+
+    Widget? middleChild;
+    if (n.children.isNotEmpty) {
+      middleChild = n.children.length == 1
+          ? _renderNode(context, n.children.first, '$path.m0')
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                for (var i = 0; i < n.children.length; i++) ...<Widget>[
+                  _renderNode(context, n.children[i], '$path.m$i'),
+                  if (i < n.children.length - 1) const SizedBox(height: 10),
+                ],
+              ],
+            );
+    }
+
     return _RotatingTextCarousel(
       prefix: prefix,
-      items: items,
+      caption: caption,
+      slides: slides,
       intervalMs: intervalMs,
       transitionMs: transitionMs,
       fontSize: fontSize,
       prefixFontSize: prefixFontSize,
+      captionSize: captionSize,
       weight: weight,
       prefixWeight: prefixWeight,
       color: color,
       prefixColor: prefixColor,
+      captionColor: captionColor,
       lineHeight: lineHeight,
       showIndicators: showIndicators,
+      centered: align == 'center',
+      imageSize: imageSize,
+      minImageSize: minImageSize,
+      sectionGap: sectionGap,
+      initialIndex: initialIndex,
+      pluginSourceDir: widget.plugin.sourceDir,
+      middleChild: middleChild,
     );
   }
 
@@ -2440,6 +2530,8 @@ class _SplitFlapCountdownCard extends StatefulWidget {
     this.backgroundColor,
     this.borderColor,
     this.accentColor,
+    this.layout = 'row',
+    this.framed = true,
   });
 
   final String title;
@@ -2455,6 +2547,8 @@ class _SplitFlapCountdownCard extends StatefulWidget {
   final Color? backgroundColor;
   final Color? borderColor;
   final Color? accentColor;
+  final String layout;
+  final bool framed;
 
   @override
   State<_SplitFlapCountdownCard> createState() =>
@@ -2595,20 +2689,28 @@ class _SplitFlapCountdownCardState extends State<_SplitFlapCountdownCard>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final narrow =
-            constraints.hasBoundedWidth && constraints.maxWidth < 500;
-        final resolvedTitleSize = narrow
-            ? (titleSize * 0.82).clamp(18.0, 26.0)
-            : titleSize;
-        final resolvedTileW = tiles.length >= 4
-            ? (narrow ? 44.0 : 58.0)
-            : (narrow ? 50.0 : 62.0);
-        final resolvedTileH = tiles.length >= 4
-            ? (narrow ? 46.0 : 58.0)
-            : (narrow ? 52.0 : 62.0);
-        final resolvedDigitSize = narrow
-            ? (digitSize * 0.80).clamp(18.0, 24.0)
-            : (tiles.length >= 4 ? digitSize : digitSize + 2);
+        final maxW = constraints.hasBoundedWidth ? constraints.maxWidth : 540.0;
+        final isStacked = widget.layout == 'stacked';
+        final narrow = maxW < (isStacked ? 360.0 : 500.0);
+        final veryCompact = isStacked && maxW < 300.0;
+        final resolvedTitleSize = veryCompact
+            ? (titleSize * 0.72).clamp(16.0, 22.0)
+            : (narrow ? (titleSize * 0.84).clamp(18.0, 26.0) : titleSize);
+        final resolvedTileW = veryCompact
+            ? (tiles.length >= 4 ? 42.0 : 48.0)
+            : (tiles.length >= 4
+                  ? (narrow ? 48.0 : 58.0)
+                  : (narrow ? 52.0 : 64.0));
+        final resolvedTileH = veryCompact
+            ? (tiles.length >= 4 ? 44.0 : 50.0)
+            : (tiles.length >= 4
+                  ? (narrow ? 50.0 : 60.0)
+                  : (narrow ? 54.0 : 66.0));
+        final resolvedDigitSize = veryCompact
+            ? (digitSize * 0.74).clamp(17.0, 23.0)
+            : (narrow
+                  ? (digitSize * 0.84).clamp(19.0, 26.0)
+                  : (tiles.length >= 4 ? digitSize : digitSize + 2));
         final hPad = narrow ? 16.0 : 26.0;
 
         final tilesRow = Row(
@@ -2627,11 +2729,11 @@ class _SplitFlapCountdownCardState extends State<_SplitFlapCountdownCard>
                     textColor: tiles[i].accent ? accent : t.onSurface,
                     isDark: t.isDark,
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 5),
                   Text(
                     tiles[i].label,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: veryCompact ? 10.5 : 12.0,
                       fontWeight: FontWeight.w700,
                       color: t.onSurfaceVariant,
                       height: 1.0,
@@ -2643,9 +2745,9 @@ class _SplitFlapCountdownCardState extends State<_SplitFlapCountdownCard>
                 tiles[i].colonAfter
                     ? Padding(
                         padding: EdgeInsets.only(
-                          left: narrow ? 3 : 4,
-                          right: narrow ? 3 : 4,
-                          bottom: 16,
+                          left: narrow ? 4 : 6,
+                          right: narrow ? 4 : 6,
+                          bottom: 18,
                         ),
                         child: Text(
                           ':',
@@ -2657,10 +2759,97 @@ class _SplitFlapCountdownCardState extends State<_SplitFlapCountdownCard>
                           ),
                         ),
                       )
-                    : SizedBox(width: narrow ? 6 : 9),
+                    : SizedBox(width: narrow ? 7 : 10),
             ],
           ],
         );
+
+        final Widget innerContent = isStacked
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  if (widget.title.isNotEmpty)
+                    Text(
+                      widget.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: resolvedTitleSize,
+                        fontWeight: FontWeight.w800,
+                        color: t.onSurface,
+                        letterSpacing: -0.3,
+                        height: 1.15,
+                      ),
+                    ),
+                  if (widget.subtitle.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: 3),
+                    Text(
+                      widget.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: t.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                  if (widget.title.isNotEmpty || widget.subtitle.isNotEmpty)
+                    SizedBox(height: veryCompact ? 8 : (narrow ? 10 : 14)),
+                  FittedBox(fit: BoxFit.scaleDown, child: tilesRow),
+                ],
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  if (widget.title.isNotEmpty || widget.subtitle.isNotEmpty)
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          if (widget.title.isNotEmpty)
+                            Text(
+                              widget.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: resolvedTitleSize,
+                                fontWeight: FontWeight.w800,
+                                color: t.onSurface,
+                                letterSpacing: -0.4,
+                                height: 1.15,
+                              ),
+                            ),
+                          if (widget.subtitle.isNotEmpty) ...<Widget>[
+                            const SizedBox(height: 3),
+                            Text(
+                              widget.subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: t.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  if (widget.title.isNotEmpty || widget.subtitle.isNotEmpty)
+                    SizedBox(width: narrow ? 10 : 16),
+                  Flexible(
+                    flex: 0,
+                    child: FittedBox(fit: BoxFit.scaleDown, child: tilesRow),
+                  ),
+                ],
+              );
+
+        if (!widget.framed) {
+          return innerContent;
+        }
 
         return Container(
           constraints: BoxConstraints(minHeight: widget.minHeight ?? 108.0),
@@ -2679,51 +2868,7 @@ class _SplitFlapCountdownCardState extends State<_SplitFlapCountdownCard>
               ),
             ],
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: <Widget>[
-              if (widget.title.isNotEmpty || widget.subtitle.isNotEmpty)
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      if (widget.title.isNotEmpty)
-                        Text(
-                          widget.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: resolvedTitleSize,
-                            fontWeight: FontWeight.w800,
-                            color: t.onSurface,
-                            letterSpacing: -0.4,
-                            height: 1.15,
-                          ),
-                        ),
-                      if (widget.subtitle.isNotEmpty) ...<Widget>[
-                        const SizedBox(height: 3),
-                        Text(
-                          widget.subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: t.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              if (widget.title.isNotEmpty || widget.subtitle.isNotEmpty)
-                SizedBox(width: narrow ? 10 : 16),
-              Flexible(
-                flex: 0,
-                child: FittedBox(fit: BoxFit.scaleDown, child: tilesRow),
-              ),
-            ],
-          ),
+          child: innerContent,
         );
       },
     );
@@ -3048,50 +3193,115 @@ class _SplitFlapTileState extends State<_SplitFlapTile>
   }
 }
 
+class _CarouselSlide {
+  const _CarouselSlide({required this.text, this.imageSrc});
+
+  final String text;
+  final String? imageSrc;
+}
+
 class _RotatingTextCarousel extends StatefulWidget {
   const _RotatingTextCarousel({
     required this.prefix,
-    required this.items,
+    required this.caption,
+    required this.slides,
     required this.intervalMs,
     required this.transitionMs,
     required this.fontSize,
     required this.prefixFontSize,
+    required this.captionSize,
     required this.weight,
     required this.prefixWeight,
     required this.color,
     required this.prefixColor,
+    required this.captionColor,
     required this.lineHeight,
     required this.showIndicators,
+    required this.centered,
+    required this.imageSize,
+    required this.minImageSize,
+    required this.sectionGap,
+    required this.initialIndex,
+    this.pluginSourceDir,
+    this.middleChild,
   });
 
   final String prefix;
-  final List<String> items;
+  final String caption;
+  final List<_CarouselSlide> slides;
   final int intervalMs;
   final int transitionMs;
   final double fontSize;
   final double prefixFontSize;
+  final double captionSize;
   final FontWeight weight;
   final FontWeight prefixWeight;
   final Color color;
   final Color prefixColor;
+  final Color captionColor;
   final double lineHeight;
   final bool showIndicators;
+  final bool centered;
+  final double imageSize;
+  final double minImageSize;
+  final double sectionGap;
+  final int initialIndex;
+  final String? pluginSourceDir;
+  final Widget? middleChild;
 
   @override
   State<_RotatingTextCarousel> createState() => _RotatingTextCarouselState();
 }
 
 class _RotatingTextCarouselState extends State<_RotatingTextCarousel>
-    with WidgetsBindingObserver {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  // Strictly disjoint 2-phase timeline guarantees 0.0% visual overlap on EVERY
+  // animation frame:
+  //   [0.00 .. 0.44] Outgoing ONLY slides up & fades out cleanly past ClipRect.
+  //   (0.44 .. 0.50) Clean micro-breath (viewport completely clear).
+  //   [0.50 .. 1.00] Incoming ONLY slides up from below ClipRect & fades in.
+  static const double _exitEnd = 0.44;
+  static const double _enterStart = 0.50;
+
+  late final AnimationController _ctrl;
   Timer? _timer;
   int _index = 0;
+  int _prevIndex = 0;
   bool _resumed = true;
   bool _tickerEnabled = true;
+  late List<ImageProvider?> _resolvedImages;
+  bool _precached = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _index = widget.slides.isEmpty
+        ? 0
+        : (widget.initialIndex % widget.slides.length + widget.slides.length) %
+              widget.slides.length;
+    _prevIndex = _index;
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: Duration(milliseconds: widget.transitionMs),
+      value: 1.0,
+    );
+    _resolvedImages = _decodeImages();
+  }
+
+  List<ImageProvider?> _decodeImages() {
+    return <ImageProvider?>[
+      for (final s in widget.slides)
+        PluginStyleUtils.resolveImage(s.imageSrc, widget.pluginSourceDir),
+    ];
+  }
+
+  bool _sameSlideImages(List<_CarouselSlide> a, List<_CarouselSlide> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].imageSrc != b[i].imageSrc) return false;
+    }
+    return true;
   }
 
   @override
@@ -3099,16 +3309,49 @@ class _RotatingTextCarouselState extends State<_RotatingTextCarousel>
     super.didChangeDependencies();
     _tickerEnabled = TickerMode.valuesOf(context).enabled;
     _syncTimer();
+    if (!_precached) {
+      _precached = true;
+      for (final img in _resolvedImages) {
+        if (img != null) {
+          unawaited(precacheImage(img, context));
+        }
+      }
+    }
   }
 
   @override
   void didUpdateWidget(_RotatingTextCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_index >= widget.items.length) {
+    if (oldWidget.transitionMs != widget.transitionMs) {
+      _ctrl.duration = Duration(milliseconds: widget.transitionMs);
+    }
+    if (widget.slides.isNotEmpty && _index >= widget.slides.length) {
       _index = 0;
+      _prevIndex = 0;
+      _ctrl.value = 1.0;
+    }
+    if (oldWidget.initialIndex != widget.initialIndex &&
+        widget.slides.isNotEmpty) {
+      final target =
+          (widget.initialIndex % widget.slides.length + widget.slides.length) %
+          widget.slides.length;
+      if (target != _index) {
+        _index = target;
+        _prevIndex = target;
+        _ctrl.value = 1.0;
+      }
+    }
+    if (oldWidget.pluginSourceDir != widget.pluginSourceDir ||
+        !_sameSlideImages(oldWidget.slides, widget.slides)) {
+      _resolvedImages = _decodeImages();
+      for (final img in _resolvedImages) {
+        if (img != null && mounted) {
+          unawaited(precacheImage(img, context));
+        }
+      }
     }
     if (oldWidget.intervalMs != widget.intervalMs ||
-        oldWidget.items.length != widget.items.length) {
+        oldWidget.slides.length != widget.slides.length) {
       _syncTimer();
     }
   }
@@ -3122,12 +3365,19 @@ class _RotatingTextCarouselState extends State<_RotatingTextCarousel>
   void _syncTimer() {
     _timer?.cancel();
     _timer = null;
-    if (!_resumed || !_tickerEnabled || widget.items.length <= 1) return;
+    if (!_resumed || !_tickerEnabled || widget.slides.length <= 1) return;
     _timer = Timer.periodic(Duration(milliseconds: widget.intervalMs), (_) {
-      if (!mounted || widget.items.length <= 1) return;
-      setState(() {
-        _index = (_index + 1) % widget.items.length;
-      });
+      if (!mounted || widget.slides.length <= 1) return;
+      final reduceMotion = MediaQuery.disableAnimationsOf(context);
+      _prevIndex = _index;
+      _index = (_index + 1) % widget.slides.length;
+      if (reduceMotion) {
+        _ctrl.value = 1.0;
+        setState(() {});
+      } else {
+        setState(() {});
+        _ctrl.forward(from: 0.0);
+      }
     });
   }
 
@@ -3135,111 +3385,384 @@ class _RotatingTextCarouselState extends State<_RotatingTextCarousel>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _ctrl.dispose();
     super.dispose();
+  }
+
+  double _measureTextWidth(String text, TextStyle style, TextScaler scaler) {
+    if (text.isEmpty) return 0;
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: style),
+      maxLines: 1,
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+    )..layout();
+    return tp.width;
   }
 
   @override
   Widget build(BuildContext context) {
+    if (widget.slides.isEmpty) return const SizedBox.shrink();
     final t = ZuoyetieTokens.of(context);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final safeIdx = _index % widget.items.length;
-    final currentText = widget.items[safeIdx];
+    final scaler = MediaQuery.textScalerOf(context);
+    final hasAnyImage = _resolvedImages.any((img) => img != null);
+    final hasComposite =
+        hasAnyImage || widget.middleChild != null || widget.caption.isNotEmpty;
 
-    final prefixStyle = TextStyle(
-      fontSize: widget.prefixFontSize,
-      fontWeight: widget.prefixWeight,
-      color: widget.prefixColor,
-      height: widget.lineHeight,
-    );
-    final itemStyle = TextStyle(
-      fontSize: widget.fontSize,
-      fontWeight: widget.weight,
-      color: widget.color,
-      height: widget.lineHeight,
-    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxW = constraints.hasBoundedWidth ? constraints.maxWidth : 520.0;
+        final maxH = constraints.hasBoundedHeight
+            ? constraints.maxHeight
+            : double.infinity;
 
-    final row = Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: <Widget>[
-        if (widget.prefix.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Text(widget.prefix, maxLines: 1, style: prefixStyle),
-          ),
-        Expanded(
-          child: ClipRect(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: AnimatedSwitcher(
-                duration: reduceMotion
-                    ? Duration.zero
-                    : Duration(milliseconds: widget.transitionMs),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeOutCubic,
-                layoutBuilder: (currentChild, previousChildren) => Stack(
-                  alignment: Alignment.centerLeft,
-                  children: <Widget>[...previousChildren, ?currentChild],
+        // Smooth compactness scale for centered showcase cards under tight space
+        final double widthScale = hasComposite
+            ? (maxW / 440.0).clamp(0.68, 1.0)
+            : 1.0;
+        final double heightScale = (hasComposite && maxH.isFinite)
+            ? (maxH / 560.0).clamp(0.62, 1.0)
+            : 1.0;
+        final double scale = math.min(widthScale, heightScale);
+
+        double effFontSize = (widget.fontSize * scale).clamp(13.5, 72.0);
+        double effPrefixSize = (widget.prefixFontSize * scale).clamp(
+          13.5,
+          72.0,
+        );
+        final double effCaptionSize = (widget.captionSize * scale).clamp(
+          11.0,
+          28.0,
+        );
+
+        // Ensure even the longest wish line fits cleanly on one line without
+        // clipping or shifting the fixed prefix horizontally.
+        TextStyle makePrefixStyle(double sz) => TextStyle(
+          fontSize: sz,
+          fontWeight: widget.prefixWeight,
+          color: widget.prefixColor,
+          height: widget.lineHeight,
+        );
+        TextStyle makeItemStyle(double sz) => TextStyle(
+          fontSize: sz,
+          fontWeight: widget.weight,
+          color: widget.color,
+          height: widget.lineHeight,
+        );
+
+        var prefixStyle = makePrefixStyle(effPrefixSize);
+        var itemStyle = makeItemStyle(effFontSize);
+        const double prefixGap = 4.0;
+        var prefixW = _measureTextWidth(widget.prefix, prefixStyle, scaler);
+        List<double> measureSuffixes(TextStyle st) => <double>[
+          for (final s in widget.slides) _measureTextWidth(s.text, st, scaler),
+        ];
+        var suffixWidths = measureSuffixes(itemStyle);
+        var maxSuffixW = suffixWidths.isEmpty
+            ? 0.0
+            : suffixWidths.reduce(math.max);
+        final reserveForIndicators =
+            widget.showIndicators && widget.slides.length > 1
+            ? (widget.slides.length * 11.0 + 30.0)
+            : 0.0;
+        final availLineW = math.max(120.0, maxW - reserveForIndicators);
+        final extraGap = widget.prefix.isNotEmpty ? prefixGap : 0.0;
+        final neededLineW = prefixW + extraGap + maxSuffixW + 4.0;
+        if (neededLineW > availLineW && neededLineW > 0) {
+          final shrink = (availLineW / neededLineW).clamp(0.58, 1.0);
+          effFontSize = (effFontSize * shrink).clamp(12.0, 72.0);
+          effPrefixSize = (effPrefixSize * shrink).clamp(12.0, 72.0);
+          prefixStyle = makePrefixStyle(effPrefixSize);
+          itemStyle = makeItemStyle(effFontSize);
+          prefixW = _measureTextWidth(widget.prefix, prefixStyle, scaler);
+          suffixWidths = measureSuffixes(itemStyle);
+          maxSuffixW = suffixWidths.isEmpty
+              ? 0.0
+              : suffixWidths.reduce(math.max);
+        }
+
+        // Optical centering with a 100% locked prefix X-coordinate:
+        // Compute left inset from the average/typical suffix width, capped so
+        // even the widest suffix still fits cleanly without ever clipping right.
+        final sortedWidths = List<double>.from(suffixWidths)..sort();
+        final medianSuffixW = sortedWidths.isEmpty
+            ? 0.0
+            : sortedWidths[sortedWidths.length ~/ 2];
+        final typicalLineW = prefixW + extraGap + medianSuffixW;
+        final maxLineW = prefixW + extraGap + maxSuffixW + 4.0;
+        final double centeredLeftInset = widget.centered
+            ? math.max(
+                0.0,
+                math.min(
+                  (availLineW - typicalLineW) / 2.0,
+                  availLineW - maxLineW,
                 ),
-                transitionBuilder: (child, animation) {
-                  if (reduceMotion) return child;
-                  final isIncoming = child.key == ValueKey<int>(safeIdx);
-                  final offsetTween = isIncoming
-                      ? Tween<Offset>(
-                          begin: const Offset(0, 0.58),
-                          end: Offset.zero,
-                        )
-                      : Tween<Offset>(
-                          begin: const Offset(0, -0.58),
-                          end: Offset.zero,
-                        );
-                  return FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: offsetTween.animate(animation),
-                      child: child,
+              )
+            : 0.0;
+
+        final scaledLinePx = scaler.scale(
+          math.max(effFontSize, effPrefixSize) * widget.lineHeight,
+        );
+        final viewportH = scaledLinePx.ceilToDouble() + 4.0;
+        final resolvedImgSize = (widget.imageSize * scale).clamp(
+          widget.minImageSize,
+          widget.imageSize,
+        );
+        final resolvedGap = (widget.sectionGap * scale).clamp(6.0, 42.0);
+
+        return RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _ctrl,
+            builder: (context, _) {
+              final rawT = reduceMotion ? 1.0 : _ctrl.value;
+              final int? activeIdx;
+              final double textDy;
+              final double textOpacity;
+              final double imgScale;
+              final double imgOpacity;
+
+              if (rawT >= 0.999 || _prevIndex == _index) {
+                activeIdx = _index % widget.slides.length;
+                textDy = 0.0;
+                textOpacity = 1.0;
+                imgScale = 1.0;
+                imgOpacity = 1.0;
+              } else if (rawT < _exitEnd) {
+                final p = Curves.easeInCubic.transform(
+                  (rawT / _exitEnd).clamp(0.0, 1.0),
+                );
+                activeIdx = _prevIndex % widget.slides.length;
+                textDy = -p * viewportH * 1.15;
+                textOpacity = (1.0 - p).clamp(0.0, 1.0);
+                imgScale = 1.0 - 0.06 * p;
+                imgOpacity = (1.0 - p).clamp(0.0, 1.0);
+              } else if (rawT < _enterStart) {
+                // Strictly empty clear frame between outgoing and incoming.
+                activeIdx = null;
+                textDy = 0.0;
+                textOpacity = 0.0;
+                imgScale = 0.94;
+                imgOpacity = 0.0;
+              } else {
+                final p = Curves.easeOutCubic.transform(
+                  ((rawT - _enterStart) / (1.0 - _enterStart)).clamp(0.0, 1.0),
+                );
+                activeIdx = _index % widget.slides.length;
+                textDy = (1.0 - p) * viewportH * 1.15;
+                textOpacity = p.clamp(0.0, 1.0);
+                imgScale = 0.94 + 0.06 * p;
+                imgOpacity = p.clamp(0.0, 1.0);
+              }
+
+              final activeSlide = activeIdx != null
+                  ? widget.slides[activeIdx]
+                  : null;
+              final activeImage = activeIdx != null
+                  ? _resolvedImages[activeIdx]
+                  : null;
+
+              final suffixViewport = SizedBox(
+                height: viewportH,
+                child: ClipRect(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: activeSlide == null
+                        ? const SizedBox.shrink()
+                        : Transform.translate(
+                            offset: Offset(0, textDy),
+                            child: Opacity(
+                              opacity: textOpacity,
+                              child: Text(
+                                activeSlide.text,
+                                key: ValueKey<String>(
+                                  'carousel-slide-$activeIdx',
+                                ),
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                                style: itemStyle,
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+              );
+
+              // Rock-steady fixed prefix: locked left inset keeps `愿今年` at an
+              // invariant X-coordinate across all slides while optically centering
+              // typical wishes inside the card with zero right-edge clipping.
+              final wishLineRow = Row(
+                mainAxisSize: MainAxisSize.max,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  if (centeredLeftInset > 0.5)
+                    SizedBox(width: centeredLeftInset),
+                  if (widget.prefix.isNotEmpty) ...<Widget>[
+                    SizedBox(
+                      height: viewportH,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          widget.prefix,
+                          key: const ValueKey<String>('carousel-fixed-prefix'),
+                          maxLines: 1,
+                          softWrap: false,
+                          style: prefixStyle,
+                        ),
+                      ),
                     ),
-                  );
-                },
-                child: Align(
-                  key: ValueKey<int>(safeIdx),
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    currentText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: itemStyle,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        if (widget.showIndicators && widget.items.length > 1) ...<Widget>[
-          const SizedBox(width: 16),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              for (var i = 0; i < widget.items.length; i++) ...<Widget>[
-                AnimatedContainer(
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 280),
-                  curve: Curves.easeOutCubic,
-                  width: i == safeIdx ? 20 : 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: i == safeIdx ? t.primary : t.outlineVariant,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                ),
-                if (i < widget.items.length - 1) const SizedBox(width: 5),
-              ],
-            ],
-          ),
-        ],
-      ],
-    );
+                    const SizedBox(width: prefixGap),
+                  ],
+                  Expanded(child: suffixViewport),
+                  if (widget.showIndicators &&
+                      widget.slides.length > 1) ...<Widget>[
+                    const SizedBox(width: 14),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        for (var i = 0; i < widget.slides.length; i++) ...<Widget>[
+                          AnimatedContainer(
+                            duration: reduceMotion
+                                ? Duration.zero
+                                : const Duration(milliseconds: 260),
+                            curve: Curves.easeOutCubic,
+                            width: i == (_index % widget.slides.length) ? 20 : 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: i == (_index % widget.slides.length)
+                                  ? t.primary
+                                  : t.outlineVariant,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                          ),
+                          if (i < widget.slides.length - 1)
+                            const SizedBox(width: 5),
+                        ],
+                      ],
+                    ),
+                  ],
+                ],
+              );
 
-    return RepaintBoundary(child: row);
+              final Widget wishLine = wishLineRow;
+
+              if (!hasComposite) {
+                return wishLine;
+              }
+
+              Widget? illustrationWidget;
+              if (hasAnyImage) {
+                final Widget imgVisual = activeImage == null
+                    ? const SizedBox.shrink()
+                    : Image(
+                        key: ValueKey<String>('carousel-img-$activeIdx'),
+                        image: activeImage,
+                        width: resolvedImgSize,
+                        height: resolvedImgSize,
+                        fit: BoxFit.contain,
+                        filterQuality: FilterQuality.high,
+                        gaplessPlayback: true,
+                      );
+                final Widget framedVisual = t.isDark
+                    ? Container(
+                        width: resolvedImgSize,
+                        height: resolvedImgSize,
+                        padding: EdgeInsets.all(resolvedImgSize * 0.08),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFAF6F0),
+                          borderRadius: BorderRadius.circular(
+                            resolvedImgSize * 0.24,
+                          ),
+                          border: Border.all(
+                            color: const Color(0x33DFB46C),
+                            width: 1.0,
+                          ),
+                        ),
+                        child: imgVisual,
+                      )
+                    : imgVisual;
+                illustrationWidget = SizedBox(
+                  width: resolvedImgSize,
+                  height: resolvedImgSize,
+                  child: Center(
+                    child: Opacity(
+                      opacity: imgOpacity,
+                      child: Transform.scale(
+                        scale: imgScale,
+                        child: framedVisual,
+                      ),
+                    ),
+                  ),
+                );
+              }
+
+              final bodyCol = Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: widget.centered
+                    ? CrossAxisAlignment.center
+                    : CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  if (illustrationWidget != null) ...<Widget>[
+                    illustrationWidget,
+                    SizedBox(height: resolvedGap),
+                  ],
+                  if (widget.middleChild != null) ...<Widget>[
+                    widget.middleChild!,
+                    SizedBox(height: (resolvedGap * 0.85).clamp(8.0, 20.0)),
+                    if (widget.caption.isNotEmpty) ...<Widget>[
+                      Center(
+                        child: Container(
+                          width: 48,
+                          height: 1.2,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: <Color>[
+                                Colors.transparent,
+                                t.outlineVariant.withValues(alpha: 0.65),
+                                Colors.transparent,
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizedBox(height: (resolvedGap * 0.72).clamp(6.0, 16.0)),
+                    ],
+                  ],
+                  if (widget.caption.isNotEmpty) ...<Widget>[
+                    Text(
+                      widget.caption,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: widget.centered
+                          ? TextAlign.center
+                          : TextAlign.left,
+                      style: TextStyle(
+                        fontSize: effCaptionSize,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                        color: widget.captionColor,
+                        height: 1.2,
+                      ),
+                    ),
+                    SizedBox(height: (8.0 * scale).clamp(4.0, 10.0)),
+                  ],
+                  wishLine,
+                ],
+              );
+
+              if (maxH.isFinite) {
+                return FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.center,
+                  child: SizedBox(width: maxW, child: bodyCol),
+                );
+              }
+              return bodyCol;
+            },
+          ),
+        );
+      },
+    );
   }
 }

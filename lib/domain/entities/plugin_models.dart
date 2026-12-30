@@ -73,6 +73,7 @@ const Set<String> kPluginHookEvents = <String>{
 const Set<String> kPluginUiSlots = <String>{
   'titleBar.trailing',
   'board.top',
+  'board.center',
   'board.bottom',
   'subjectCard.header',
   'subjectCard.footer',

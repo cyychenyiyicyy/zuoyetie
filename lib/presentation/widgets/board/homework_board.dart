@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
@@ -5,11 +7,14 @@ import '../../../application/layout/board_lpt_balancer.dart';
 import '../../../application/providers/plugin_controller.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/subjects.dart';
+import '../../../core/theme/theme_pack.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../core/utils/date_utils.dart';
+import '../../../domain/entities/card_style.dart';
 import '../../../domain/entities/homework_db.dart';
 import '../plugins/plugin_board_card.dart';
 import '../plugins/plugin_extension_host.dart';
+import '../plugins/plugin_ui_renderer.dart';
 import 'canvas_board.dart';
 import 'theme_backdrop.dart';
 
@@ -31,6 +36,7 @@ class HomeworkBoard extends StatelessWidget {
     this.hotSubjectId,
     this.readOnly = false,
     this.pluginBoardCards = const <RegisteredBoardCard>[],
+    this.pluginCenterSlots = const <RegisteredUiSlot>[],
     this.pluginController,
     this.onPluginAction,
   });
@@ -46,6 +52,7 @@ class HomeworkBoard extends StatelessWidget {
   final String? hotSubjectId;
   final bool readOnly;
   final List<RegisteredBoardCard> pluginBoardCards;
+  final List<RegisteredUiSlot> pluginCenterSlots;
   final PluginController? pluginController;
   final PluginBoardActionCallback? onPluginAction;
 
@@ -71,6 +78,35 @@ class HomeworkBoard extends StatelessWidget {
       fontPx: fontPx,
       onDispatchAction:
           onPluginAction ?? (_, _, _, {String? modalTitle, modalBody}) {},
+    );
+  }
+
+  Widget _buildCenterShowcaseCard(
+    BuildContext context, {
+    required double compactness,
+    required double fontPx,
+    required String tier,
+  }) {
+    final slot = pluginCenterSlots.first;
+    final padH = (28.0 * compactness).clamp(14.0, 30.0);
+    final padV = (30.0 * compactness).clamp(16.0, 32.0);
+    return _BoardCenterShowcaseFrame(
+      key: ValueKey<String>('board-center-card-$tier'),
+      padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
+      child: PluginUiRenderer(
+        node: slot.spec.body,
+        plugin: slot.plugin,
+        controller: pluginController!,
+        db: db,
+        activeDate: activeDate,
+        baseFontPx: fontPx,
+        onAction: (aid, params) =>
+            (onPluginAction ?? (_, _, _, {String? modalTitle, modalBody}) {})(
+              slot.plugin,
+              aid,
+              params,
+            ),
+      ),
     );
   }
 
@@ -203,6 +239,8 @@ class HomeworkBoard extends StatelessWidget {
   Widget _buildStandardBoard(BuildContext context) {
     final dayMap = db.dayMap(activeDate);
     final activePluginCards = _visiblePluginCards(dayMap.length);
+    final hasCenterSlot =
+        pluginController != null && pluginCenterSlots.isNotEmpty;
     if (dayMap.isEmpty) {
       final emptyCards = activePluginCards
           .where((entry) => entry.card.showWhenEmpty)
@@ -219,6 +257,16 @@ class HomeworkBoard extends StatelessWidget {
           onCopyYesterday: onCopyYesterday,
           onOpenOverview: onOpenOverview,
           extraCards: <Widget>[
+            if (hasCenterSlot)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: _buildCenterShowcaseCard(
+                  context,
+                  compactness: 0.92,
+                  fontPx: (16.0 * previewScale).clamp(13.0, 24.0),
+                  tier: 'relaxed',
+                ),
+              ),
             for (final entry in emptyCards)
               _buildPluginCardWidget(
                 entry,
@@ -235,6 +283,111 @@ class HomeworkBoard extends StatelessWidget {
         final height = constraints.maxHeight;
         final screenScale = ZuoyetieTokens.screenScaleForWidth(width);
         final rawFontPx = 16.0 * screenScale * previewScale;
+        final gutter = ZuoyetieTokens.of(context).pack
+            .number('board', 'gutter', 16);
+
+        // Always-centered showcase card mode (`board.center` slot):
+        // Desktop & wide web viewports symmetrically flank the centered card
+        // with LPT-balanced Left & Right homework columns, automatically
+        // shrinking the center card as homework load grows so nothing clips.
+        if (hasCenterSlot && width >= 920) {
+          final availH = math.max(240.0, height - AppConstants.dockHeight - 38);
+          final centered = BoardLptBalancer.balanceAroundCenter(
+            dayMap: dayMap,
+            subjectOrder: db.allSubjects.map((s) => s.id).toList(),
+            viewportWidth: width,
+            availableHeight: availH,
+            baseFontPx: rawFontPx,
+          );
+          final minEffFont =
+              (centered.totalItems >= 12 && availH < 700) ? 8.6 : 12.0;
+          final effFont = (rawFontPx * centered.autoFitScale).clamp(
+            minEffFont,
+            38.0,
+          );
+          final tightCards = centered.totalItems >= 12 && availH < 700;
+          final centerMaxH = math.max(
+            260.0,
+            availH * centered.centerMaxHeightRatio,
+          );
+          final aiOrder = db.aiOrder[activeDate];
+          final showAi =
+              db.prefs.showAiOrder &&
+              aiOrder != null &&
+              dayMap.length <= 4 &&
+              db.totalCountForDate(activeDate) >= 2 &&
+              centered.autoFitScale >= 0.78;
+          final aiOnRight =
+              centered.rightColumn.length <= centered.leftColumn.length;
+
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(
+              20,
+              8,
+              20,
+              AppConstants.dockHeight + 30,
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                key: const ValueKey('board-content-frame'),
+                constraints: BoxConstraints(maxWidth: centered.maxContentWidth),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Expanded(
+                      flex: centered.sideFlex,
+                      child: centered.leftColumn.isEmpty
+                          ? const SizedBox.shrink()
+                          : _buildColumnCards(
+                              columnIndex: 0,
+                              subjectMetrics: centered.leftColumn,
+                              effectiveFontPx: effFont,
+                              gutter: gutter,
+                              tightCards: tightCards,
+                              themePack: ZuoyetieTokens.of(context).pack,
+                              aiOrder: showAi && !aiOnRight ? aiOrder : null,
+                              compactAiOrder: centered.autoFitScale < 0.85,
+                              pluginCards: const <RegisteredBoardCard>[],
+                            ),
+                    ),
+                    SizedBox(width: gutter),
+                    Expanded(
+                      flex: centered.centerFlex,
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxHeight: centerMaxH),
+                          child: _buildCenterShowcaseCard(
+                            context,
+                            compactness: centered.centerCompactness,
+                            fontPx: effFont,
+                            tier: centered.tier,
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: gutter),
+                    Expanded(
+                      flex: centered.sideFlex,
+                      child: centered.rightColumn.isEmpty && !showAi
+                          ? const SizedBox.shrink()
+                          : _buildColumnCards(
+                              columnIndex: 1,
+                              subjectMetrics: centered.rightColumn,
+                              effectiveFontPx: effFont,
+                              gutter: gutter,
+                              tightCards: tightCards,
+                              themePack: ZuoyetieTokens.of(context).pack,
+                              aiOrder: showAi && aiOnRight ? aiOrder : null,
+                              compactAiOrder: centered.autoFitScale < 0.85,
+                              pluginCards: activePluginCards,
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
 
         final aiOrder = db.aiOrder[activeDate];
         final showAiOrder =
@@ -270,12 +423,10 @@ class HomeworkBoard extends StatelessWidget {
         // Place AI order card in balancer-assigned lightest column
         final aiColIdx =
             layout.aiOrderColumn ?? _findLightestColumn(layout.columns);
-        final gutter = ZuoyetieTokens.of(context).pack
-            .number('board', 'gutter', 16);
 
         // Mobile / narrow viewport: exact same SubjectCard & theme visual language,
         // rendered in a natural-height scrollable single column so phones never clip!
-        if (width < 680) {
+        if (width < 680 || (hasCenterSlot && width < 920)) {
           final mobileFontPx = (15.5 * previewScale).clamp(13.0, 26.0);
           final bottomInset = MediaQuery.paddingOf(context).bottom;
           final orderedSubjects = <BoardCardMetric>[
@@ -299,6 +450,20 @@ class HomeworkBoard extends StatelessWidget {
               AppConstants.dockHeight + bottomInset + 28,
             ),
             children: <Widget>[
+              if (hasCenterSlot) ...<Widget>[
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: _buildCenterShowcaseCard(
+                      context,
+                      compactness: 0.76,
+                      fontPx: mobileFontPx,
+                      tier: 'compact',
+                    ),
+                  ),
+                ),
+                SizedBox(height: gutter * 0.8),
+              ],
               for (final metric in orderedSubjects) ...<Widget>[
                 SubjectCard(
                   subject: db.subject(metric.subjectId)!,
@@ -453,7 +618,22 @@ class HomeworkBoard extends StatelessWidget {
     required AiOrderCache? aiOrder,
     required bool compactAiOrder,
     required List<RegisteredBoardCard> pluginCards,
+    bool tightCards = false,
+    ThemePack? themePack,
   }) {
+    CardStyle resolveStyle(String subjectId) {
+      final raw = db.displayStyle(subjectId) ?? CardStyle.defaultStyle;
+      if (!tightCards) return raw;
+      final themed = (!db.hasManagedCard(subjectId) && themePack != null)
+          ? themePack.styleFor(subjectId, raw)
+          : raw;
+      return themed.compactLayout(
+        maxPadding: 0.70,
+        maxGap: 0.56,
+        maxHeading: 2.0,
+      );
+    }
+
     final entries = <({int flex, Widget child})>[
       for (final metric in subjectMetrics)
         (
@@ -462,8 +642,8 @@ class HomeworkBoard extends StatelessWidget {
             subject: db.subject(metric.subjectId)!,
             items: metric.items,
             fontPx: effectiveFontPx,
-            style: db.displayStyle(metric.subjectId),
-            managedStyle: db.hasManagedCard(metric.subjectId),
+            style: resolveStyle(metric.subjectId),
+            managedStyle: tightCards || db.hasManagedCard(metric.subjectId),
             bgConfig: db.displayBackground(metric.subjectId),
             isHot: hotSubjectId == metric.subjectId,
             showStickers: db.prefs.showCardStickers,
@@ -862,6 +1042,84 @@ class _QuickSubjectTile extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shared subject-card visual frame for `board.center` plugin showcase cards.
+/// Mirrors `DesignedCard`'s exact radius, porcelain fill, border, and soft
+/// floating shadow from the active theme pack, adding only a restrained
+/// champagne-gold & warm-crimson top hairline sheen so it belongs natively
+/// beside the surrounding subject cards.
+class _BoardCenterShowcaseFrame extends StatelessWidget {
+  const _BoardCenterShowcaseFrame({
+    super.key,
+    required this.padding,
+    required this.child,
+  });
+
+  final EdgeInsets padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ZuoyetieTokens.of(context);
+    final style = t.pack.styleFor('', CardStyle.defaultStyle);
+    final base = style.fill == null
+        ? (t.isDark ? const Color(0xff1d2927) : Colors.white)
+        : Color(style.fill!);
+    final radius = BorderRadius.circular(style.radius);
+    final borderWidth = style.border > 0 ? style.border : 1.0;
+
+    return RepaintBoundary(
+      child: Container(
+        decoration: BoxDecoration(
+          color: base,
+          borderRadius: radius,
+          boxShadow: <BoxShadow>[
+            if (style.shadow > 0)
+              BoxShadow(
+                color: Colors.black.withValues(alpha: t.isDark ? 0.25 : 0.055),
+                blurRadius: style.shadow,
+                offset: Offset(0, style.shadow * 0.25),
+              ),
+          ],
+        ),
+        foregroundDecoration: BoxDecoration(
+          borderRadius: radius,
+          border: Border.all(
+            color: t.outlineVariant.withValues(alpha: 0.56),
+            width: borderWidth,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: <Widget>[
+            // Subtle champagne-crimson festive hairline highlight along top edge
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: 2.6,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: <Color>[
+                      Colors.transparent,
+                      const Color(0xFFDFB46C).withValues(alpha: 0.68),
+                      t.primary.withValues(alpha: 0.72),
+                      const Color(0xFFDFB46C).withValues(alpha: 0.68),
+                      Colors.transparent,
+                    ],
+                    stops: const <double>[0.0, 0.22, 0.50, 0.78, 1.0],
+                  ),
+                ),
+              ),
+            ),
+            Padding(padding: padding, child: child),
+          ],
         ),
       ),
     );

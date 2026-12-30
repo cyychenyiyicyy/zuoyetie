@@ -440,6 +440,18 @@ class CardStyle {
     required String? fileName,
   }) => _copy(image: bytes, imageFile: fileName);
 
+  /// Tightens card padding, inter-item gap, and heading height for dense
+  /// short-viewport layouts without altering theme fill, border, or stickers.
+  CardStyle compactLayout({
+    required double maxPadding,
+    required double maxGap,
+    required double maxHeading,
+  }) => _copy(
+    padding: padding < maxPadding ? padding : maxPadding,
+    gap: gap < maxGap ? gap : maxGap,
+    heading: heading < maxHeading ? heading : maxHeading,
+  );
+
   // Convert the old fixed header art only when the studio opens. Marking
   // the old slot invisible prevents deleted stickers reappearing on reopen.
   CardStyle editableTheme(String? theme, {bool replace = false}) {
