@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/theme/frame_pressure.dart';
 import '../../../core/theme/theme_canvas.dart';
 import '../../../domain/entities/extension_scene.dart';
 
@@ -40,10 +41,7 @@ class _SurfaceState extends State<ExtensionSurface>
   late final _Resources resources = _Resources(_fault);
   final repaint = ValueNotifier(0);
   Duration last = Duration.zero;
-  // Measure every ticker callback, including frames skipped by fps/animate.
-  // Dart paint time alone misses raster and compositor stalls.
-  Duration? previousFrame;
-  int sampleFrames = 0, stalledFrames = 0;
+  final pressure = FramePressure();
   bool adaptiveReduce = false;
   Timer? second;
   bool visible = true, enabled = false, reduce = false, failed = false;
@@ -118,8 +116,7 @@ class _SurfaceState extends State<ExtensionSurface>
     second?.cancel();
     ticker.stop();
     last = Duration.zero;
-    previousFrame = null;
-    sampleFrames = stalledFrames = 0;
+    pressure.reset();
     fps = widget.view['fps'] as int? ?? 0;
     if (!enabled || !visible || fps == 0 || failed) return;
     stamp = -1;
@@ -147,20 +144,11 @@ class _SurfaceState extends State<ExtensionSurface>
   bool wasAnimating = false;
   int stamp = -1;
   void _tick(Duration elapsed) {
-    final previous = previousFrame;
-    previousFrame = elapsed;
-    if (previous != null) {
-      if ((elapsed - previous).inMilliseconds >= 85) stalledFrames++;
-      if (++sampleFrames == 20) {
-        if (stalledFrames >= 12) {
-          // Remain on the low-motion path until the contribution remounts.
-          adaptiveReduce = true;
-          _schedule();
-          repaint.value++;
-          return;
-        }
-        sampleFrames = stalledFrames = 0;
-      }
+    if (pressure.sample(elapsed)) {
+      adaptiveReduce = true;
+      _schedule();
+      repaint.value++;
+      return;
     }
     if (failed || (elapsed - last).inMicroseconds < 1000000 / fps - 1000) {
       return;

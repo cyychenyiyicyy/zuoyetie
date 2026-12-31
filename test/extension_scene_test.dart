@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zuoyetie/application/providers/plugin_controller.dart';
+import 'package:zuoyetie/core/theme/app_theme.dart';
+import 'package:zuoyetie/presentation/widgets/board/theme_backdrop.dart';
 import 'package:zuoyetie/data/plugins/plugin_archive.dart';
 import 'package:zuoyetie/data/plugins/plugin_repository.dart';
 import 'package:zuoyetie/domain/entities/extension_scene.dart';
@@ -269,6 +271,40 @@ void main() {
       }
       await tester.tap(find.byType(ExtensionSurface));
       expect(seen, [0, 1]);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'theme animation pauses offstage, resumes and freezes after sustained stalls',
+    (tester) async {
+      final theme = parse(sample(dawn))!.extension!.theme!;
+      final canvas = theme.canvas!;
+      Widget board(bool enabled) => MaterialApp(
+        theme: AppTheme.forPack(theme),
+        home: TickerMode(
+          enabled: enabled,
+          child: ArtSurface(
+            layers: canvas.back,
+            view: canvas.size,
+            bindings: const {},
+          ),
+        ),
+      );
+      await tester.pumpWidget(board(true));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.binding.transientCallbackCount, greaterThan(0));
+      await tester.pumpWidget(board(false));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.binding.transientCallbackCount, 0);
+      await tester.pumpWidget(board(true));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.binding.transientCallbackCount, greaterThan(0));
+      for (var i = 0; i < 23; i++) {
+        await tester.pump(const Duration(milliseconds: 160));
+      }
+      expect(find.byType(ArtSurface), findsOneWidget);
+      expect(tester.binding.transientCallbackCount, 0);
       await tester.pumpWidget(const SizedBox());
     },
   );

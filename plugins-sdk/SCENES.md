@@ -63,4 +63,4 @@ flutter test --no-pub
 flutter build web --no-pub --no-web-resources-cdn --no-wasm-dry-run --target=tool/extension_preview.dart
 ```
 
-原有集控回归依赖 companions/server，检出时带对应子模块。将生成的一个 .ztp 复制为 build/web/example.ztp，将使用当天日期的测试作业数据放在 build/web/fixture.json（结构同 HomeworkDb.days），在 build/web 下仅绑定 127.0.0.1 启动静态服务。预览入口只允许本地访问，使用独立测试数据并自动批准本地样例。请在隔离浏览器上下文打开，勿发布此入口或构建目录。正常发版仍走 lib/web_main.dart。可选环境变量 ZYT_SCENE_FIXTURES 指向含 studio.dawn-2027.bundle.json 与 studio.focus.bundle.json 的服务端测试信封目录，运行 test/extension_scene_test.dart 可额外验证真实签名包落盘及摘要复查。
+原有集控回归依赖 companions/server，检出时带对应子模块。将生成的一个 .ztp 复制为 build/web/example.ztp，将使用当天日期的测试作业数据放在 build/web/fixture.json（结构同 HomeworkDb.days），在 build/web 下仅绑定 127.0.0.1 启动静态服务。预览入口只允许本地访问，使用独立测试数据并自动批准本地样例。请在隔离浏览器上下文打开，勿发布此入口或构建目录。正常发版仍走 lib/web_main.dart。可选环境变量 ZYT_SCENE_FIXTURES 指向含 studio.dawn-2027.bundle.json 与 studio.focus.bundle.json 的服务端测试信封目录，运行 test/extension_scene_test.dart 可额外验证真实签名包落盘及摘要复查。另可设置 ZYT_LEGACY_FIXTURES 指向原版 newyear-2027-dawn.zytheme、newyear-2027-midnight.zytheme、newyear-2027-board-widget.ztp 所在目录，运行 test/extension_legacy_import_test.dart 回放 2.0.11 的旧包。

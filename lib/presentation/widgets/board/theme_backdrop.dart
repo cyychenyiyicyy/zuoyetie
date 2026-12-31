@@ -1,10 +1,11 @@
-import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/theme/frame_pressure.dart';
 import '../../../core/theme/theme_canvas.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 
@@ -128,9 +129,29 @@ class _Batch extends StatefulWidget {
   State<_Batch> createState() => _BatchState();
 }
 
-class _BatchState extends State<_Batch> with WidgetsBindingObserver {
+class _BatchState extends State<_Batch>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final time = ValueNotifier<double>(0);
-  Timer? timer;
+  late final Ticker ticker = createTicker(_tick);
+  final pressure = FramePressure();
+  bool reduced = false;
+  int painted = 0;
+  static const interval = 40000;
+
+  void _tick(Duration elapsed) {
+    if (pressure.sample(elapsed)) {
+      // Freeze the decorative batch. Never keep animating a full-screen
+      // backdrop after the foreground has yielded to compositor pressure.
+      reduced = true;
+      ticker.stop();
+      return;
+    }
+    final step = elapsed.inMicroseconds ~/ interval;
+    if (step <= painted) return;
+    time.value += (step - painted) * .04;
+    painted = step;
+  }
+
   bool visible = true;
   @override
   void initState() {
@@ -147,7 +168,11 @@ class _BatchState extends State<_Batch> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(_Batch oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.animated != widget.animated) sync();
+    if (oldWidget.animated != widget.animated ||
+        oldWidget.layers.firstOrNull != widget.layers.firstOrNull) {
+      reduced = false;
+      sync();
+    }
   }
 
   @override
@@ -162,21 +187,21 @@ class _BatchState extends State<_Batch> with WidgetsBindingObserver {
         visible &&
         TickerMode.valuesOf(context).enabled &&
         !MediaQuery.disableAnimationsOf(context);
-    if (play) {
-      timer ??= Timer.periodic(
-        const Duration(milliseconds: 40),
-        (_) => time.value += .04,
-      );
+    if (play && !reduced) {
+      if (!ticker.isActive) {
+        pressure.reset();
+        painted = 0;
+        ticker.start();
+      }
     } else {
-      timer?.cancel();
-      timer = null;
+      ticker.stop();
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    timer?.cancel();
+    ticker.dispose();
     time.dispose();
     super.dispose();
   }
