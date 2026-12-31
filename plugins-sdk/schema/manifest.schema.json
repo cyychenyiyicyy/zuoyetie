@@ -6,6 +6,23 @@
   "type": "object",
   "required": ["schemaVersion", "id", "name", "version", "permissions"],
   "properties": {
+    "extension": {
+      "type": "object",
+      "required": ["api"],
+      "additionalProperties": false,
+      "properties": {
+        "api": {"const": 1},
+        "priority": {"type": "integer", "minimum": -100, "maximum": 100},
+        "theme": {"type": "object"},
+        "assets": {"type": "object", "maxProperties": 16},
+        "resources": {"type":"object","maxProperties":12},
+        "commands": {"type":"object","maxProperties":32},
+        "vars": {"type": "object"},
+        "data": {"type": "object"},
+        "layout": {"type": "array", "maxItems": 16},
+        "views": {"type": "array", "maxItems": 8}
+      }
+    },
     "schemaVersion": {
       "type": "integer",
       "enum": [1, 2, 3],

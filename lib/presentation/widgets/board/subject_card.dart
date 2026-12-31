@@ -9,6 +9,15 @@ import '../plugins/plugin_extension_host.dart';
 import 'designed_card.dart';
 import '../../../core/theme/zuoyetie_tokens.dart';
 
+/// A board can decorate the native card without changing its measurement.
+class SceneCardScope extends InheritedWidget {
+  const SceneCardScope({super.key, required this.decorate, required super.child});
+  final Widget Function(String id, Widget child) decorate;
+
+  @override
+  bool updateShouldNotify(SceneCardScope oldWidget) => decorate != oldWidget.decorate;
+}
+
 class SubjectCard extends StatelessWidget {
   const SubjectCard({
     super.key,
@@ -68,7 +77,7 @@ class SubjectCard extends StatelessWidget {
       smartAvoidance: smartAvoidance,
       highlightUrgentDue: highlightUrgentDue,
     );
-    return PluginOverrideHost(
+    final card = PluginOverrideHost(
       target: 'subjectCard',
       slotVars: slotVars,
       fallback: LayoutBuilder(
@@ -101,5 +110,8 @@ class SubjectCard extends StatelessWidget {
         },
       ),
     );
+    return context.dependOnInheritedWidgetOfExactType<SceneCardScope>()
+            ?.decorate(subject.id, card) ??
+        card;
   }
 }

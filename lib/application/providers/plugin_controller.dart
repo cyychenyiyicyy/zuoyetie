@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -134,7 +135,7 @@ class PluginRegistryState {
 
   bool isPrivilegedApproved(ZuoyetiePluginManifest plugin) {
     if (plugin.isBuiltin || !plugin.requiresPrivilegedConsent) return true;
-    if (control.isActive) {
+    if (control.isManagedDevice || (control.isActive && plugin.extension == null)) {
       return control.managedPlugins.any(
         (m) =>
             m.id == plugin.id &&
@@ -142,10 +143,11 @@ class PluginRegistryState {
             m.version == plugin.version &&
             m.sha256.isNotEmpty &&
             control.installedManagedPluginShas[m.id] == m.sha256 &&
+            (plugin.extension == null || plugin.verifiedBundle == m.sha256) &&
             plugin.permissions.every(m.permissions.contains),
       );
     }
-    return settingsMap[plugin.id]?['__hostPrivilegedVersion'] == plugin.version;
+    return settingsMap[plugin.id]?['__hostPrivilegedVersion'] == plugin.approvalKey;
   }
 
   bool isBlockedByPolicy(ZuoyetiePluginManifest plugin) =>
@@ -169,6 +171,17 @@ class PluginRegistryState {
       Map<String, dynamic>.unmodifiable(
         storageMap[plugin.id] ?? const <String, dynamic>{},
       );
+
+  List<ZuoyetiePluginManifest> get activeExtensions {
+    final list = enabledPlugins
+        .where((p) => p.extension != null && isPrivilegedApproved(p))
+        .toList();
+    list.sort((a, b) {
+      final rank = b.extension!.priority.compareTo(a.extension!.priority);
+      return rank == 0 ? a.id.compareTo(b.id) : rank;
+    });
+    return list.take(4).toList();
+  }
 
   List<ZuoyetiePluginManifest> get enabledPlugins =>
       plugins.where(isEnabled).toList();
@@ -630,7 +643,7 @@ class PluginController extends Notifier<PluginRegistryState> {
       _writeSetting(
         plugin.id,
         '__hostPrivilegedVersion',
-        allow ? plugin.version : null,
+        allow ? plugin.approvalKey : null,
       );
 
   bool isPrivilegedAllowed(ZuoyetiePluginManifest plugin, HomeworkDb db) {
@@ -794,18 +807,19 @@ class PluginController extends Notifier<PluginRegistryState> {
   }
 
   Future<ZuoyetiePluginManifest?> importFromManifest(
-    String manifestPath,
-  ) async {
+    String manifestPath, {
+    Uint8List? bytes,
+  }) async {
     final repo = ref.read(pluginRepositoryProvider);
     if (!state.allowLocalPlugins) return null;
-    final imported = await repo.importFromManifestFile(
-      manifestPath,
-      reservedIds: {
-        for (final p in kBuiltinPlugins) p.id,
-        if (state.control.isActive)
-          for (final p in state.control.managedPlugins) p.id,
-      },
-    );
+    final reserved = {
+      for (final p in kBuiltinPlugins) p.id,
+      if (state.control.isActive)
+        for (final p in state.control.managedPlugins) p.id,
+    };
+    final imported = bytes == null
+        ? await repo.importFromManifestFile(manifestPath, reservedIds: reserved)
+        : await repo.importBytes(bytes, reserved);
     if (imported == null) return null;
     // A replacement with the same version still requires fresh local consent.
     await approveServices(imported, false);

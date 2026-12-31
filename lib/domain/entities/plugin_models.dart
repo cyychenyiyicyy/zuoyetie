@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'extension_scene.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -1057,6 +1058,8 @@ class ZuoyetiePluginManifest {
     this.sourceDir,
     this.isBuiltin = false,
     this.defaultEnabled = true,
+    this.extension,
+    this.verifiedBundle,
     this.refreshIntervalSec = 0,
   });
 
@@ -1083,6 +1086,9 @@ class ZuoyetiePluginManifest {
   final bool isBuiltin;
   final bool defaultEnabled;
   final int refreshIntervalSec;
+  final ExtensionScene? extension;
+  final String? verifiedBundle;
+  String get approvalKey => extension?.digest ?? version;
 
   String fullPageKey(String pageId) => '$id::$pageId';
   String fullButtonKey(String buttonId) => '$id::$buttonId';
@@ -1104,7 +1110,7 @@ class ZuoyetiePluginManifest {
   /// Sensitive capabilities (data writes, interceptors, UI overrides, custom sync)
   /// require explicit per-version user consent before taking effect.
   List<String> get sensitivePermissions => permissions
-      .where(kSensitivePluginPermissions.contains)
+      .where((p) => extension != null || kSensitivePluginPermissions.contains(p))
       .toList();
 
   bool get requiresPrivilegedConsent => sensitivePermissions.isNotEmpty;
@@ -1117,12 +1123,13 @@ class ZuoyetiePluginManifest {
   static ZuoyetiePluginManifest? tryParseJson(
     String rawJson, {
     String? sourceDir,
+    String? verifiedBundle,
     bool isBuiltin = false,
   }) {
     try {
       final decoded = jsonDecode(rawJson);
       if (decoded is! Map) return null;
-      return fromJson(decoded, sourceDir: sourceDir, isBuiltin: isBuiltin);
+      return fromJson(decoded, sourceDir: sourceDir, isBuiltin: isBuiltin, verifiedBundle: verifiedBundle);
     } catch (_) {
       return null;
     }
@@ -1131,6 +1138,7 @@ class ZuoyetiePluginManifest {
   static ZuoyetiePluginManifest? fromJson(
     dynamic raw, {
     String? sourceDir,
+    String? verifiedBundle,
     bool isBuiltin = false,
   }) {
     if (raw is! Map) return null;
@@ -1349,7 +1357,17 @@ class ZuoyetiePluginManifest {
       syncProviders.add(sp);
     }
 
+    ExtensionScene? extension;
+    if (raw.containsKey('extension')) {
+      try {
+        extension = ExtensionScene.parse(Map<String, dynamic>.from(raw));
+      } catch (_) {
+        return null;
+      }
+    }
     return ZuoyetiePluginManifest(
+      extension: extension,
+      verifiedBundle: verifiedBundle,
       settingsPages: settingsPages,
       backgroundServices: services,
       id: id,
@@ -1379,7 +1397,7 @@ class ZuoyetiePluginManifest {
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-    'schemaVersion': (hooks.isNotEmpty ||
+    'schemaVersion': (extension != null || hooks.isNotEmpty ||
             uiSlots.isNotEmpty ||
             uiOverrides.isNotEmpty ||
             syncProviders.isNotEmpty)
@@ -1412,6 +1430,7 @@ class ZuoyetiePluginManifest {
     if (runtimeScript != null && runtimeScript!.isNotEmpty)
       'runtimeScript': runtimeScript,
     if (refreshIntervalSec > 0) 'refreshIntervalSec': refreshIntervalSec,
+    if (extension != null) 'extension': extension!.source,
     'defaultEnabled': defaultEnabled,
   };
 }

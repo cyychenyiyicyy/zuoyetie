@@ -381,6 +381,13 @@ class _Compiler {
   }
 }
 
+Path scenePath(String data){
+  if (data.length > 512) throw const FormatException('SVG path too long');
+  final proxy = _Proxy();
+  writeSvgPathDataToPath(data, proxy);
+  return proxy.path;
+}
+
 class _Proxy implements PathProxy {
   final path = Path();
   int count = 0;

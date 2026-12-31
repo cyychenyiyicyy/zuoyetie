@@ -1,0 +1,192 @@
+{
+  "schemaVersion": 3,
+  "id": "studio.focus",
+  "name": "松间 · 专注钟",
+  "author": "作业帖",
+  "version": "1.0.0",
+  "description": "点按开始或重置 25 分钟专注，离开后仍保留结束时间。",
+  "permissions": [
+    "ui:slots",
+    "storage:kv"
+  ],
+  "extension": {
+    "api": 1,
+    "vars": {
+      "remain": [
+        "max",
+        0,
+        [
+          "ceil",
+          [
+            "/",
+            [
+              "-",
+              "@kv.end",
+              "@now"
+            ],
+            1000
+          ]
+        ]
+      ]
+    },
+    "views": [
+      {
+        "slot": "before",
+        "size": [
+          620,
+          98
+        ],
+        "fps": 1,
+        "draw": [
+          {
+            "kind": "rect",
+            "x": 2,
+            "y": 2,
+            "w": 616,
+            "h": 94,
+            "fill": "#103D39",
+            "radius": 28
+          },
+          {
+            "kind": "ellipse",
+            "x": 26,
+            "y": 23,
+            "w": 46,
+            "h": 46,
+            "fill": "#A4E2B4"
+          },
+          {
+            "kind": "path",
+            "x": 34,
+            "y": 30,
+            "d": "M 1 15 L 12 26 L 30 5",
+            "fill": "#12493C",
+            "stroke": 4
+          },
+          {
+            "kind": "text",
+            "x": 90,
+            "w": 140,
+            "h": 92,
+            "text": "松间专注",
+            "font": 30,
+            "weight": 700
+          },
+          {
+            "kind": "text",
+            "x": 247,
+            "w": 62,
+            "h": 90,
+            "text": [
+              "if",
+              "@remain",
+              [
+                "format",
+                [
+                  "floor",
+                  [
+                    "/",
+                    "@remain",
+                    60
+                  ]
+                ],
+                2
+              ],
+              "25"
+            ],
+            "font": 48,
+            "weight": 700,
+            "fill": "#CDFFDA"
+          },
+          {
+            "kind": "text",
+            "x": 308,
+            "w": 16,
+            "h": 86,
+            "text": ":",
+            "font": 42,
+            "fill": "#CDFFDA"
+          },
+          {
+            "kind": "text",
+            "x": 323,
+            "w": 62,
+            "h": 90,
+            "text": [
+              "format",
+              [
+                "%",
+                "@remain",
+                60
+              ],
+              2
+            ],
+            "font": 48,
+            "weight": 700,
+            "fill": "#CDFFDA"
+          },
+          {
+            "kind": "rect",
+            "x": 416,
+            "y": 17,
+            "w": 176,
+            "h": 56,
+            "fill": "#CBF49C",
+            "radius": 26
+          },
+          {
+            "kind": "text",
+            "x": 416,
+            "y": 17,
+            "w": 176,
+            "h": 56,
+            "text": [
+              "if",
+              "@remain",
+              "结束专注",
+              "开始专注"
+            ],
+            "fill": "#103D39",
+            "font": 24,
+            "weight": 700
+          },
+          {
+            "kind": "rect",
+            "x": 35,
+            "y": 84,
+            "w": [
+              "*",
+              0.36,
+              "@remain"
+            ],
+            "h": 3,
+            "radius": 1,
+            "fill": "#CBF49C"
+          }
+        ],
+        "taps": [
+          {
+            "box": [
+              0,
+              0,
+              620,
+              98
+            ],
+            "action": "set",
+            "key": "end",
+            "value": [
+              "if",
+              "@remain",
+              0,
+              [
+                "+",
+                "@now",
+                1500000
+              ]
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

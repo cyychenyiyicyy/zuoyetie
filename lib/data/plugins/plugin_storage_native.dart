@@ -52,7 +52,22 @@ Future<List<ZuoyetiePluginManifest>> scanPluginsDirectory(
         raw,
         sourceDir: entity.path,
       );
-      if (parsed != null) out.add(parsed);
+      if (parsed == null) continue;
+      if (parsed.extension != null) {
+        if (name != parsed.id) continue;
+        final meta = File(p.join(entity.path, '.managed-meta.json'));
+        if (await meta.exists()) {
+          final sha = jsonDecode(await meta.readAsString())['bundleSha256'] as String;
+          if (!await verifyManagedPluginIntegrity(pluginsDir, name, sha)) continue;
+          if (raw != await manifestFile.readAsString()) continue;
+          final verified = ZuoyetiePluginManifest.tryParseJson(
+            raw, sourceDir: entity.path, verifiedBundle: sha,
+          );
+          if (verified != null) out.add(verified);
+          continue;
+        }
+      }
+      out.add(parsed);
     } catch (_) {
       // Ignore malformed plugin manifests rather than breaking host startup.
     }
@@ -108,6 +123,7 @@ Future<void> _activate(
   );
   if (installed == null ||
       installed.id != manifest.id ||
+      installed.extension?.digest != manifest.extension?.digest ||
       installed.version != manifest.version) {
     throw const FormatException('插件包清单与实际清单不一致');
   }
@@ -227,6 +243,10 @@ Future<ZuoyetiePluginManifest?> importPluginFromZtpBytes(
     return null;
   }
   final parsed = ZuoyetiePluginManifest.tryParseJson(rawManifest);
+  if (parsed?.extension != null && entries.keys.any((key) =>
+      key != 'manifest.json' && key != 'package-meta.json')) {
+    return null;
+  }
   if (parsed == null ||
       reservedIds.any((e) => e.toLowerCase() == parsed.id.toLowerCase())) {
     return null;
@@ -381,7 +401,11 @@ Future<ZuoyetiePluginManifest?> importPluginFromManifest(
         p.canonicalize(root.path),
       },
     );
-    await _copyDirLimited(srcDir, stageDir, depth: 0, budget: budget);
+    if (parsed.extension != null) {
+      await File(p.join(stageDir.path, 'manifest.json')).writeAsString(raw);
+    } else {
+      await _copyDirLimited(srcDir, stageDir, depth: 0, budget: budget);
+    }
     await _activate(stageDir, targetDir, parsed);
     return ZuoyetiePluginManifest.tryParseJson(raw, sourceDir: targetDir.path);
   } catch (_) {
@@ -484,6 +508,11 @@ Future<ZuoyetiePluginManifest?> installPluginFromBundle(
   await stageDir.create(recursive: true);
   try {
     final rawFiles = bundle['files'];
+    if (parsed.extension != null && rawFiles is Map && rawFiles.keys.any(
+      (key) => key != 'manifest.json' && key != 'package-meta.json',
+    )) {
+      throw const FormatException('扩展资源必须内联');
+    }
     final writtenFiles = <String>[];
     var wroteManifest = false;
 
@@ -517,6 +546,7 @@ Future<ZuoyetiePluginManifest?> installPluginFromBundle(
       // coreBundleJson from LIVE disk file contents against the server-signed SHA-256!
       await File(p.join(stageDir.path, '.managed-meta.json')).writeAsString(
         jsonEncode(<String, dynamic>{
+          'bundleSha256': bundleSha256,
           'id': bundle['id'] ?? parsed.id,
           'version': bundle['version'] ?? parsed.version,
           'hasNodeRuntime': bundle['hasNodeRuntime'] == true,

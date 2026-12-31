@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io';
+import 'stored_zip_web.dart' if (dart.library.io) 'dart:io' show ZLibCodec;
 import 'dart:typed_data';
 
 // Stop while inflating, before a bad directory size can cause excess allocation.

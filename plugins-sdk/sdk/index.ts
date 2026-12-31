@@ -398,7 +398,20 @@ export interface PluginBoardCardSpec {
   modalBody?: PluginUiNode;
 }
 
+export interface ExtensionScene {
+  api: 1;
+  priority?: number;
+  theme?: Record<string, unknown>;
+  assets?: Record<string, string>;
+  resources?: Record<string,string>;
+  commands?: Record<string,{action:string;key?:string;value:unknown}>;
+  vars?: Record<string, unknown>;
+  data?: Record<string, Array<string | number>>;
+  layout?: Array<{min:number;max:number;card:unknown[];stage?:unknown[]}>;
+  views?: Array<{slot:string;size:[number,number];draw:Record<string,unknown>[];[key:string]:unknown}>;
+}
 export interface ZuoyetiePluginManifest {
+  extension?: ExtensionScene;
   schemaVersion: 1 | 2 | 3;
   id: string;
   name: string;

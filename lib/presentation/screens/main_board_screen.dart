@@ -827,6 +827,8 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen>
                                       onOpenRingPicker: _toggleRing,
                                       onCopyYesterday: _copyYesterday,
                                       onOpenOverview: _openOverview,
+                                      registry: pluginState,
+                                      switchView: () => hwCtrl.setMode(BoardMode.checkin),
                                       pluginBoardCards: pluginState.boardCards,
                                       pluginCenterSlots: pluginState
                                           .uiSlotsFor('board.center'),

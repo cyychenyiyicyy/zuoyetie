@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'application/providers/homework_controller.dart';
+import 'application/providers/plugin_controller.dart';
 import 'core/constants/app_constants.dart';
 import 'core/theme/app_theme.dart';
 import 'presentation/screens/main_board_screen.dart';
@@ -54,6 +55,8 @@ class _ZuoyetieAppState extends ConsumerState<ZuoyetieApp> {
     );
 
     final packs = ref.watch(themeLibraryProvider);
+    final skin = ref.watch(pluginControllerProvider.select((state) =>
+      state.activeExtensions.map((p)=>p.extension!.theme).nonNulls.firstOrNull));
     final shouldShowSplash =
         widget.enableSplash && showSplashPref && !_splashDone;
     return MaterialApp(
@@ -63,7 +66,7 @@ class _ZuoyetieAppState extends ConsumerState<ZuoyetieApp> {
       supportedLocales: const <Locale>[Locale('zh', 'CN'), Locale('en', 'US')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: AppTheme.forPack(
-        packs.firstWhere((p) => p.id == themeId, orElse: () => packs.first),
+        skin ?? packs.firstWhere((p) => p.id == themeId, orElse: () => packs.first),
       ),
       builder: (ctx, child) {
         if (!reduceMotion || child == null) {

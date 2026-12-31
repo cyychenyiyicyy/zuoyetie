@@ -53,7 +53,7 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
     if (file == null || !context.mounted) return;
     final imported = await ref
         .read(pluginControllerProvider.notifier)
-        .importFromManifest(file.path);
+        .importFromManifest(file.path, bytes:kIsWeb?await file.readAsBytes():null);
     if (!context.mounted) return;
     if (imported == null) {
       showZuoyetieSnackBar(
@@ -197,7 +197,7 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                         ],
                       ),
                     ),
-                    if (!kIsWeb) ...<Widget>[
+                    ...<Widget>[
                       const SizedBox(width: 12),
                       IconButton.filledTonal(
                         tooltip: '重新扫描插件目录',
@@ -437,7 +437,9 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                       ? (v) => unawaited(ctrl.approveNode(plugin, v))
                       : null,
                   onApprovePrivileged:
-                      !control.isActive &&
+                      (!control.isActive ||
+                          (!control.isManagedDevice &&
+                              allowLocalPlugins && plugin.extension != null)) &&
                           !plugin.isBuiltin &&
                           plugin.requiresPrivilegedConsent
                       ? (v) => unawaited(ctrl.approvePrivileged(plugin, v))
@@ -785,7 +787,7 @@ class _Md3PluginCard extends StatelessWidget {
               subtitle: Text(
                 '含：${plugin.sensitivePermissions.map((p) => kPluginPermissionLabels[p] ?? p).join('、')}',
               ),
-              value: values['__hostPrivilegedVersion'] == plugin.version,
+              value: values['__hostPrivilegedVersion'] == plugin.approvalKey,
               onChanged: onApprovePrivileged,
             ),
           if (enabled && plugin.backgroundServices.isNotEmpty)

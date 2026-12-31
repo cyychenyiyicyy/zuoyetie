@@ -66,7 +66,11 @@ function collectFiles(dir, relPrefix = '', depth = 0) {
   }
 }
 
-collectFiles(srcDir);
+if (manifest.extension) {
+  const raw = Buffer.from(JSON.stringify(manifest));
+  archiveEntries['manifest.json'] = raw;
+  filesSha256['manifest.json'] = crypto.createHash('sha256').update(raw).digest('hex');
+} else collectFiles(srcDir);
 
 let runtimeSource = '';
 let runtimeRel = '';
@@ -96,7 +100,7 @@ archiveEntries['package-meta.json'] = Buffer.from(JSON.stringify(meta, null, 2) 
 
 const safeBase = `${manifest.id.replace(/[^a-z0-9._-]/gi, '_')}-${manifest.version || '1.0.0'}`;
 const ztpPath = path.join(outDir, `${safeBase}.ztp`);
-const ztpBuffer = writeZipBuffer(archiveEntries);
+const ztpBuffer = writeZipBuffer(archiveEntries, { portable: !!manifest.extension });
 fs.writeFileSync(ztpPath, ztpBuffer);
 const ztpSha256 = crypto.createHash('sha256').update(ztpBuffer).digest('hex');
 

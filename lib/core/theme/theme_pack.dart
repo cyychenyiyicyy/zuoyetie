@@ -81,6 +81,8 @@ class ThemePack {
         : jsonEncode(_data),
   );
 
+  static ThemePack fromExtension(Map<String,dynamic> data) => _parse(data, builtIn:false);
+
   static Future<ThemePack> decode(Uint8List bytes) =>
       _decode(bytes, builtIn: false);
   static Future<ThemePack> _decode(

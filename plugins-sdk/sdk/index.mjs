@@ -217,12 +217,15 @@ const SETTING_SET = new Set(SETTING_TYPES);
 const UI_SET = new Set(UI_NODE_TYPES);
 const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
+import { checkExtension } from './extension.mjs';
+
 export function validateManifest(manifest) {
   const errors = [];
   const warnings = [];
   if (!manifest || typeof manifest !== 'object') {
     return { ok: false, errors: ['Manifest must be a JSON object'], warnings };
   }
+  try { checkExtension(manifest); } catch (err) { errors.push(err.message); }
   if (![1, 2, 3].includes(Number(manifest.schemaVersion ?? 1))) {
     errors.push(`Unsupported schemaVersion: ${manifest.schemaVersion}`);
   }
@@ -441,7 +444,7 @@ function zipBudget() {
   };
 }
 
-export function writeZipBuffer(entriesMap) {
+export function writeZipBuffer(entriesMap, { portable = false } = {}) {
   const check = zipBudget();
   const keys = Object.keys(entriesMap).sort();
   const bodyChunks = [];
@@ -454,7 +457,7 @@ export function writeZipBuffer(entriesMap) {
     const nameBuf = Buffer.from(clean, 'utf8');
     const crc = crc32(raw);
     const deflated = zlib.deflateRawSync(raw);
-    const useDeflate = deflated.length < raw.length;
+    const useDeflate = !portable && deflated.length < raw.length;
     const method = useDeflate ? 8 : 0;
     const payload = useDeflate ? deflated : raw;
 

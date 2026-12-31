@@ -1,14 +1,58 @@
 import 'dart:typed_data';
+import 'dart:convert';
+
+import 'package:web/web.dart' as web;
+
+import 'plugin_archive.dart';
+
+import 'package:crypto/crypto.dart';
 
 import '../../domain/entities/plugin_models.dart';
 
+const _prefix = 'zyt.scene.1.';
+const _state = 'zyt.pluginState.1';
+final _memory = <String, String>{};
+void _put(String key, String value) {
+  _memory[key] = value;
+  try {
+    web.window.localStorage.setItem(key, value);
+  } catch (_) {
+    /* Private tab. */
+  }
+}
+
 Future<List<ZuoyetiePluginManifest>> scanPluginsDirectory(
   String pluginsDir,
-) async => const <ZuoyetiePluginManifest>[];
+) async {
+  try {
+    final store = web.window.localStorage;
+    for (var i = 0; i < store.length; i++) {
+      final key = store.key(i);
+      if (key != null && key.startsWith(_prefix)) {
+        _memory.putIfAbsent(key, () => store.getItem(key) ?? '');
+      }
+    }
+  } catch (_) {}
+  final list = <ZuoyetiePluginManifest>[];
+  for (final e in _memory.entries.where((e) => e.key.startsWith(_prefix))) {
+    final parsed = ZuoyetiePluginManifest.tryParseJson(e.value);
+    if (parsed?.extension != null && e.key == _prefix + parsed!.id) {
+      list.add(parsed);
+    }
+  }
+  return list;
+}
 
-Future<String?> readPluginStateJson(String pluginsDir) async => null;
+Future<String?> readPluginStateJson(String pluginsDir) async {
+  try {
+    return _memory[_state] ?? web.window.localStorage.getItem(_state);
+  } catch (_) {
+    return _memory[_state];
+  }
+}
 
-Future<void> writePluginStateJson(String pluginsDir, String content) async {}
+Future<void> writePluginStateJson(String pluginsDir, String content) async =>
+    _put(_state, content);
 
 Future<ZuoyetiePluginManifest?> importPluginFromFile(
   String pluginsDir,
@@ -20,7 +64,37 @@ Future<ZuoyetiePluginManifest?> importPluginFromZtpBytes(
   String pluginsDir,
   Uint8List archiveBytes, {
   Set<String> reservedIds = const {},
-}) async => null;
+}) async {
+  try {
+    if (archiveBytes.length > 3 * 1024 * 1024) return null;
+    final entries = PluginArchive.isZipBytes(archiveBytes)
+        ? PluginArchive.readZip(archiveBytes)
+        : {'manifest.json': archiveBytes};
+    if (entries.keys.any(
+      (k) => k != 'manifest.json' && k != 'package-meta.json',
+    )) {
+      return null;
+    }
+    final bytes = entries['manifest.json']!;
+    if (entries.containsKey('package-meta.json')) {
+      final hash = jsonDecode(
+        utf8.decode(entries['package-meta.json']!),
+      )['filesSha256']['manifest.json'];
+      if (hash != sha256.convert(bytes).toString()) return null;
+    }
+    final raw = utf8.decode(bytes);
+    final plugin = ZuoyetiePluginManifest.tryParseJson(raw);
+    if (plugin == null ||
+        plugin.extension == null ||
+        reservedIds.contains(plugin.id)) {
+      return null;
+    }
+    _put(_prefix + plugin.id, raw);
+    return plugin;
+  } catch (_) {
+    return null;
+  }
+}
 
 Future<Uint8List?> packPluginDirectoryToZtpBytes(String pluginDir) async =>
     null;
@@ -39,7 +113,14 @@ Future<bool> deleteDiskPlugin(
   String pluginsDir,
   String pluginId, {
   String? sourceDir,
-}) async => false;
+}) async {
+  final key = _prefix + pluginId;
+  _memory.remove(key);
+  try {
+    web.window.localStorage.removeItem(key);
+  } catch (_) {}
+  return true;
+}
 
 Future<ZuoyetiePluginManifest?> installPluginFromBundle(
   String pluginsDir,

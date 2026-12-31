@@ -15,6 +15,7 @@ import '../../../domain/entities/homework_db.dart';
 import '../plugins/plugin_board_card.dart';
 import '../plugins/plugin_extension_host.dart';
 import '../plugins/plugin_ui_renderer.dart';
+import '../plugins/extension_board.dart';
 import 'canvas_board.dart';
 import 'theme_backdrop.dart';
 
@@ -37,6 +38,7 @@ class HomeworkBoard extends StatelessWidget {
     this.readOnly = false,
     this.pluginBoardCards = const <RegisteredBoardCard>[],
     this.pluginCenterSlots = const <RegisteredUiSlot>[],
+    this.registry, this.switchView,
     this.pluginController,
     this.onPluginAction,
   });
@@ -53,6 +55,8 @@ class HomeworkBoard extends StatelessWidget {
   final bool readOnly;
   final List<RegisteredBoardCard> pluginBoardCards;
   final List<RegisteredUiSlot> pluginCenterSlots;
+  final PluginRegistryState? registry;
+  final VoidCallback? switchView;
   final PluginController? pluginController;
   final PluginBoardActionCallback? onPluginAction;
 
@@ -112,6 +116,12 @@ class HomeworkBoard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Widget standard(HomeworkBoard current) =>
+        ZuoyetieTokens.of(context).pack.canvas?.placesCards == true
+            ? current._canvas(context)
+            : current._buildStandardBoard(context);
+    final base = standard(this);
+    final extensions = registry?.activeExtensions ?? [];
     return ThemeBackdrop(
       bindings: {
         'date': ZuoyetieDateUtils.formatDisplay(activeDate),
@@ -120,9 +130,39 @@ class HomeworkBoard extends StatelessWidget {
       },
       child: PluginOverrideHost(
         target: 'boardView',
-        fallback: ZuoyetieTokens.of(context).pack.canvas?.placesCards == true
-            ? _canvas(context)
-            : _buildStandardBoard(context),
+        fallback: pluginController == null || !extensions.any(
+          (p) => p.extension!.views.isNotEmpty || p.extension!.layouts.isNotEmpty,
+        ) ? base : Padding(
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, AppConstants.dockHeight + 20),
+          child: ExtensionBoard(
+            registry: registry!,
+            controller: pluginController!,
+            db: db,
+            date: activeDate,
+            scale: previewScale,
+            open: onOpenSubject,
+            hot: hotSubjectId,
+            readOnly: readOnly,
+            switchView: switchView,
+            fallback: base,
+            filtered: (updated, hot) => standard(HomeworkBoard(
+              db: updated,
+              activeDate: activeDate,
+              previewScale: previewScale,
+              onOpenSubject: onOpenSubject,
+              onOpenRingPicker: onOpenRingPicker,
+              onCopyYesterday: onCopyYesterday,
+              onOpenOverview: onOpenOverview,
+              onHideAiOrder: onHideAiOrder,
+              hotSubjectId: hot ?? hotSubjectId,
+              readOnly: readOnly,
+              pluginBoardCards: pluginBoardCards,
+              pluginCenterSlots: pluginCenterSlots,
+              pluginController: pluginController,
+              onPluginAction: onPluginAction,
+            )),
+          ),
+        ),
       ),
     );
   }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import '../../domain/entities/plugin_models.dart';
 import 'plugin_storage_native.dart'
@@ -98,6 +99,9 @@ class PluginRepository {
       return null;
     }
   }
+
+  Future<ZuoyetiePluginManifest?> importBytes(Uint8List bytes,Set<String> reserved) async =>
+    storage_impl.importPluginFromZtpBytes(await pluginsDirProvider(),bytes,reservedIds:reserved);
 
   /// Exports a locally installed plugin directory as a single-file `.ztp` package.
   Future<bool> exportToZtp(String pluginDir, String destZtpPath) =>

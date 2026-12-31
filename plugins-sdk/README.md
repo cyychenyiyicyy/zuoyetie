@@ -1,5 +1,7 @@
 # 作业帖（Zuoyetie）开源插件 SDK v3.0 & 单文件 `.ztp` 插件包
 
+统一扩展 API 1 的创作示例、跨端打包、权限与预览见 [SCENES.md](SCENES.md)。
+
 > **`@zuoyetie/plugin-sdk` v3.0.0（MIT License · 零外部依赖）**
 > 既方便人类开发者用 TypeScript / JSON 快速构建原生 MD3 教室插件并打包为类 ClassIsland `.cipx` 的单文件 **`.ztp` 插件包**，也内建标准 **Agent Skill（`skill/SKILL.md`）**。
 >

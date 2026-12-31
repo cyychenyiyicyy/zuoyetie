@@ -180,6 +180,7 @@ class CentralControlRepository {
     String macAddress = '',
   }) => <String, String>{
     'Authorization': 'Bearer ${config.deviceToken.trim()}',
+    'X-Zyt-Scene': '1',
     'Cache-Control': 'no-store',
     if (machineId.trim().isNotEmpty) 'x-machine-id': machineId.trim(),
     if (macAddress.trim().isNotEmpty) 'x-mac-address': macAddress.trim(),
@@ -389,7 +390,7 @@ class CentralControlRepository {
     final res = await _client
         .post(
           Uri.parse('$base/api/v1/enroll/discover'),
-          headers: const <String, String>{'Content-Type': 'application/json'},
+          headers: const <String, String>{'Content-Type': 'application/json', 'X-Zyt-Scene':'1'},
           body: jsonEncode(<String, String>{'inviteCode': inviteCode.trim()}),
         )
         .timeout(const Duration(seconds: 12));
@@ -419,7 +420,7 @@ class CentralControlRepository {
     final res = await _client
         .post(
           Uri.parse('$base/api/v1/enroll/auto'),
-          headers: const <String, String>{'Content-Type': 'application/json'},
+          headers: const <String, String>{'Content-Type': 'application/json', 'X-Zyt-Scene':'1'},
           body: jsonEncode(<String, dynamic>{
             'inviteCode': inviteCode,
             'deviceName': deviceName,
@@ -469,7 +470,7 @@ class CentralControlRepository {
     final res = await _client
         .post(
           Uri.parse('$base/api/v1/enroll/pair/request'),
-          headers: const <String, String>{'Content-Type': 'application/json'},
+          headers: const <String, String>{'Content-Type': 'application/json', 'X-Zyt-Scene':'1'},
           body: jsonEncode(<String, dynamic>{
             'deviceName': deviceName,
             'platform': platform,
@@ -563,7 +564,7 @@ class CentralControlRepository {
     final res = await _client
         .post(
           Uri.parse('$base/api/v1/enroll/invite'),
-          headers: const <String, String>{'Content-Type': 'application/json'},
+          headers: const <String, String>{'Content-Type': 'application/json', 'X-Zyt-Scene':'1'},
           body: jsonEncode(<String, dynamic>{
             'inviteCode': inviteCode.trim(),
             if (classId != null && classId.isNotEmpty) 'classId': classId,
@@ -618,7 +619,7 @@ class CentralControlRepository {
     final res = await _client
         .post(
           Uri.parse('$base/api/v1/enroll/class'),
-          headers: const <String, String>{'Content-Type': 'application/json'},
+          headers: const <String, String>{'Content-Type': 'application/json', 'X-Zyt-Scene':'1'},
           body: jsonEncode(<String, dynamic>{
             if (classId.trim().isNotEmpty) 'classId': classId.trim(),
             if (cleanCode.isNotEmpty) 'enrollCode': cleanCode,
