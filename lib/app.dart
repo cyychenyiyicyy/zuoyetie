@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mortise/mortise.dart';
 
 import 'application/providers/homework_controller.dart';
+import 'application/providers/mortise_extension_host.dart';
 import 'application/providers/plugin_controller.dart';
 import 'core/constants/app_constants.dart';
 import 'core/theme/app_theme.dart';
@@ -55,8 +57,13 @@ class _ZuoyetieAppState extends ConsumerState<ZuoyetieApp> {
     );
 
     final packs = ref.watch(themeLibraryProvider);
-    final skin = ref.watch(pluginControllerProvider.select((state) =>
-      state.activeExtensions.map((p)=>p.extension!.theme).nonNulls.firstOrNull));
+    final mortiseHost = ref.watch(mortiseHostProvider);
+    final skin = ref.watch(
+      pluginControllerProvider.select(
+        (state) =>
+            state.activeExtensions.map((p) => p.extension!.theme).nonNulls.firstOrNull,
+      ),
+    );
     final shouldShowSplash =
         widget.enableSplash && showSplashPref && !_splashDone;
     return MaterialApp(
@@ -66,7 +73,9 @@ class _ZuoyetieAppState extends ConsumerState<ZuoyetieApp> {
       supportedLocales: const <Locale>[Locale('zh', 'CN'), Locale('en', 'US')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: AppTheme.forPack(
-        skin ?? packs.firstWhere((p) => p.id == themeId, orElse: () => packs.first),
+        mortiseHost.themePack ??
+            skin ??
+            packs.firstWhere((p) => p.id == themeId, orElse: () => packs.first),
       ),
       builder: (ctx, child) {
         if (!reduceMotion || child == null) {
@@ -78,23 +87,26 @@ class _ZuoyetieAppState extends ConsumerState<ZuoyetieApp> {
           child: child,
         );
       },
-      home: Builder(
-        builder: (homeCtx) => Stack(
-          fit: StackFit.expand,
-          children: <Widget>[
-            const MainBoardScreen(),
-            if (widget.overlayBuilder != null) widget.overlayBuilder!(homeCtx),
-            if (shouldShowSplash)
-              ZuoyetieSplashOverlay(
-                isReady: loaded,
-                imageUrl: server.isEmpty
-                    ? ''
-                    : '${server.replaceFirst(RegExp(r'/+$'), '')}/api/v1/public/splash',
-                onFinished: () {
-                  if (mounted) setState(() => _splashDone = true);
-                },
-              ),
-          ],
+      home: MortiseScope(
+        kernel: mortiseHost.kernel,
+        child: Builder(
+          builder: (homeCtx) => Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              const MainBoardScreen(),
+              if (widget.overlayBuilder != null) widget.overlayBuilder!(homeCtx),
+              if (shouldShowSplash)
+                ZuoyetieSplashOverlay(
+                  isReady: loaded,
+                  imageUrl: server.isEmpty
+                      ? ''
+                      : '${server.replaceFirst(RegExp(r'/+$'), '')}/api/v1/public/splash',
+                  onFinished: () {
+                    if (mounted) setState(() => _splashDone = true);
+                  },
+                ),
+            ],
+          ),
         ),
       ),
     );

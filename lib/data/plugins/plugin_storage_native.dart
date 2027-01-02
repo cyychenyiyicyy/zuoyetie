@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:mortise/mortise.dart';
 import 'package:path/path.dart' as p;
 
 import '../../domain/entities/plugin_models.dart';
@@ -44,6 +45,50 @@ Future<List<ZuoyetiePluginManifest>> scanPluginsDirectory(
     if (entity is! Directory) continue;
     final name = p.basename(entity.path);
     if (name.startsWith('.') || name.startsWith('_')) continue;
+    final mortiseFile = File(p.join(entity.path, 'package.mortise'));
+    final managedMortiseB64 = File(p.join(entity.path, 'package.mortise.b64'));
+    if (await mortiseFile.exists() || await managedMortiseB64.exists()) {
+      try {
+        String? verifiedSha;
+        final meta = File(p.join(entity.path, '.managed-meta.json'));
+        if (await meta.exists()) {
+          final sha =
+              jsonDecode(await meta.readAsString())['bundleSha256'] as String;
+          if (!await verifyManagedPluginIntegrity(pluginsDir, name, sha)) {
+            continue;
+          }
+          verifiedSha = sha;
+        }
+        final Uint8List bytes;
+        if (await managedMortiseB64.exists()) {
+          bytes = base64Decode(
+            (await managedMortiseB64.readAsString()).trim(),
+          );
+        } else {
+          bytes = await mortiseFile.readAsBytes();
+        }
+        final pkg = await MortisePackage.parse(bytes);
+        if (pkg.id != name) continue;
+        Map<String, dynamic>? rawManifest;
+        final manifestFile = File(p.join(entity.path, 'manifest.json'));
+        if (await manifestFile.exists()) {
+          final decoded = jsonDecode(await manifestFile.readAsString());
+          if (decoded is Map) rawManifest = Map<String, dynamic>.from(decoded);
+        }
+        out.add(
+          ZuoyetiePluginManifest.fromMortise(
+            pkg,
+            archiveBytes: bytes,
+            sourceDir: entity.path,
+            verifiedBundle: verifiedSha,
+            rawManifest: rawManifest,
+          ),
+        );
+      } catch (_) {
+        // Ignore malformed Mortise packages rather than breaking host startup.
+      }
+      continue;
+    }
     final manifestFile = File(p.join(entity.path, 'manifest.json'));
     if (!await manifestFile.exists()) continue;
     try {
@@ -166,8 +211,9 @@ Future<ZuoyetiePluginManifest?> importPluginFromFile(
   if (await file.length() > PluginArchive.maxArchiveBytes) return null;
   final bytes = await file.readAsBytes();
 
-  // Single-file ZIP package (.ztp / .zytplugin / .zip)
-  if (lower.endsWith('.ztp') ||
+  // Single-file ZIP package (.mortise / .ztp / .zytplugin / .zip)
+  if (lower.endsWith('.mortise') ||
+      lower.endsWith('.ztp') ||
       lower.endsWith('.zytplugin') ||
       lower.endsWith('.zip') ||
       PluginArchive.isZipBytes(bytes)) {
@@ -204,12 +250,20 @@ Future<ZuoyetiePluginManifest?> importPluginFromFile(
   return importPluginFromManifest(pluginsDir, filePath);
 }
 
-/// Extracts and atomically installs a `.ztp` single-file plugin package.
+/// Extracts and atomically installs a `.mortise` or `.ztp` single-file package.
 Future<ZuoyetiePluginManifest?> importPluginFromZtpBytes(
   String pluginsDir,
   Uint8List archiveBytes, {
   Set<String> reservedIds = const {},
 }) async {
+  // Detect native Mortise package first (unambiguous: strict stored ZIP without schemaVersion/extension).
+  final mortiseInstalled = await _tryImportMortiseBytes(
+    pluginsDir,
+    archiveBytes,
+    reservedIds: reservedIds,
+  );
+  if (mortiseInstalled != null) return mortiseInstalled;
+
   final Map<String, Uint8List> entries;
   try {
     entries = PluginArchive.readZip(archiveBytes);
@@ -283,6 +337,72 @@ Future<ZuoyetiePluginManifest?> importPluginFromZtpBytes(
     await _activate(stageDir, targetDir, parsed);
     return ZuoyetiePluginManifest.tryParseJson(
       rawManifest,
+      sourceDir: targetDir.path,
+    );
+  } catch (_) {
+    if (await stageDir.exists()) {
+      try {
+        await stageDir.delete(recursive: true);
+      } catch (_) {}
+    }
+    return null;
+  }
+}
+
+/// Helper to parse and atomically stage a `.mortise` archive on disk.
+Future<ZuoyetiePluginManifest?> _tryImportMortiseBytes(
+  String pluginsDir,
+  Uint8List archiveBytes, {
+  Set<String> reservedIds = const {},
+}) async {
+  final MortisePackage pkg;
+  try {
+    pkg = await MortisePackage.parse(archiveBytes);
+  } catch (_) {
+    return null;
+  }
+  if (reservedIds.any((e) => e.toLowerCase() == pkg.id.toLowerCase())) {
+    return null;
+  }
+  final safeId = _sanitizePluginDirName(pkg.id);
+  if (safeId == null) return null;
+
+  final root = Directory(pluginsDir);
+  if (!await root.exists()) {
+    await root.create(recursive: true);
+  }
+  final targetDir = Directory(p.join(pluginsDir, safeId));
+  if (!_isStrictChildPath(pluginsDir, targetDir.path)) return null;
+
+  final stageDir = Directory(
+    p.join(
+      pluginsDir,
+      '.mortise-$safeId-${DateTime.now().microsecondsSinceEpoch}',
+    ),
+  );
+  await stageDir.create(recursive: true);
+  try {
+    await File(
+      p.join(stageDir.path, 'package.mortise'),
+    ).writeAsBytes(archiveBytes, flush: true);
+    final backup = Directory('${stageDir.path}.old');
+    if (await targetDir.exists()) await targetDir.rename(backup.path);
+    try {
+      await stageDir.rename(targetDir.path);
+    } catch (_) {
+      if (await backup.exists()) await backup.rename(targetDir.path);
+      rethrow;
+    }
+    if (await backup.exists()) {
+      try {
+        await backup.delete(recursive: true);
+      } on FileSystemException {
+        // Ignore locked backup directories; hidden dot-prefixed dirs are skipped.
+      }
+    }
+    return ZuoyetiePluginManifest.fromMortise(
+      pkg,
+      archiveBytes: archiveBytes,
       sourceDir: targetDir.path,
     );
   } catch (_) {
@@ -487,6 +607,97 @@ Future<ZuoyetiePluginManifest?> installPluginFromBundle(
 }) async {
   final rawManifest = bundle['manifest'];
   if (rawManifest is! Map) return null;
+  final rawFiles = bundle['files'];
+
+  // Handle Central Control signed Mortise bundles (`files['package.mortise.b64']`).
+  if (rawManifest['mortise'] is Map &&
+      rawFiles is Map &&
+      rawFiles['package.mortise.b64'] is String) {
+    final mortiseMeta = rawManifest['mortise'] as Map;
+    final expectedDigest = mortiseMeta['digest']?.toString();
+    final Uint8List archiveBytes;
+    final MortisePackage pkg;
+    try {
+      archiveBytes = base64Decode(
+        (rawFiles['package.mortise.b64'] as String).trim(),
+      );
+      pkg = await MortisePackage.parse(
+        archiveBytes,
+        expectedDigest: expectedDigest,
+      );
+    } catch (_) {
+      return null;
+    }
+    final safeId = _sanitizePluginDirName(pkg.id);
+    if (safeId == null) return null;
+    final root = Directory(pluginsDir);
+    if (!await root.exists()) await root.create(recursive: true);
+    final targetDir = Directory(p.join(pluginsDir, safeId));
+    if (!_isStrictChildPath(pluginsDir, targetDir.path)) return null;
+    final stageDir = Directory(
+      p.join(
+        pluginsDir,
+        '.remote-mortise-$safeId-${DateTime.now().microsecondsSinceEpoch}',
+      ),
+    );
+    await stageDir.create(recursive: true);
+    try {
+      final b64Text = rawFiles['package.mortise.b64'] as String;
+      await File(
+        p.join(stageDir.path, 'package.mortise.b64'),
+      ).writeAsString(b64Text, flush: true);
+      final manifestJson = const JsonEncoder.withIndent(
+        '  ',
+      ).convert(rawManifest);
+      await File(
+        p.join(stageDir.path, 'manifest.json'),
+      ).writeAsString(manifestJson, flush: true);
+      if (bundleSha256.isNotEmpty) {
+        await File(p.join(stageDir.path, '.managed-meta.json')).writeAsString(
+          jsonEncode(<String, dynamic>{
+            'bundleSha256': bundleSha256,
+            'id': bundle['id'] ?? pkg.id,
+            'version': bundle['version'] ?? pkg.version.toString(),
+            'hasNodeRuntime': false,
+            'manifest': rawManifest,
+            'fileKeys': <String>['package.mortise.b64', 'manifest.json'],
+            'wroteSynthesizedManifest': true,
+          }),
+          flush: true,
+        );
+      }
+      final backup = Directory('${stageDir.path}.old');
+      if (await targetDir.exists()) await targetDir.rename(backup.path);
+      try {
+        await stageDir.rename(targetDir.path);
+      } catch (_) {
+        if (await backup.exists()) await backup.rename(targetDir.path);
+        rethrow;
+      }
+      if (await backup.exists()) {
+        try {
+          await backup.delete(recursive: true);
+        } on FileSystemException {
+          // Ignore locked backup directories; hidden dot-prefixed dirs are skipped.
+        }
+      }
+      return ZuoyetiePluginManifest.fromMortise(
+        pkg,
+        archiveBytes: archiveBytes,
+        sourceDir: targetDir.path,
+        verifiedBundle: bundleSha256.isNotEmpty ? bundleSha256 : null,
+        rawManifest: Map<String, dynamic>.from(rawManifest),
+      );
+    } catch (_) {
+      if (await stageDir.exists()) {
+        try {
+          await stageDir.delete(recursive: true);
+        } catch (_) {}
+      }
+      return null;
+    }
+  }
+
   final parsed = ZuoyetiePluginManifest.fromJson(rawManifest);
   if (parsed == null) return null;
   final safeId = _sanitizePluginDirName(parsed.id);
@@ -507,7 +718,6 @@ Future<ZuoyetiePluginManifest?> installPluginFromBundle(
   );
   await stageDir.create(recursive: true);
   try {
-    final rawFiles = bundle['files'];
     if (parsed.extension != null && rawFiles is Map && rawFiles.keys.any(
       (key) => key != 'manifest.json' && key != 'package-meta.json',
     )) {

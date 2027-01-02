@@ -135,7 +135,8 @@ class PluginRegistryState {
 
   bool isPrivilegedApproved(ZuoyetiePluginManifest plugin) {
     if (plugin.isBuiltin || !plugin.requiresPrivilegedConsent) return true;
-    if (control.isManagedDevice || (control.isActive && plugin.extension == null)) {
+    final isUnified = plugin.extension != null || plugin.mortise != null;
+    if (control.isManagedDevice || (control.isActive && !isUnified)) {
       return control.managedPlugins.any(
         (m) =>
             m.id == plugin.id &&
@@ -143,7 +144,7 @@ class PluginRegistryState {
             m.version == plugin.version &&
             m.sha256.isNotEmpty &&
             control.installedManagedPluginShas[m.id] == m.sha256 &&
-            (plugin.extension == null || plugin.verifiedBundle == m.sha256) &&
+            (!isUnified || plugin.verifiedBundle == m.sha256) &&
             plugin.permissions.every(m.permissions.contains),
       );
     }
@@ -180,6 +181,14 @@ class PluginRegistryState {
       final rank = b.extension!.priority.compareTo(a.extension!.priority);
       return rank == 0 ? a.id.compareTo(b.id) : rank;
     });
+    return list.take(4).toList();
+  }
+
+  List<ZuoyetiePluginManifest> get activeMortiseExtensions {
+    final list = enabledPlugins
+        .where((p) => p.mortise != null && isPrivilegedApproved(p))
+        .toList();
+    list.sort((a, b) => a.id.compareTo(b.id));
     return list.take(4).toList();
   }
 

@@ -1017,7 +1017,7 @@ void main() {
           6: find.byKey(const ValueKey('update-source-auto')),
           7: find.byKey(const ValueKey('ai-settings-order-toggle')),
           8: find.byKey(const ValueKey('seat-count-input')),
-          9: find.text('TypeScript 插件扩展中心'),
+          9: find.text('powered by mortise'),
           10: find.text('加入学校 / 组织集控中心'),
         };
 

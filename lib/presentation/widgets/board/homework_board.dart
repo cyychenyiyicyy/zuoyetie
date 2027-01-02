@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
+import 'package:mortise/mortise.dart';
 
 import '../../../application/layout/board_lpt_balancer.dart';
 import '../../../application/providers/plugin_controller.dart';
@@ -114,13 +115,52 @@ class HomeworkBoard extends StatelessWidget {
     );
   }
 
+  Widget _withMortiseReadOnlySlots(BuildContext context, Widget board) {
+    final kernel = context
+        .dependOnInheritedWidgetOfExactType<MortiseTheme>()
+        ?.notifier;
+    if (kernel == null) return board;
+    bool hasAny(String name) =>
+        kernel.slots(name, SlotPosition.before).isNotEmpty ||
+        kernel.slots(name, SlotPosition.after).isNotEmpty ||
+        kernel.slots(name, SlotPosition.center).isNotEmpty ||
+        kernel.slots(name, SlotPosition.replace).isNotEmpty;
+    final hasTop = hasAny('board.top');
+    final hasBottom = hasAny('board.bottom');
+    if (!hasTop && !hasBottom) return board;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (hasTop)
+          Padding(
+            key: const ValueKey<String>('mortise-slot-board-top'),
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 4),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 160),
+              child: const MortiseSlot('board.top'),
+            ),
+          ),
+        Expanded(child: board),
+        if (hasBottom)
+          Padding(
+            key: const ValueKey<String>('mortise-slot-board-bottom'),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 160),
+              child: const MortiseSlot('board.bottom'),
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     Widget standard(HomeworkBoard current) =>
         ZuoyetieTokens.of(context).pack.canvas?.placesCards == true
             ? current._canvas(context)
             : current._buildStandardBoard(context);
-    final base = standard(this);
+    final base = _withMortiseReadOnlySlots(context, standard(this));
     final extensions = registry?.activeExtensions ?? [];
     return ThemeBackdrop(
       bindings: {

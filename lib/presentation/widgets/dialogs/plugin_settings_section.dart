@@ -11,19 +11,25 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../application/providers/homework_controller.dart';
+import '../../../application/providers/mortise_extension_host.dart';
 import '../../../application/providers/plugin_controller.dart';
-import '../../../core/theme/zuoyetie_tokens.dart';
 import '../../../domain/entities/central_control_models.dart';
 import '../../../domain/entities/plugin_models.dart';
 import '../../common/zuoyetie_snackbar.dart';
+import '../plugins/mortise_brand_mark.dart';
 
 enum _PluginFilter { all, enabled, disabled }
 
-/// Material Design 3 Plugin Management & Settings Console.
-/// Follows MD3 surface tonal hierarchy, SegmentedButton filtering, clean tonal
-/// cards, semantic capability chips, and collapsible per-plugin settings sheets.
+/// Clean Google Material Design 3 Plugin & Extension Management Page.
+/// Compact top filter/action bar, scannable M3 tonal list cards, inline
+/// authorization & collapsible settings, and pinned bottom-left Mortise mark.
 class PluginSettingsSection extends ConsumerStatefulWidget {
-  const PluginSettingsSection({super.key});
+  const PluginSettingsSection({super.key, this.scrollable = false});
+
+  /// When true (inside [SettingsDialog]), the list scrolls independently while
+  /// the filter/import bar stays at top and the Mortise footer stays pinned at
+  /// bottom-left.
+  final bool scrollable;
 
   @override
   ConsumerState<PluginSettingsSection> createState() =>
@@ -41,8 +47,8 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
     final file = await openFile(
       acceptedTypeGroups: const <XTypeGroup>[
         XTypeGroup(
-          label: '作业帖单文件插件包 (.ztp / .zytplugin)',
-          extensions: <String>['ztp', 'zytplugin', 'zip'],
+          label: '扩展包 (.mortise / .ztp / .zytplugin)',
+          extensions: <String>['mortise', 'ztp', 'zytplugin', 'zip'],
         ),
         XTypeGroup(
           label: '插件清单或旧版 JSON 包 (manifest.json)',
@@ -53,12 +59,15 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
     if (file == null || !context.mounted) return;
     final imported = await ref
         .read(pluginControllerProvider.notifier)
-        .importFromManifest(file.path, bytes:kIsWeb?await file.readAsBytes():null);
+        .importFromManifest(
+          file.path,
+          bytes: kIsWeb ? await file.readAsBytes() : null,
+        );
     if (!context.mounted) return;
     if (imported == null) {
       showZuoyetieSnackBar(
         context,
-        '导入失败：请确认 .ztp 插件包或 manifest.json 格式有效',
+        '导入失败：请确认 .mortise / .ztp 扩展包或 manifest.json 格式有效',
         isError: true,
       );
     } else {
@@ -70,8 +79,8 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
       showZuoyetieSnackBar(
         context,
         needConsent
-            ? '已导入插件「${imported.name}」v${imported.version}（含高级或脚本权限，请在下方确认授权）'
-            : '已导入插件「${imported.name}」v${imported.version}',
+            ? '已导入「${imported.name}」v${imported.version}，请在列表中确认授权后生效'
+            : '已导入「${imported.name}」v${imported.version}',
         icon: Icons.extension_rounded,
       );
     }
@@ -99,18 +108,18 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
     if (!context.mounted) return;
     showZuoyetieSnackBar(
       context,
-      ok ? '已导出单文件插件包：$destPath' : '导出 .ztp 插件包失败',
+      ok ? '已导出插件包：$destPath' : '导出 .ztp 插件包失败',
       isError: !ok,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final t = ZuoyetieTokens.of(context);
     final cs = Theme.of(context).colorScheme;
     final state = ref.watch(pluginControllerProvider);
     final ctrl = ref.read(pluginControllerProvider.notifier);
     final hwState = ref.watch(homeworkControllerProvider);
+    final mortiseHost = ref.watch(mortiseHostProvider);
 
     final filtered = state.plugins.where((plugin) {
       final isOn = state.isEnabled(plugin);
@@ -122,17 +131,6 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
     }).toList();
 
     final enabledCount = state.enabledPlugins.length;
-    final boardCardCount = state.boardCards.length;
-    final settingsPageCount = state.settingsPages.length;
-    final capsuleCount = state.dockCapsules.length;
-    final pageCount = state.dockPages.length;
-    final btnCount = state.dockButtons.length;
-    final overrideCount = state.activeUiOverrides.length;
-    final syncProviderCount = state.syncProviders.length;
-    final hookCount = state.enabledPlugins.fold<int>(
-      0,
-      (sum, p) => sum + p.hooks.length,
-    );
     final control = hwState.db.control;
     final allowLocalPlugins =
         !control.isActive || control.effectivePolicy.allowLocalPlugins;
@@ -140,405 +138,311 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
       for (final d in control.managedPlugins) d.id: d,
     };
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final toolbar = Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 10,
       children: <Widget>[
-        // MD3 Tonal Hero Card
-        Card(
-          elevation: 0,
-          margin: EdgeInsets.zero,
-          color: cs.surfaceContainerHigh,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
+        SegmentedButton<_PluginFilter>(
+          showSelectedIcon: false,
+          style: SegmentedButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           ),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: cs.primaryContainer,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Icon(
-                        Icons.extension_rounded,
-                        size: 26,
-                        color: cs.onPrimaryContainer,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            'TypeScript 插件扩展中心',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                              color: cs.onSurface,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '支持 .ztp 单文件插件包（兼容 manifest.json），开放全界面插槽与组件接管、生命周期拦截钩子、完整数据读写与自定义远程同步引擎。',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: cs.onSurfaceVariant,
-                              height: 1.4,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    ...<Widget>[
-                      const SizedBox(width: 12),
-                      IconButton.filledTonal(
-                        tooltip: '重新扫描插件目录',
-                        onPressed: () async {
-                          await ctrl.reload();
-                          if (context.mounted) {
-                            showZuoyetieSnackBar(context, '已重新扫描插件目录');
-                          }
-                        },
-                        icon: const Icon(Icons.refresh_rounded, size: 20),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.icon(
-                        onPressed: allowLocalPlugins
-                            ? () => _importPlugin(context)
-                            : null,
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                        label: Text(allowLocalPlugins ? '导入插件' : '集控已禁导入'),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 16),
-                // MD3 Tonal Metric Strip
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    _MetricChip(
-                      icon: Icons.check_circle_outline_rounded,
-                      label: '已启用 $enabledCount / ${state.plugins.length}',
-                      bg: cs.primaryContainer.withValues(alpha: 0.65),
-                      fg: cs.onPrimaryContainer,
-                    ),
-                    if (boardCardCount > 0)
-                      _MetricChip(
-                        icon: Icons.dashboard_customize_outlined,
-                        label: '看板卡片 $boardCardCount',
-                        bg: cs.primaryContainer.withValues(alpha: 0.5),
-                        fg: cs.onPrimaryContainer,
-                      ),
-                    if (settingsPageCount > 0)
-                      _MetricChip(
-                        icon: Icons.tune_rounded,
-                        label: '侧栏设置页 $settingsPageCount',
-                        bg: cs.secondaryContainer.withValues(alpha: 0.65),
-                        fg: cs.onSecondaryContainer,
-                      ),
-                    _MetricChip(
-                      icon: Icons.wb_sunny_outlined,
-                      label: '信息胶囊 $capsuleCount',
-                      bg: cs.tertiaryContainer.withValues(alpha: 0.75),
-                      fg: cs.onTertiaryContainer,
-                    ),
-                    _MetricChip(
-                      icon: Icons.view_carousel_outlined,
-                      label: '胶囊页面 $pageCount',
-                      bg: cs.secondaryContainer.withValues(alpha: 0.75),
-                      fg: cs.onSecondaryContainer,
-                    ),
-                    _MetricChip(
-                      icon: Icons.smart_button_rounded,
-                      label: '底栏按钮 $btnCount',
-                      bg: cs.surfaceContainerHighest,
-                      fg: cs.onSurfaceVariant,
-                    ),
-                    if (hookCount > 0)
-                      _MetricChip(
-                        icon: Icons.gpp_good_outlined,
-                        label: '拦截钩子 $hookCount',
-                        bg: cs.tertiaryContainer.withValues(alpha: 0.7),
-                        fg: cs.onTertiaryContainer,
-                      ),
-                    if (overrideCount > 0)
-                      _MetricChip(
-                        icon: Icons.layers_outlined,
-                        label: '界面接管 $overrideCount',
-                        bg: cs.errorContainer.withValues(alpha: 0.7),
-                        fg: cs.onErrorContainer,
-                      ),
-                    if (syncProviderCount > 0)
-                      _MetricChip(
-                        icon: Icons.cloud_sync_outlined,
-                        label: '同步引擎 $syncProviderCount',
-                        bg: cs.primaryContainer.withValues(alpha: 0.7),
-                        fg: cs.onPrimaryContainer,
-                      ),
-                  ],
-                ),
-              ],
+          segments: <ButtonSegment<_PluginFilter>>[
+            ButtonSegment<_PluginFilter>(
+              value: _PluginFilter.all,
+              label: Text('全部 ${state.plugins.length}'),
             ),
-          ),
+            ButtonSegment<_PluginFilter>(
+              value: _PluginFilter.enabled,
+              label: Text('已启用 $enabledCount'),
+            ),
+            ButtonSegment<_PluginFilter>(
+              value: _PluginFilter.disabled,
+              label: Text('未启用 ${state.plugins.length - enabledCount}'),
+            ),
+          ],
+          selected: <_PluginFilter>{_filter},
+          onSelectionChanged: (next) {
+            if (next.isNotEmpty) setState(() => _filter = next.first);
+          },
         ),
-        const SizedBox(height: 16),
-
-        if (state.activeUiOverrides.isNotEmpty) ...<Widget>[
-          Card(
-            elevation: 0,
-            margin: EdgeInsets.zero,
-            color: cs.tertiaryContainer.withValues(alpha: 0.45),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      Icon(
-                        Icons.layers_rounded,
-                        size: 18,
-                        color: cs.onTertiaryContainer,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '当前界面组件自定义接管（${state.activeUiOverrides.length}）',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                          color: cs.onTertiaryContainer,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: <Widget>[
-                      for (final ov in state.activeUiOverrides)
-                        InputChip(
-                          label: Text(
-                            '${kPluginUiOverrideTargetLabels[ov.spec.target] ?? ov.spec.target} ← ${ov.plugin.name}',
-                          ),
-                          onDeleted: control.isActive ? null : () => unawaited(
-                            ctrl.approvePrivileged(ov.plugin, false),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-        ],
-
-        // MD3 Segmented Filter Bar (wraps gracefully on narrow 900px viewports)
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 8,
+        Row(
+          mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            SegmentedButton<_PluginFilter>(
-              showSelectedIcon: false,
-              segments: <ButtonSegment<_PluginFilter>>[
-                ButtonSegment<_PluginFilter>(
-                  value: _PluginFilter.all,
-                  label: Text('全部 (${state.plugins.length})'),
-                ),
-                ButtonSegment<_PluginFilter>(
-                  value: _PluginFilter.enabled,
-                  label: Text('已启用 ($enabledCount)'),
-                ),
-                ButtonSegment<_PluginFilter>(
-                  value: _PluginFilter.disabled,
-                  label: Text('未启用 (${state.plugins.length - enabledCount})'),
-                ),
-              ],
-              selected: <_PluginFilter>{_filter},
-              onSelectionChanged: (next) {
-                if (next.isNotEmpty) setState(() => _filter = next.first);
+            IconButton(
+              tooltip: '重新扫描扩展目录',
+              onPressed: () async {
+                await ctrl.reload();
+                if (context.mounted) {
+                  showZuoyetieSnackBar(context, '已重新扫描扩展目录');
+                }
               },
+              icon: Icon(
+                Icons.refresh_rounded,
+                size: 20,
+                color: cs.onSurfaceVariant,
+              ),
             ),
-            Text(
-              '展开卡片即可调整对应插件设置',
-              style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
+            const SizedBox(width: 6),
+            FilledButton.tonalIcon(
+              key: const ValueKey<String>('plugin-import-btn'),
+              onPressed: allowLocalPlugins
+                  ? () => _importPlugin(context)
+                  : null,
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: Text(allowLocalPlugins ? '导入扩展' : '集控已禁导入'),
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+              ),
             ),
           ],
         ),
-        const SizedBox(height: 14),
-
-        if (filtered.isEmpty)
-          Card(
-            elevation: 0,
-            margin: EdgeInsets.zero,
-            color: cs.surfaceContainerLow,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5)),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 20),
-              child: Column(
-                children: <Widget>[
-                  Icon(
-                    Icons.extension_off_rounded,
-                    size: 36,
-                    color: cs.onSurfaceVariant,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '当前筛选下没有插件',
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          )
-        else
-          for (final plugin in filtered) ...<Widget>[
-            Builder(
-              builder: (_) {
-                final managed = managedById[plugin.id];
-                final isRequiredManaged =
-                    control.isActive &&
-                    managed != null &&
-                    managed.mode == 'required';
-                final blockedByPolicy = state.isBlockedByPolicy(plugin);
-                return _Md3PluginCard(
-                  plugin: plugin,
-                  enabled: state.isEnabled(plugin),
-                  expanded: _expandedIds.contains(plugin.id),
-                  values: state.settingsFor(plugin),
-                  onApproveNode:
-                      !control.isActive &&
-                          plugin.runtimeScript != null &&
-                          plugin.hasPermission('runtime:node')
-                      ? (v) => unawaited(ctrl.approveNode(plugin, v))
-                      : null,
-                  onApprovePrivileged:
-                      (!control.isActive ||
-                          (!control.isManagedDevice &&
-                              allowLocalPlugins && plugin.extension != null)) &&
-                          !plugin.isBuiltin &&
-                          plugin.requiresPrivilegedConsent
-                      ? (v) => unawaited(ctrl.approvePrivileged(plugin, v))
-                      : null,
-                  onExportZtp:
-                      !kIsWeb && !plugin.isBuiltin && plugin.sourceDir != null
-                      ? () => unawaited(_exportPluginZtp(context, plugin))
-                      : null,
-                  isManagedByCentral: control.isActive && managed != null,
-                  toggleLocked: isRequiredManaged || blockedByPolicy,
-                  onToggleExpand: () => setState(() {
-                    if (!_expandedIds.remove(plugin.id)) {
-                      _expandedIds.add(plugin.id);
-                    }
-                  }),
-                  onToggle: (v) {
-                    if (isRequiredManaged || blockedByPolicy) return;
-                    unawaited(ctrl.setPluginEnabled(plugin.id, v));
-                    if (v) setState(() => _expandedIds.add(plugin.id));
-                  },
-                  onUpdateSetting: (k, v) =>
-                      unawaited(ctrl.updatePluginSetting(plugin.id, k, v)),
-                  onRemove:
-                      plugin.isBuiltin ||
-                          !allowLocalPlugins ||
-                          isRequiredManaged
-                      ? null
-                      : () async {
-                          final ok = await ctrl.removePlugin(plugin.id);
-                          if (ok && context.mounted) {
-                            showZuoyetieSnackBar(
-                              context,
-                              '已卸载插件「${plugin.name}」',
-                            );
-                          }
-                        },
-                  onTriggerAction: (actionId) async {
-                    final res = await ctrl.runAction(
-                      plugin: plugin,
-                      actionId: actionId,
-                      db: hwState.db,
-                      activeDate: hwState.activeDate,
-                    );
-                    if ((res.isError || plugin.hasPermission('ui:notify')) &&
-                        res.notice != null &&
-                        context.mounted) {
-                      showZuoyetieSnackBar(
-                        context,
-                        res.notice!,
-                        isError: res.isError,
-                      );
-                    }
-                  },
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-          ],
       ],
     );
-  }
-}
 
-class _MetricChip extends StatelessWidget {
-  const _MetricChip({
-    required this.icon,
-    required this.label,
-    required this.bg,
-    required this.fg,
-  });
+    final listChildren = <Widget>[
+      if (state.activeUiOverrides.isNotEmpty) ...<Widget>[
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: cs.outlineVariant.withValues(alpha: 0.5),
+            ),
+          ),
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
+            children: <Widget>[
+              Icon(Icons.layers_outlined, size: 16, color: cs.onSurfaceVariant),
+              Text(
+                '界面接管',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+              for (final ov in state.activeUiOverrides)
+                InputChip(
+                  visualDensity: VisualDensity.compact,
+                  label: Text(
+                    '${kPluginUiOverrideTargetLabels[ov.spec.target] ?? ov.spec.target} · ${ov.plugin.name}',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  onDeleted: control.isActive
+                      ? null
+                      : () =>
+                            unawaited(ctrl.approvePrivileged(ov.plugin, false)),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+      ],
+      if (filtered.isEmpty)
+        Container(
+          padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 20),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.4)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                Icons.extension_off_outlined,
+                size: 32,
+                color: cs.onSurfaceVariant,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '当前筛选下没有扩展',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: cs.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        )
+      else
+        for (var i = 0; i < filtered.length; i++) ...<Widget>[
+          Builder(
+            builder: (_) {
+              final plugin = filtered[i];
+              final managed = managedById[plugin.id];
+              final isRequiredManaged =
+                  control.isActive &&
+                  managed != null &&
+                  managed.mode == 'required';
+              final blockedByPolicy = state.isBlockedByPolicy(plugin);
+              final isMortiseFaulted = mortiseHost.faultedIds.contains(
+                plugin.id,
+              );
+              return _Md3PluginCard(
+                plugin: plugin,
+                enabled: state.isEnabled(plugin),
+                expanded: _expandedIds.contains(plugin.id),
+                values: state.settingsFor(plugin),
+                isMortiseFaulted: isMortiseFaulted,
+                onApproveNode:
+                    !control.isActive &&
+                        plugin.runtimeScript != null &&
+                        plugin.hasPermission('runtime:node')
+                    ? (v) => unawaited(ctrl.approveNode(plugin, v))
+                    : null,
+                onApprovePrivileged:
+                    (!control.isActive ||
+                            (!control.isManagedDevice &&
+                                allowLocalPlugins &&
+                                (plugin.extension != null ||
+                                    plugin.mortise != null))) &&
+                        !plugin.isBuiltin &&
+                        plugin.requiresPrivilegedConsent
+                    ? (v) => unawaited(ctrl.approvePrivileged(plugin, v))
+                    : null,
+                onExportZtp:
+                    !kIsWeb &&
+                        !plugin.isBuiltin &&
+                        !plugin.isMortise &&
+                        plugin.sourceDir != null
+                    ? () => unawaited(_exportPluginZtp(context, plugin))
+                    : null,
+                isManagedByCentral: control.isActive && managed != null,
+                toggleLocked: isRequiredManaged || blockedByPolicy,
+                onToggleExpand: () => setState(() {
+                  if (!_expandedIds.remove(plugin.id)) {
+                    _expandedIds.add(plugin.id);
+                  }
+                }),
+                onToggle: (v) {
+                  if (isRequiredManaged || blockedByPolicy) return;
+                  unawaited(ctrl.setPluginEnabled(plugin.id, v));
+                  if (v &&
+                      plugin.hasPermission('settings:register') &&
+                      plugin.settings.isNotEmpty) {
+                    setState(() => _expandedIds.add(plugin.id));
+                  }
+                },
+                onUpdateSetting: (k, v) =>
+                    unawaited(ctrl.updatePluginSetting(plugin.id, k, v)),
+                onRemove:
+                    plugin.isBuiltin || !allowLocalPlugins || isRequiredManaged
+                    ? null
+                    : () async {
+                        final ok = await ctrl.removePlugin(plugin.id);
+                        if (ok && context.mounted) {
+                          showZuoyetieSnackBar(
+                            context,
+                            '已卸载「${plugin.name}」',
+                          );
+                        }
+                      },
+                onTriggerAction: (actionId) async {
+                  final res = await ctrl.runAction(
+                    plugin: plugin,
+                    actionId: actionId,
+                    db: hwState.db,
+                    activeDate: hwState.activeDate,
+                  );
+                  if ((res.isError || plugin.hasPermission('ui:notify')) &&
+                      res.notice != null &&
+                      context.mounted) {
+                    showZuoyetieSnackBar(
+                      context,
+                      res.notice!,
+                      isError: res.isError,
+                    );
+                  }
+                },
+              );
+            },
+          ),
+          if (i < filtered.length - 1) const SizedBox(height: 10),
+        ],
+    ];
 
-  final IconData icon;
-  final String label;
-  final Color bg;
-  final Color fg;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
+    final footer = Padding(
+      key: const ValueKey<String>('mortise-powered-by-footer'),
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(icon, size: 15, color: fg),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-              color: fg,
-            ),
+          Divider(
+            height: 1,
+            color: cs.outlineVariant.withValues(alpha: 0.4),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: <Widget>[
+              const MortiseBrandMark(size: 20),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  'powered by mortise',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.15,
+                    color: cs.onSurfaceVariant.withValues(alpha: 0.85),
+                  ),
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '.mortise · .ztp',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: cs.onSurfaceVariant.withValues(alpha: 0.6),
+                ),
+              ),
+            ],
           ),
         ],
       ),
+    );
+
+    if (widget.scrollable) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          toolbar,
+          const SizedBox(height: 12),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 4),
+              children: listChildren,
+            ),
+          ),
+          footer,
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        toolbar,
+        const SizedBox(height: 12),
+        ...listChildren,
+        const SizedBox(height: 8),
+        footer,
+      ],
     );
   }
 }
@@ -553,6 +457,7 @@ class _Md3PluginCard extends StatelessWidget {
     required this.onToggle,
     required this.onUpdateSetting,
     required this.onTriggerAction,
+    this.isMortiseFaulted = false,
     this.onApproveNode,
     this.onApprovePrivileged,
     this.onExportZtp,
@@ -569,6 +474,7 @@ class _Md3PluginCard extends StatelessWidget {
   final ValueChanged<bool> onToggle;
   final void Function(String key, dynamic value) onUpdateSetting;
   final ValueChanged<String> onTriggerAction;
+  final bool isMortiseFaulted;
   final ValueChanged<bool>? onApproveNode;
   final ValueChanged<bool>? onApprovePrivileged;
   final VoidCallback? onExportZtp;
@@ -582,40 +488,49 @@ class _Md3PluginCard extends StatelessWidget {
     final hasSettings =
         plugin.hasPermission('settings:register') && plugin.settings.isNotEmpty;
 
+    final String? originLabel = isManagedByCentral
+        ? (toggleLocked ? '集控托管' : '集控下发')
+        : plugin.isMortise
+        ? (plugin.mortise!.isThemeOnly ? 'Mortise 主题' : 'Mortise')
+        : plugin.extension != null
+        ? '统一场景'
+        : plugin.isBuiltin
+        ? '内置'
+        : null;
+
     return Material(
-      color: enabled ? cs.surfaceContainerLow : cs.surfaceContainer,
+      color: enabled ? cs.surfaceContainerLow : cs.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         side: BorderSide(
           color: enabled
               ? cs.outlineVariant.withValues(alpha: 0.7)
-              : cs.outlineVariant.withValues(alpha: 0.35),
+              : cs.outlineVariant.withValues(alpha: 0.4),
         ),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          // Top header tile
           InkWell(
             onTap: enabled && hasSettings ? onToggleExpand : null,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
+              padding: const EdgeInsets.fromLTRB(16, 13, 12, 13),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: <Widget>[
                   Container(
-                    width: 44,
-                    height: 44,
+                    width: 40,
+                    height: 40,
                     decoration: BoxDecoration(
                       color: enabled
                           ? cs.primaryContainer
                           : cs.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     child: Icon(
                       resolvePluginIcon(plugin.icon),
-                      size: 22,
+                      size: 20,
                       color: enabled
                           ? cs.onPrimaryContainer
                           : cs.onSurfaceVariant,
@@ -632,10 +547,11 @@ class _Md3PluginCard extends StatelessWidget {
                               child: Text(
                                 plugin.name,
                                 style: TextStyle(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w600,
                                   color: cs.onSurface,
                                 ),
+                                maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -643,17 +559,30 @@ class _Md3PluginCard extends StatelessWidget {
                             Text(
                               'v${plugin.version}',
                               style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                                fontSize: 11.5,
                                 color: cs.onSurfaceVariant,
                               ),
                             ),
+                            if (originLabel != null) ...<Widget>[
+                              const SizedBox(width: 8),
+                              _TagPill(
+                                label: originLabel,
+                                bg: plugin.isMortise
+                                    ? cs.primaryContainer.withValues(alpha: 0.7)
+                                    : cs.surfaceContainerHigh,
+                                fg: plugin.isMortise
+                                    ? cs.onPrimaryContainer
+                                    : cs.onSurfaceVariant,
+                              ),
+                            ],
                           ],
                         ),
                         if (plugin.description.isNotEmpty) ...<Widget>[
                           const SizedBox(height: 3),
                           Text(
                             plugin.description,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 12.5,
                               color: cs.onSurfaceVariant,
@@ -661,79 +590,17 @@ class _Md3PluginCard extends StatelessWidget {
                             ),
                           ),
                         ],
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: <Widget>[
-                            if (isManagedByCentral)
-                              _CapabilityPill(
-                                label: toggleLocked ? '集控强制托管' : '集控下发',
-                                bg: cs.primaryContainer,
-                                fg: cs.onPrimaryContainer,
-                              ),
-                            if (plugin.isBuiltin)
-                              _CapabilityPill(
-                                label: '官方内置',
-                                bg: cs.surfaceContainerHighest,
-                                fg: cs.onSurfaceVariant,
-                              ),
-                            if (plugin.boardCards.isNotEmpty)
-                              _CapabilityPill(
-                                label: '${plugin.boardCards.length} 看板卡片',
-                                bg: cs.primaryContainer.withValues(alpha: 0.75),
-                                fg: cs.onPrimaryContainer,
-                              ),
-                            if (plugin.settingsPages.isNotEmpty)
-                              _CapabilityPill(
-                                label: '${plugin.settingsPages.length} 独立设置页',
-                                bg: cs.secondaryContainer,
-                                fg: cs.onSecondaryContainer,
-                              ),
-                            if (plugin.dockCapsules.isNotEmpty)
-                              _CapabilityPill(
-                                label: '${plugin.dockCapsules.length} 信息胶囊',
-                                bg: cs.tertiaryContainer,
-                                fg: cs.onTertiaryContainer,
-                              ),
-                            if (plugin.dockPages.isNotEmpty)
-                              _CapabilityPill(
-                                label: '${plugin.dockPages.length} 胶囊切页',
-                                bg: cs.secondaryContainer,
-                                fg: cs.onSecondaryContainer,
-                              ),
-                            if (plugin.dockButtons.isNotEmpty)
-                              _CapabilityPill(
-                                label: '${plugin.dockButtons.length} 底栏按钮',
-                                bg: cs.primaryContainer.withValues(alpha: 0.7),
-                                fg: cs.onPrimaryContainer,
-                              ),
-                            if (plugin.hooks.isNotEmpty)
-                              _CapabilityPill(
-                                label: '${plugin.hooks.length} 生命周期钩子',
-                                bg: cs.tertiaryContainer,
-                                fg: cs.onTertiaryContainer,
-                              ),
-                            if (plugin.uiSlots.isNotEmpty)
-                              _CapabilityPill(
-                                label: '${plugin.uiSlots.length} 界面插槽',
-                                bg: cs.secondaryContainer,
-                                fg: cs.onSecondaryContainer,
-                              ),
-                            if (plugin.uiOverrides.isNotEmpty)
-                              _CapabilityPill(
-                                label: '${plugin.uiOverrides.length} 组件接管',
-                                bg: cs.errorContainer,
-                                fg: cs.onErrorContainer,
-                              ),
-                            if (plugin.syncProviders.isNotEmpty)
-                              _CapabilityPill(
-                                label: '${plugin.syncProviders.length} 远程同步',
-                                bg: cs.primaryContainer,
-                                fg: cs.onPrimaryContainer,
-                              ),
-                          ],
-                        ),
+                        if (enabled && isMortiseFaulted) ...<Widget>[
+                          const SizedBox(height: 5),
+                          Text(
+                            '运行异常，已安全回退到标准看板',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: cs.error,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -741,29 +608,39 @@ class _Md3PluginCard extends StatelessWidget {
                   if (onExportZtp != null)
                     IconButton(
                       tooltip: '导出 .ztp 插件包',
+                      visualDensity: VisualDensity.compact,
                       onPressed: onExportZtp,
                       icon: Icon(
                         Icons.archive_outlined,
+                        size: 19,
                         color: cs.onSurfaceVariant,
                       ),
                     ),
                   if (onRemove != null)
                     IconButton(
-                      tooltip: '卸载插件',
+                      tooltip: '卸载扩展',
+                      visualDensity: VisualDensity.compact,
                       onPressed: onRemove,
-                      icon: Icon(Icons.delete_outline_rounded, color: cs.error),
+                      icon: Icon(
+                        Icons.delete_outline_rounded,
+                        size: 19,
+                        color: cs.onSurfaceVariant,
+                      ),
                     ),
                   if (enabled && hasSettings)
                     IconButton(
-                      tooltip: expanded ? '收起设置' : '展开设置',
+                      tooltip: expanded ? '收起设置' : '插件设置',
+                      visualDensity: VisualDensity.compact,
                       onPressed: onToggleExpand,
                       icon: Icon(
                         expanded
                             ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded,
-                        color: cs.onSurfaceVariant,
+                            : Icons.tune_rounded,
+                        size: 19,
+                        color: expanded ? cs.primary : cs.onSurfaceVariant,
                       ),
                     ),
+                  const SizedBox(width: 2),
                   Switch(
                     value: enabled,
                     onChanged: toggleLocked ? null : onToggle,
@@ -773,29 +650,52 @@ class _Md3PluginCard extends StatelessWidget {
             ),
           ),
 
-          if (enabled && onApproveNode != null)
+          if (enabled && onApproveNode != null) ...<Widget>[
+            Divider(
+              height: 1,
+              color: cs.outlineVariant.withValues(alpha: 0.35),
+            ),
             SwitchListTile(
-              title: Text('允许此插件 v${plugin.version} 运行 Node'),
-              subtitle: const Text('仅对可信代码开启。脚本可使用本机文件和网络。'),
+              dense: true,
+              title: Text(
+                '允许此插件 v${plugin.version} 运行 Node',
+                style: const TextStyle(fontSize: 13),
+              ),
+              subtitle: const Text(
+                '仅对可信代码开启。脚本可使用本机文件和网络。',
+                style: TextStyle(fontSize: 12),
+              ),
               value: values['__hostNodeVersion'] == plugin.version,
               onChanged: onApproveNode,
             ),
-          if (enabled && onApprovePrivileged != null)
+          ],
+          if (enabled && onApprovePrivileged != null) ...<Widget>[
+            Divider(
+              height: 1,
+              color: cs.outlineVariant.withValues(alpha: 0.35),
+            ),
             SwitchListTile(
               key: ValueKey<String>('plugin-approve-privileged-${plugin.id}'),
-              title: Text('允许此插件 v${plugin.version} 使用高级扩展权限'),
+              dense: true,
+              title: Text(
+                plugin.isMortise
+                    ? '授权运行此 Mortise 扩展 v${plugin.version}'
+                    : '允许此插件 v${plugin.version} 使用高级扩展权限',
+                style: const TextStyle(fontSize: 13),
+              ),
               subtitle: Text(
-                '含：${plugin.sensitivePermissions.map((p) => kPluginPermissionLabels[p] ?? p).join('、')}',
+                '权限：${plugin.sensitivePermissions.map((p) => kPluginPermissionLabels[p] ?? p).join('、')}',
+                style: const TextStyle(fontSize: 12),
               ),
               value: values['__hostPrivilegedVersion'] == plugin.approvalKey,
               onChanged: onApprovePrivileged,
             ),
+          ],
           if (enabled && plugin.backgroundServices.isNotEmpty)
             _ServicesPanel(plugin),
-          // Collapsible MD3 Settings Body
           if (enabled && hasSettings && expanded)
             Material(
-              color: cs.surfaceContainer.withValues(alpha: 0.55),
+              color: cs.surfaceContainer.withValues(alpha: 0.45),
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   border: Border(
@@ -859,12 +759,8 @@ class _Md3PluginCard extends StatelessWidget {
   }
 }
 
-class _CapabilityPill extends StatelessWidget {
-  const _CapabilityPill({
-    required this.label,
-    required this.bg,
-    required this.fg,
-  });
+class _TagPill extends StatelessWidget {
+  const _TagPill({required this.label, required this.bg, required this.fg});
 
   final String label;
   final Color bg;
@@ -873,14 +769,14 @@ class _CapabilityPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(6),
       ),
       child: Text(
         label,
-        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg),
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: fg),
       ),
     );
   }

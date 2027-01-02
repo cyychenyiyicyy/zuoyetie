@@ -342,7 +342,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('TypeScript 插件扩展中心'), findsOneWidget);
+        expect(find.text('powered by mortise'), findsOneWidget);
+        expect(find.text('TypeScript 插件扩展中心'), findsNothing);
         expect(find.text('班级倒计时与值日'), findsOneWidget);
         expect(find.text('今日天气胶囊'), findsOneWidget);
         expect(find.text('倒计时目标名称'), findsOneWidget);

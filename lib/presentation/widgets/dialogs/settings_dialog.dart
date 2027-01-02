@@ -1145,9 +1145,12 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     required RegisteredDockPage? activePluginPage,
     required ZuoyetieTokens t,
   }) {
-    // Card Studio subject list manages its own ListView scrolling
+    // Card Studio subject list & Plugin Settings manage their own ListView scrolling
     if (section == SettingsSection.appearance && subTab == 1) {
       return const SubjectSettings(studio: true, scrollable: true);
+    }
+    if (section == SettingsSection.plugins && activePluginPage == null) {
+      return const PluginSettingsSection(scrollable: true);
     }
 
     return SingleChildScrollView(

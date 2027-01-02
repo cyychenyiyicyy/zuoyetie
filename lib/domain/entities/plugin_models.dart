@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'extension_scene.dart';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:mortise/mortise.dart';
 
 /// Complete catalog of Zuoyetie Plugin v3 permissions with human-readable Chinese labels.
 /// Every capability is explicitly opt-in (empty permissions deny all; `*` is never accepted).
@@ -36,6 +38,14 @@ const Map<String, String> kPluginPermissionLabels = <String, String>{
   'theme:read': '读取当前主题与集控学校信息',
   'theme:write': '切换界面主题、字号缩放与修改卡片样式',
   'runtime:node': '运行本地 TypeScript/Node.js 脚本（集控下需管理员显式放行）',
+  'script': '在隔离 QuickJS 沙箱中运行扩展脚本',
+  'ui:overlay': '显示浮层提示与背景装饰',
+  'ui:route': '注册扩展子页面与路由',
+  'ui:layout': '自定义看板卡片排布',
+  'ui:motion': '启用扩展动效与过渡动画',
+  'host:read': '只读作业帖看板概况（日期、科目与数量）',
+  'host:command': '调用宿主声明的安全命令',
+  'net:fetch': '受控 HTTPS 域名访问',
 };
 
 /// Permissions that mutate host data, intercept user actions, replace built-in UI,
@@ -1034,6 +1044,21 @@ class PluginServiceSpec {
 }
 
 /// Complete plugin manifest loaded from built-in specs, `<dataDir>/plugins/`, or Central Control.
+/// Immutable metadata linking a unified plugin entry to a verified Mortise package.
+class MortiseExtensionMeta {
+  const MortiseExtensionMeta({
+    required this.package,
+    required this.archiveBytes,
+  });
+
+  final MortisePackage package;
+  final Uint8List archiveBytes;
+
+  String get digest => package.digest;
+  bool get hasScript => package.source != null;
+  bool get isThemeOnly => package.source == null && package.theme.isNotEmpty;
+}
+
 class ZuoyetiePluginManifest {
   const ZuoyetiePluginManifest({
     required this.id,
@@ -1059,6 +1084,7 @@ class ZuoyetiePluginManifest {
     this.isBuiltin = false,
     this.defaultEnabled = true,
     this.extension,
+    this.mortise,
     this.verifiedBundle,
     this.refreshIntervalSec = 0,
   });
@@ -1087,8 +1113,47 @@ class ZuoyetiePluginManifest {
   final bool defaultEnabled;
   final int refreshIntervalSec;
   final ExtensionScene? extension;
+  final MortiseExtensionMeta? mortise;
   final String? verifiedBundle;
-  String get approvalKey => extension?.digest ?? version;
+
+  bool get isMortise => mortise != null;
+  String get approvalKey => mortise?.digest ?? extension?.digest ?? version;
+
+  factory ZuoyetiePluginManifest.fromMortise(
+    MortisePackage package, {
+    required Uint8List archiveBytes,
+    String? sourceDir,
+    String? verifiedBundle,
+    Map<String, dynamic>? rawManifest,
+  }) {
+    final themeTitle = package.theme['title']?.toString().trim() ?? '';
+    final manifestName = rawManifest?['name']?.toString().trim() ?? '';
+    final displayName = themeTitle.isNotEmpty
+        ? themeTitle
+        : (manifestName.isNotEmpty ? manifestName : package.id);
+    final manifestDesc = rawManifest?['description']?.toString().trim() ?? '';
+    final desc = manifestDesc.isNotEmpty
+        ? manifestDesc
+        : (package.source == null
+              ? 'Mortise 纯主题扩展包'
+              : 'Mortise 跨平台脚本与界面扩展包');
+    return ZuoyetiePluginManifest(
+      id: package.id,
+      name: displayName,
+      version: package.version.toString(),
+      author: (rawManifest?['author'] ?? 'Mortise').toString().trim(),
+      description: desc,
+      icon: package.source == null ? 'palette' : 'extension',
+      permissions: List<String>.unmodifiable(package.grants),
+      sourceDir: sourceDir,
+      verifiedBundle: verifiedBundle,
+      defaultEnabled: true,
+      mortise: MortiseExtensionMeta(
+        package: package,
+        archiveBytes: archiveBytes,
+      ),
+    );
+  }
 
   String fullPageKey(String pageId) => '$id::$pageId';
   String fullButtonKey(String buttonId) => '$id::$buttonId';
@@ -1110,7 +1175,12 @@ class ZuoyetiePluginManifest {
   /// Sensitive capabilities (data writes, interceptors, UI overrides, custom sync)
   /// require explicit per-version user consent before taking effect.
   List<String> get sensitivePermissions => permissions
-      .where((p) => extension != null || kSensitivePluginPermissions.contains(p))
+      .where(
+        (p) =>
+            mortise != null ||
+            extension != null ||
+            kSensitivePluginPermissions.contains(p),
+      )
       .toList();
 
   bool get requiresPrivilegedConsent => sensitivePermissions.isNotEmpty;
