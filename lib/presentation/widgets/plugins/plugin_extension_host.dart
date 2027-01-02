@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mortise/mortise.dart';
 
 import '../../../application/providers/homework_controller.dart';
 import '../../../application/providers/plugin_controller.dart';
@@ -296,17 +297,28 @@ class _ScopedPluginSlotHost extends ConsumerWidget {
     final entries = ref.watch(
       pluginControllerProvider.select((s) => s.uiSlotsFor(slot)),
     );
-    if (entries.isEmpty) return const SizedBox.shrink();
+    final kernel = context
+        .dependOnInheritedWidgetOfExactType<MortiseTheme>()
+        ?.notifier;
+    final mortiseViews = kernel == null
+        ? const <MortiseView>[]
+        : <MortiseView>[
+            ...kernel.slots(slot, SlotPosition.before),
+            ...kernel.slots(slot, SlotPosition.center),
+            ...kernel.slots(slot, SlotPosition.after),
+            ...kernel.slots(slot, SlotPosition.replace),
+          ];
+    if (entries.isEmpty && mortiseViews.isEmpty) return const SizedBox.shrink();
     final hwState = ref.watch(homeworkControllerProvider);
     final pluginCtrl = ref.read(pluginControllerProvider.notifier);
 
-    final children = <Widget>[
-      for (var i = 0; i < entries.length; i++) ...<Widget>[
+    final rawWidgets = <Widget>[
+      for (final entry in entries)
         KeyedSubtree(
-          key: ValueKey<String>('plugin-slot-${entries[i].slotKey}'),
+          key: ValueKey<String>('plugin-slot-${entry.slotKey}'),
           child: PluginUiRenderer(
-            node: entries[i].spec.body,
-            plugin: entries[i].plugin,
+            node: entry.spec.body,
+            plugin: entry.plugin,
             controller: pluginCtrl,
             db: hwState.db,
             activeDate: hwState.activeDate,
@@ -315,12 +327,12 @@ class _ScopedPluginSlotHost extends ConsumerWidget {
               dispatchPluginExtensionAction(
                 context,
                 ref,
-                plugin: entries[i].plugin,
+                plugin: entry.plugin,
                 actionId: aid,
                 params: <String, dynamic>{
                   ...params,
                   'slotVars': pluginCtrl.visibleSlotVars(
-                    entries[i].plugin,
+                    entry.plugin,
                     slotVars,
                   ),
                 },
@@ -328,7 +340,17 @@ class _ScopedPluginSlotHost extends ConsumerWidget {
             ),
           ),
         ),
-        if (i < entries.length - 1)
+      for (final view in mortiseViews)
+        KeyedSubtree(
+          key: ValueKey<String>('mortise-slot-$slot-${view.owner.id}-${view.key}'),
+          child: MortiseNode(view),
+        ),
+    ];
+
+    final children = <Widget>[
+      for (var i = 0; i < rawWidgets.length; i++) ...<Widget>[
+        rawWidgets[i],
+        if (i < rawWidgets.length - 1)
           axis == Axis.horizontal
               ? SizedBox(width: spacing)
               : SizedBox(height: spacing),
@@ -391,6 +413,37 @@ class _ScopedPluginOverrideHost extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final kernel = context
+        .dependOnInheritedWidgetOfExactType<MortiseTheme>()
+        ?.notifier;
+    if (kernel != null) {
+      final mortiseOverrides = kernel.slots(
+        'override.$target',
+        SlotPosition.replace,
+      );
+      if (mortiseOverrides.isNotEmpty) {
+        final view = mortiseOverrides.first;
+        final allowed = ref.watch(
+          pluginControllerProvider.select((s) {
+            final plugin = s.plugins
+                .where((p) => p.id == view.owner.id)
+                .firstOrNull;
+            return plugin != null &&
+                plugin.hasPermission('ui:override') &&
+                s.isEnabled(plugin) &&
+                s.isPrivilegedApproved(plugin);
+          }),
+        );
+        if (allowed) {
+          return KeyedSubtree(
+            key: ValueKey<String>(
+              'mortise-override-$target-${view.owner.id}-${view.key}',
+            ),
+            child: MortiseNode(view),
+          );
+        }
+      }
+    }
     final override = ref.watch(
       pluginControllerProvider.select((s) => s.uiOverrideFor(target)),
     );

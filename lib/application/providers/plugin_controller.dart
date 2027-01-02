@@ -168,10 +168,14 @@ class PluginRegistryState {
         ...?settingsMap[plugin.id],
       };
 
-  Map<String, dynamic> storageFor(ZuoyetiePluginManifest plugin) =>
-      Map<String, dynamic>.unmodifiable(
-        storageMap[plugin.id] ?? const <String, dynamic>{},
-      );
+  Map<String, dynamic> storageFor(ZuoyetiePluginManifest plugin) {
+    final raw = storageMap[plugin.id];
+    if (raw == null || raw.isEmpty) return const <String, dynamic>{};
+    return Map<String, dynamic>.unmodifiable(<String, dynamic>{
+      for (final e in raw.entries)
+        if (!e.key.startsWith('__host')) e.key: e.value,
+    });
+  }
 
   List<ZuoyetiePluginManifest> get activeExtensions {
     final list = enabledPlugins
@@ -197,7 +201,8 @@ class PluginRegistryState {
 
   List<RegisteredDockPage> get settingsPages => [
     for (final plugin in enabledPlugins)
-      if (plugin.hasPermission('settings:register'))
+      if ((!plugin.isMortise || isPrivilegedApproved(plugin)) &&
+          plugin.hasPermission('settings:register'))
         for (final page in plugin.settingsPages)
           RegisteredDockPage(
             plugin: plugin,
@@ -208,7 +213,8 @@ class PluginRegistryState {
 
   List<RegisteredDockPage> get dockPages => <RegisteredDockPage>[
     for (final plugin in enabledPlugins)
-      if (plugin.hasPermission('dock:page'))
+      if ((!plugin.isMortise || isPrivilegedApproved(plugin)) &&
+          plugin.hasPermission('dock:page'))
         for (final page in plugin.dockPages)
           RegisteredDockPage(
             plugin: plugin,
@@ -228,7 +234,8 @@ class PluginRegistryState {
 
   List<RegisteredDockButton> get dockButtons => <RegisteredDockButton>[
     for (final plugin in enabledPlugins)
-      if (plugin.hasPermission('dock:button') &&
+      if ((!plugin.isMortise || isPrivilegedApproved(plugin)) &&
+          plugin.hasPermission('dock:button') &&
           settingsFor(plugin)['enableBanner'] != false)
         for (final btn in plugin.dockButtons)
           RegisteredDockButton(
@@ -240,7 +247,8 @@ class PluginRegistryState {
 
   List<RegisteredDockCapsule> get dockCapsules => <RegisteredDockCapsule>[
     for (final plugin in enabledPlugins)
-      if (plugin.hasPermission('dock:capsule'))
+      if ((!plugin.isMortise || isPrivilegedApproved(plugin)) &&
+          plugin.hasPermission('dock:capsule'))
         for (final cap in plugin.dockCapsules)
           RegisteredDockCapsule(
             plugin: plugin,
@@ -252,7 +260,10 @@ class PluginRegistryState {
   List<RegisteredBoardCard> get boardCards {
     final out = <RegisteredBoardCard>[];
     for (final plugin in enabledPlugins) {
-      if (!plugin.hasPermission('board:widget')) continue;
+      if ((plugin.isMortise && !isPrivilegedApproved(plugin)) ||
+          !plugin.hasPermission('board:widget')) {
+        continue;
+      }
       final seen = <String>{};
       var perPlugin = 0;
       for (final card in plugin.boardCards) {
@@ -290,7 +301,10 @@ class PluginRegistryState {
   List<RegisteredUiSlot> uiSlotsFor(String slotName) {
     final out = <RegisteredUiSlot>[];
     for (final plugin in enabledPlugins) {
-      if (!plugin.hasPermission('ui:slots')) continue;
+      if ((plugin.isMortise && !isPrivilegedApproved(plugin)) ||
+          !plugin.hasPermission('ui:slots')) {
+        continue;
+      }
       final seen = <String>{};
       for (final slot in plugin.uiSlots) {
         final key = plugin.fullSlotKey(slot.id);
@@ -446,6 +460,30 @@ class PluginController extends Notifier<PluginRegistryState> {
     Map<String, dynamic>,
   )?
   serviceCommand;
+
+  // Registered by MortiseHostController to dispatch actions, hooks, and sync
+  // operations into active Mortise QuickJS-NG isolates without circular deps.
+  Future<PluginActionResult?> Function(
+    ZuoyetiePluginManifest plugin,
+    String actionId,
+    Map<String, dynamic> payload,
+  )?
+  mortiseActionRunner;
+
+  Future<PluginActionResult?> Function(
+    ZuoyetiePluginManifest plugin,
+    PluginHookSpec hook,
+    String event,
+    Map<String, dynamic> payload,
+  )?
+  mortiseHookRunner;
+
+  void Function(
+    ZuoyetiePluginManifest plugin,
+    String event,
+    Map<String, dynamic> payload,
+  )?
+  mortiseAfterHookEmitter;
 
   final Set<String> _dirtyEnabledIds = <String>{};
   final Map<String, Set<String>> _dirtySettingKeys = <String, Set<String>>{};
@@ -627,10 +665,96 @@ class PluginController extends Notifier<PluginRegistryState> {
       enabledMap: nextEnabled,
       clearActivePage: clearActive,
     );
+    if (!enabled) {
+      clearDynamicStateForPlugin(pluginId);
+    }
     if (state.loaded) {
       await _persist();
     }
   }
+
+  /// Clears runtime-injected pages, board cards, slots, and overrides owned by
+  /// [pluginId] so disabling or revoking consent restores the standard UI immediately.
+  void clearDynamicStateForPlugin(String pluginId) {
+    final prefix = '$pluginId::';
+    final hasAny =
+        state.dynamicPageBodies.keys.any((k) => k.startsWith(prefix)) ||
+        state.dynamicBoardCards.keys.any((k) => k.startsWith(prefix)) ||
+        state.dynamicUiSlots.keys.any((k) => k.startsWith(prefix)) ||
+        state.dynamicUiOverrides.keys.any((k) => k.startsWith(prefix));
+    if (!hasAny) return;
+    final activeKey = state.activePageKey;
+    state = state.copyWith(
+      dynamicPageBodies: Map<String, PluginUiNode>.from(
+        state.dynamicPageBodies,
+      )..removeWhere((k, _) => k.startsWith(prefix)),
+      dynamicBoardCards: Map<String, PluginBoardCardSpec?>.from(
+        state.dynamicBoardCards,
+      )..removeWhere((k, _) => k.startsWith(prefix)),
+      dynamicUiSlots: Map<String, PluginUiSlotSpec?>.from(state.dynamicUiSlots)
+        ..removeWhere((k, _) => k.startsWith(prefix)),
+      dynamicUiOverrides: Map<String, PluginUiOverrideSpec?>.from(
+        state.dynamicUiOverrides,
+      )..removeWhere((k, _) => k.startsWith(prefix)),
+      clearActivePage: activeKey != null && activeKey.startsWith(prefix),
+    );
+  }
+
+  /// Reads an internal storage value (e.g. Mortise durable KV record) without
+  /// exposing `__host*` keys to template interpolation or plugin payloads.
+  dynamic readInternalStorage(String pluginId, String key) =>
+      state.storageMap[pluginId]?[key];
+
+  /// Persists an internal storage record and mirrors plain KV values for templates.
+  Future<void> writeMortiseKvStore(
+    String pluginId,
+    String? recordJson, {
+    Map<String, dynamic>? kvValues,
+  }) async {
+    final dirty = _dirtyStorageKeys.putIfAbsent(pluginId, () => <String>{});
+    final nextStorage = <String, Map<String, dynamic>>{
+      for (final e in state.storageMap.entries)
+        e.key: Map<String, dynamic>.from(e.value),
+    };
+    if (recordJson == null) {
+      final existing = nextStorage.remove(pluginId);
+      if (existing != null) dirty.addAll(existing.keys);
+    } else {
+      final current = nextStorage.putIfAbsent(
+        pluginId,
+        () => <String, dynamic>{},
+      );
+      current['__hostMortiseStore'] = recordJson;
+      dirty.add('__hostMortiseStore');
+      if (kvValues != null) {
+        final oldKeys = current.keys
+            .where((k) => !k.startsWith('__host'))
+            .toList();
+        for (final k in oldKeys) {
+          if (!kvValues.containsKey(k)) {
+            current.remove(k);
+            dirty.add(k);
+          }
+        }
+        for (final e in kvValues.entries) {
+          if (e.key.startsWith('__host')) continue;
+          current[e.key] = e.value;
+          dirty.add(e.key);
+        }
+      }
+    }
+    state = state.copyWith(storageMap: nextStorage);
+    if (state.loaded) {
+      await _persist();
+    }
+  }
+
+  /// Applies a validated [PluginActionResult] emitted by a Mortise host command.
+  Future<PluginActionResult> applyMortiseActionResult(
+    ZuoyetiePluginManifest plugin,
+    PluginActionResult result,
+    String activeDate,
+  ) => _applyActionSideEffects(plugin, result, activeDate);
 
   Future<void> approveServices(ZuoyetiePluginManifest plugin, bool allow) =>
       _writeSetting(
@@ -648,12 +772,16 @@ class PluginController extends Notifier<PluginRegistryState> {
 
   /// Explicit per-version local consent for sensitive v3 capabilities
   /// (data writes, interceptor hooks, UI component overrides, custom sync engines).
-  Future<void> approvePrivileged(ZuoyetiePluginManifest plugin, bool allow) =>
-      _writeSetting(
-        plugin.id,
-        '__hostPrivilegedVersion',
-        allow ? plugin.approvalKey : null,
-      );
+  Future<void> approvePrivileged(ZuoyetiePluginManifest plugin, bool allow) async {
+    await _writeSetting(
+      plugin.id,
+      '__hostPrivilegedVersion',
+      allow ? plugin.approvalKey : null,
+    );
+    if (!allow) {
+      clearDynamicStateForPlugin(plugin.id);
+    }
+  }
 
   bool isPrivilegedAllowed(ZuoyetiePluginManifest plugin, HomeworkDb db) {
     return state.isEnabled(plugin) &&
@@ -1132,12 +1260,16 @@ class PluginController extends Notifier<PluginRegistryState> {
     for (final entry in candidates) {
       final plugin = entry.plugin;
       final hook = entry.hook;
-      if (plugin.runtimeScript == null || plugin.runtimeScript!.isEmpty) {
+      final isMortiseHook = plugin.isMortise && plugin.mortise!.hasScript;
+      if (!isMortiseHook &&
+          (plugin.runtimeScript == null || plugin.runtimeScript!.isEmpty)) {
         continue;
       }
       if (!_canRun(plugin) ||
           !isPrivilegedAllowed(plugin, db) ||
-          nodeDenial(plugin, ref.read(homeworkControllerProvider).db) != null) {
+          (!isMortiseHook &&
+              nodeDenial(plugin, ref.read(homeworkControllerProvider).db) !=
+                  null)) {
         continue;
       }
       final runtimePayload = runtimePayloadFor(
@@ -1150,16 +1282,25 @@ class PluginController extends Notifier<PluginRegistryState> {
           'data': currentPayload,
         },
       );
-      final res = await repo.invokeExternalRuntime(
-        plugin: plugin,
-        actionId: 'hook:$event',
-        hookEvent: event,
-        payload: runtimePayload,
-        timeoutMs: hook.timeoutMs,
-      );
+      final PluginActionResult? res;
+      if (isMortiseHook) {
+        final runner = mortiseHookRunner;
+        if (runner == null) continue;
+        res = await runner(plugin, hook, event, runtimePayload);
+      } else {
+        res = await repo.invokeExternalRuntime(
+          plugin: plugin,
+          actionId: 'hook:$event',
+          hookEvent: event,
+          payload: runtimePayload,
+          timeoutMs: hook.timeoutMs,
+        );
+      }
       if (!_canRun(plugin) ||
           !isPrivilegedAllowed(plugin, db) ||
-          nodeDenial(plugin, ref.read(homeworkControllerProvider).db) != null) {
+          (!isMortiseHook &&
+              nodeDenial(plugin, ref.read(homeworkControllerProvider).db) !=
+                  null)) {
         continue;
       }
       if (res == null || (res.isError && res.allow != false)) {
@@ -1233,6 +1374,23 @@ class PluginController extends Notifier<PluginRegistryState> {
       final matching = plugin.hooks
           .where((h) => !h.isBefore && h.event == event)
           .toList();
+      final isMortiseListener = plugin.isMortise && plugin.mortise!.hasScript;
+      if (isMortiseListener) {
+        if (!isPrivilegedAllowed(plugin, db)) continue;
+        final emitter = mortiseAfterHookEmitter;
+        if (emitter == null) continue;
+        final runtimePayload = runtimePayloadFor(
+          plugin,
+          db,
+          activeDate,
+          <String, dynamic>{
+            'hookEvent': event,
+            'data': payload,
+          },
+        );
+        emitter(plugin, event, runtimePayload);
+        continue;
+      }
       if (matching.isEmpty) continue;
       if (plugin.runtimeScript == null || plugin.runtimeScript!.isEmpty) {
         continue;
@@ -1282,9 +1440,11 @@ class PluginController extends Notifier<PluginRegistryState> {
         notice: '请先在插件设置中授予此插件自定义同步权限',
       );
     }
+    final hasExecutableRuntime =
+        (plugin.runtimeScript != null && plugin.runtimeScript!.isNotEmpty) ||
+        (plugin.isMortise && plugin.mortise!.hasScript);
     if (!const {'test', 'push', 'pull'}.contains(operation) ||
-        plugin.runtimeScript == null ||
-        plugin.runtimeScript!.isEmpty ||
+        !hasExecutableRuntime ||
         (operation == 'push' && !plugin.hasPermission('homework:read')) ||
         (operation == 'pull' &&
             (!plugin.hasPermission('homework:write') ||
@@ -1447,6 +1607,27 @@ class PluginController extends Notifier<PluginRegistryState> {
         return const PluginActionResult(isError: true, notice: '服务管理器未启动');
       }
       return send(plugin, params);
+    }
+    if (plugin.isMortise && plugin.mortise!.hasScript) {
+      if (!isPrivilegedAllowed(plugin, db)) {
+        return const PluginActionResult(
+          notice: '请先在插件设置中授权运行此 Mortise 扩展',
+          isError: true,
+        );
+      }
+      final runner = mortiseActionRunner;
+      if (runner != null) {
+        final runtimePayload = runtimePayloadFor(
+          plugin,
+          db,
+          activeDate,
+          params,
+        );
+        final handled = await runner(plugin, actionId, runtimePayload);
+        if (handled != null) {
+          return _applyActionSideEffects(plugin, handled, activeDate);
+        }
+      }
     }
     final repo = ref.read(pluginRepositoryProvider);
     if (plugin.runtimeScript != null && plugin.runtimeScript!.isNotEmpty) {
@@ -1617,12 +1798,14 @@ class PluginController extends Notifier<PluginRegistryState> {
     String activeDate,
   ) async {
     if (result.isError) return result;
+    final db = ref.read(homeworkControllerProvider).db;
     if (!_canRun(plugin) ||
-        nodeDenial(plugin, ref.read(homeworkControllerProvider).db) != null ||
+        (plugin.isMortise
+            ? !isPrivilegedAllowed(plugin, db)
+            : nodeDenial(plugin, db) != null) ||
         result.syncResult?['ok'] == false) {
       return const PluginActionResult(isError: true, notice: '插件操作失败或授权已撤销');
     }
-    final db = ref.read(homeworkControllerProvider).db;
     final privOk = isPrivilegedAllowed(plugin, db);
     if (((result.addHomework != null || result.homeworkMutations.isNotEmpty) &&
             (!privOk ||

@@ -402,14 +402,6 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                   ),
                 ),
               ),
-              const Spacer(),
-              Text(
-                '.mortise · .ztp',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: cs.onSurfaceVariant.withValues(alpha: 0.6),
-                ),
-              ),
             ],
           ),
         ],

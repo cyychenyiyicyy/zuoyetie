@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import '../../core/theme/theme_pack.dart';
 import 'extension_scene.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -1049,14 +1050,19 @@ class MortiseExtensionMeta {
   const MortiseExtensionMeta({
     required this.package,
     required this.archiveBytes,
+    this.themePack,
+    this.hasDescriptor = false,
   });
 
   final MortisePackage package;
   final Uint8List archiveBytes;
+  final ThemePack? themePack;
+  final bool hasDescriptor;
 
   String get digest => package.digest;
   bool get hasScript => package.source != null;
-  bool get isThemeOnly => package.source == null && package.theme.isNotEmpty;
+  bool get isThemeOnly =>
+      package.source == null && (package.theme.isNotEmpty || themePack != null);
 }
 
 class ZuoyetiePluginManifest {
@@ -1126,31 +1132,135 @@ class ZuoyetiePluginManifest {
     String? verifiedBundle,
     Map<String, dynamic>? rawManifest,
   }) {
-    final themeTitle = package.theme['title']?.toString().trim() ?? '';
+    ThemePack? parsedThemePack;
+    final themeAssetBytes = package.assets['assets/theme.json'];
+    if (themeAssetBytes != null && package.grants.contains('theme:write')) {
+      try {
+        final decoded = jsonDecode(utf8.decode(themeAssetBytes));
+        if (decoded is Map) {
+          parsedThemePack = ThemePack.fromExtension(
+            Map<String, dynamic>.from(decoded),
+          );
+        }
+      } catch (_) {
+        parsedThemePack = null;
+      }
+    }
+
+    Map<String, dynamic>? descriptor;
+    final descriptorBytes = package.assets['assets/zuoyetie.json'];
+    if (descriptorBytes != null) {
+      final decoded = jsonDecode(utf8.decode(descriptorBytes));
+      if (decoded is! Map) {
+        throw const FormatException('assets/zuoyetie.json must be a JSON object');
+      }
+      descriptor = Map<String, dynamic>.from(decoded);
+    }
+
+    final mergedPerms = <String>[...package.grants];
+    if (descriptor != null && descriptor['permissions'] is List) {
+      for (final rawPerm in descriptor['permissions'] as List) {
+        final perm = rawPerm.toString().trim();
+        if (perm == 'runtime:node') {
+          throw const FormatException(
+            'Mortise extensions cannot request runtime:node',
+          );
+        }
+        if (perm.isEmpty || !kPluginPermissionLabels.containsKey(perm)) {
+          throw FormatException('Unsupported Zuoyetie permission: $perm');
+        }
+        if (!mergedPerms.contains(perm)) mergedPerms.add(perm);
+      }
+    }
+
+    ZuoyetiePluginManifest? parsedSurfaces;
+    if (descriptor != null) {
+      final synthetic = <String, dynamic>{
+        ...descriptor,
+        'id': package.id,
+        'name': (descriptor['name'] ?? package.id).toString(),
+        'version': package.version.toString(),
+        'permissions': mergedPerms,
+      };
+      synthetic.remove('runtimeScript');
+      synthetic.remove('backgroundServices');
+      synthetic.remove('extension');
+      parsedSurfaces = ZuoyetiePluginManifest.fromJson(
+        synthetic,
+        sourceDir: sourceDir,
+        verifiedBundle: verifiedBundle,
+      );
+      if (parsedSurfaces == null) {
+        throw const FormatException(
+          'Invalid declarative extension surfaces in assets/zuoyetie.json',
+        );
+      }
+    }
+
+    final descriptorName = descriptor?['name']?.toString().trim() ?? '';
+    final themeTitle =
+        parsedThemePack?.name.trim() ??
+        package.theme['title']?.toString().trim() ??
+        '';
     final manifestName = rawManifest?['name']?.toString().trim() ?? '';
-    final displayName = themeTitle.isNotEmpty
-        ? themeTitle
-        : (manifestName.isNotEmpty ? manifestName : package.id);
+    final displayName = descriptorName.isNotEmpty
+        ? descriptorName
+        : (themeTitle.isNotEmpty
+              ? themeTitle
+              : (manifestName.isNotEmpty ? manifestName : package.id));
+    final descriptorDesc = descriptor?['description']?.toString().trim() ?? '';
     final manifestDesc = rawManifest?['description']?.toString().trim() ?? '';
-    final desc = manifestDesc.isNotEmpty
-        ? manifestDesc
-        : (package.source == null
-              ? 'Mortise 纯主题扩展包'
-              : 'Mortise 跨平台脚本与界面扩展包');
+    final desc = descriptorDesc.isNotEmpty
+        ? descriptorDesc
+        : (manifestDesc.isNotEmpty
+              ? manifestDesc
+              : (package.source == null
+                    ? 'Mortise 纯主题扩展包'
+                    : 'Mortise 跨平台脚本与界面扩展包'));
+    final author = (descriptor?['author'] ??
+            rawManifest?['author'] ??
+            (parsedThemePack?.author.isNotEmpty == true
+                ? parsedThemePack!.author
+                : 'Mortise'))
+        .toString()
+        .trim();
+    final icon = (descriptor?['icon'] ??
+            rawManifest?['icon'] ??
+            (package.source == null ? 'palette' : 'extension'))
+        .toString()
+        .trim();
+
     return ZuoyetiePluginManifest(
       id: package.id,
       name: displayName,
       version: package.version.toString(),
-      author: (rawManifest?['author'] ?? 'Mortise').toString().trim(),
+      author: author.isEmpty ? 'Mortise' : author,
       description: desc,
-      icon: package.source == null ? 'palette' : 'extension',
-      permissions: List<String>.unmodifiable(package.grants),
+      icon: icon.isEmpty ? 'extension' : icon,
+      permissions: List<String>.unmodifiable(mergedPerms),
+      settingsPages: parsedSurfaces?.settingsPages ?? const [],
+      dockPages: parsedSurfaces?.dockPages ?? const <PluginDockPageSpec>[],
+      dockButtons:
+          parsedSurfaces?.dockButtons ?? const <PluginDockButtonSpec>[],
+      dockCapsules:
+          parsedSurfaces?.dockCapsules ?? const <PluginDockCapsuleSpec>[],
+      boardCards: parsedSurfaces?.boardCards ?? const <PluginBoardCardSpec>[],
+      hooks: parsedSurfaces?.hooks ?? const <PluginHookSpec>[],
+      uiSlots: parsedSurfaces?.uiSlots ?? const <PluginUiSlotSpec>[],
+      uiOverrides:
+          parsedSurfaces?.uiOverrides ?? const <PluginUiOverrideSpec>[],
+      syncProviders:
+          parsedSurfaces?.syncProviders ?? const <PluginSyncProviderSpec>[],
+      settings: parsedSurfaces?.settings ?? const <PluginSettingSpec>[],
       sourceDir: sourceDir,
       verifiedBundle: verifiedBundle,
-      defaultEnabled: true,
+      defaultEnabled: parsedSurfaces?.defaultEnabled ?? true,
+      refreshIntervalSec: parsedSurfaces?.refreshIntervalSec ?? 0,
       mortise: MortiseExtensionMeta(
         package: package,
         archiveBytes: archiveBytes,
+        themePack: parsedThemePack,
+        hasDescriptor: descriptor != null,
       ),
     );
   }

@@ -22,6 +22,7 @@ import 'package:zuoyetie/presentation/widgets/board/homework_board.dart';
 import 'package:zuoyetie/presentation/widgets/dialogs/plugin_settings_section.dart';
 import 'package:zuoyetie/presentation/widgets/dialogs/settings_dialog.dart';
 import 'package:zuoyetie/presentation/widgets/plugins/mortise_brand_mark.dart';
+import 'package:zuoyetie/presentation/widgets/plugins/plugin_extension_host.dart';
 
 class _MemHomeworkRepo implements HomeworkRepository {
   _MemHomeworkRepo(this.dirPath, [HomeworkDb? initial])
@@ -413,6 +414,8 @@ void main() {
           expect(find.text('导入扩展'), findsOneWidget);
           expect(find.byType(MortiseBrandMark), findsOneWidget);
           expect(find.text('powered by mortise'), findsOneWidget);
+          expect(find.text('.mortise · .ztp'), findsNothing);
+          expect(find.text('ZYP.MORTISE'), findsNothing);
 
           // Verify bottom-left alignment of Mortise brand footer inside the dialog workspace.
           final footerRect = tester.getRect(
@@ -426,4 +429,711 @@ void main() {
       );
     }
   }
+
+  test('Mortise full ZTP/ZYP capability bridge: permissions, KV, fetch allowlist, mutations, hooks, sync & revocation', () async {
+    final dir = await Directory.systemTemp.createTemp('zyt_mortise_caps_');
+    addTearDown(() => dir.delete(recursive: true));
+    final pluginsDir = '${dir.path}/plugins';
+    final repo = PluginRepository(pluginsDirProvider: () async => pluginsDir);
+
+    // 1. Reject Mortise package trying to claim runtime:node in assets/zuoyetie.json
+    final forbiddenNodeZip = _buildMortiseZip({
+      'manifest.json': jsonEncode({
+        'id': 'mortise.bad-node',
+        'version': '0.1.1',
+        'main': 'main.js',
+        'permissions': ['script'],
+        'assets': ['assets/zuoyetie.json'],
+      }),
+      'main.js': 'export default async () => {}\n',
+      'assets/zuoyetie.json': jsonEncode({
+        'name': '非法 Node 声明',
+        'permissions': ['runtime:node'],
+      }),
+    });
+    final rejectedImport = await repo.importBytes(forbiddenNodeZip, const {});
+    expect(rejectedImport, isNull);
+
+    // 2. Full-capability Mortise package with assets/zuoyetie.json + assets/theme.json
+    final fullZip = _buildMortiseZip({
+      'manifest.json': jsonEncode({
+        'id': 'mortise.full-bridge',
+        'version': '0.1.1',
+        'main': 'main.js',
+        'permissions': [
+          'script',
+          'theme:write',
+          'storage:kv',
+          'net:fetch',
+          'ui:slots',
+          'host:read',
+          'host:command',
+        ],
+        'domains': ['allowed.example.com'],
+        'assets': ['assets/zuoyetie.json', 'assets/theme.json'],
+      }),
+      'assets/zuoyetie.json': jsonEncode({
+        'name': '全能力桥接测试',
+        'author': '测试作者',
+        'description': '覆盖读写、钩子、同步、存储、网络与槽位',
+        'icon': 'star',
+        'permissions': [
+          'homework:read',
+          'homework:write',
+          'subjects:read',
+          'checkin:read',
+          'checkin:write',
+          'settings:register',
+          'settings:read',
+          'ui:notify',
+          'ui:override',
+          'clipboard:write',
+          'hooks:listen',
+          'hooks:intercept',
+          'sync:provider',
+          'theme:read',
+          'dock:page',
+          'board:widget',
+        ],
+        'settings': [
+          {
+            'key': 'greeting',
+            'type': 'text',
+            'label': '问候语',
+            'defaultValue': '你好 Mortise',
+          },
+        ],
+        'hooks': [
+          {
+            'id': 'guard-hw',
+            'event': 'homework.beforeAdd',
+            'mode': 'before',
+            'priority': 80,
+          },
+          {
+            'id': 'watch-hw',
+            'event': 'homework.afterAdd',
+            'mode': 'after',
+          },
+        ],
+        'syncProviders': [
+          {
+            'id': 'custom-cloud',
+            'name': 'Mortise 测试同步源',
+            'testAction': 'sync.test',
+            'pushAction': 'sync.push',
+            'pullAction': 'sync.pull',
+          },
+        ],
+      }),
+      'assets/theme.json': jsonEncode({
+        'schema': 1,
+        'id': 'mortise-rich-theme',
+        'name': '全能力主题',
+        'base': 'light',
+        'colors': {
+          'surface': '#FFF9F4',
+          'primary': '#AB2839',
+          'onSurface': '#382425',
+        },
+      }),
+      'main.js': """
+        export default async ({ host, kv, events, slots, fetch, h }) => {
+          await host.command('zuoyetie.registerHandlers', {
+            actions: ['runProbe', 'sync.test', 'sync.push', 'sync.pull'],
+            hooks: ['homework.beforeAdd'],
+          });
+          await slots.add('titleBar.trailing', 'center', h('Text', { text: 'M-TITLE-BADGE' }));
+          await slots.add('override.boardEmpty', 'replace', h('Text', { text: 'M-CUSTOM-EMPTY' }));
+
+          events.on('zuoyetie:hook:after:mortise.full-bridge', async (ev) => {
+            await kv.set('lastAfterEvent', ev.event);
+          });
+
+          events.on('zuoyetie:request:mortise.full-bridge', async (req) => {
+            if (req.kind === 'hook:before' && req.event === 'homework.beforeAdd') {
+              const book = req.payload?.params?.data?.book || '';
+              if (book === 'FORBIDDEN') {
+                await host.command('zuoyetie.reply', {
+                  requestId: req.requestId,
+                  result: { allow: false, rejectTitle: 'Mortise 拦截', rejectMessage: '禁止添加违禁书目' },
+                });
+                return;
+              }
+              await host.command('zuoyetie.reply', {
+                requestId: req.requestId,
+                result: { allow: true },
+              });
+              return;
+            }
+            if (req.kind === 'action' && req.actionId === 'runProbe') {
+              const hw = await host.read('homework');
+              const ck = await host.read('checkin');
+              const ctx = await host.read('context');
+              const settings = await host.read('settings');
+              await kv.set('probeGreeting', settings.greeting);
+              const kvVal = await kv.get('probeGreeting');
+              await host.command('clipboard.write', 'CLIP:' + kvVal);
+              await host.command('ui.notify', '探测成功');
+              await host.command('homework.add', { subjectId: 'math', book: 'Mortise作业本', detail: 'P1-3' });
+              await host.command('checkin.mutate', { op: 'toggleLeave', seat: 5 });
+              const allowedRes = await fetch('https://allowed.example.com/ping');
+              let blockedFetchFailed = false;
+              try {
+                await fetch('https://evil.example.org/steal');
+              } catch (_) {
+                blockedFetchFailed = true;
+              }
+              await host.command('zuoyetie.reply', {
+                requestId: req.requestId,
+                result: {
+                  notice: 'OK:' + Object.keys(hw).length + ':' + ck.seatCount + ':' + ctx.theme + ':' + allowedRes.status + ':' + blockedFetchFailed,
+                },
+              });
+              return;
+            }
+            if (req.kind === 'action' && req.actionId === 'sync.test') {
+              await host.command('zuoyetie.reply', {
+                requestId: req.requestId,
+                result: { notice: 'Mortise 同步连通', syncResult: { ok: true } },
+              });
+              return;
+            }
+            if (req.kind === 'action' && req.actionId === 'sync.pull') {
+              await host.command('zuoyetie.reply', {
+                requestId: req.requestId,
+                result: {
+                  notice: '已拉取',
+                  syncResult: {
+                    ok: true,
+                    days: {
+                      '2027-01-02': {
+                        english: [
+                          { id: 'sync-1', book: '英语同步卷', detail: 'Unit 1', due: '明早', ts: 1700000100 },
+                        ],
+                      },
+                    },
+                  },
+                },
+              });
+            }
+          });
+        };
+      """,
+    });
+
+    final imported = await repo.importBytes(fullZip, const {});
+    expect(imported, isNotNull);
+    expect(imported!.name, '全能力桥接测试');
+    expect(imported.mortise!.themePack?.name, '全能力主题');
+    expect(imported.syncProviders.length, 1);
+    expect(imported.hooks.length, 2);
+
+    String? copiedText;
+    final notices = <String>[];
+    final fetchedUrls = <String>[];
+    final hwRepo = _MemHomeworkRepo(dir.path);
+
+    final container = ProviderContainer(
+      overrides: [
+        homeworkRepositoryProvider.overrideWithValue(hwRepo),
+        pluginRepositoryProvider.overrideWithValue(repo),
+        mortiseClipboardWriterProvider.overrideWithValue((t) async {
+          copiedText = t;
+        }),
+        mortiseFetchProvider.overrideWithValue((uri) async {
+          fetchedUrls.add(uri.toString());
+          return (status: 200, body: '{"pong":true}');
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(homeworkControllerProvider.notifier).reloadLocalFromDisk();
+    container.read(homeworkControllerProvider.notifier).setDate('2027-01-02');
+    await container.read(pluginControllerProvider.notifier).reload();
+    container.read(mortiseHostProvider);
+    final noticeSub = container
+        .read(mortiseHostProvider.notifier)
+        .notices
+        .listen(notices.add);
+    addTearDown(noticeSub.cancel);
+    await container.read(mortiseHostProvider.notifier).waitForSync();
+
+    // Unapproved: theme, syncProviders, and runtime must stay inactive.
+    expect(container.read(mortiseHostProvider).themePack, isNull);
+    expect(container.read(pluginControllerProvider).syncProviders, isEmpty);
+
+    // Approve digest -> full ThemePack + QuickJS isolate activate.
+    final plugin = container
+        .read(pluginControllerProvider)
+        .plugins
+        .firstWhere((p) => p.id == 'mortise.full-bridge');
+    await container
+        .read(pluginControllerProvider.notifier)
+        .approvePrivileged(plugin, true);
+    await container.read(mortiseHostProvider.notifier).waitForSync();
+
+    expect(container.read(mortiseHostProvider).themePack?.name, '全能力主题');
+    expect(container.read(pluginControllerProvider).syncProviders.length, 1);
+
+    // Execute probe action across read/KV/clipboard/notify/homework:write/checkin:write/net:fetch allowlist.
+    final probeRes = await container
+        .read(pluginControllerProvider.notifier)
+        .runAction(
+          plugin: plugin,
+          actionId: 'runProbe',
+          db: container.read(homeworkControllerProvider).db,
+          activeDate: '2027-01-02',
+        );
+    expect(probeRes.isError, isFalse, reason: probeRes.notice);
+    expect(probeRes.notice, contains(':200:true'));
+    expect(copiedText, 'CLIP:你好 Mortise');
+    expect(fetchedUrls, ['https://allowed.example.com/ping']);
+    expect(notices.any((m) => m.contains('探测成功')), isTrue);
+    expect(
+      container
+          .read(homeworkControllerProvider)
+          .db
+          .dayMap('2027-01-02')['math']
+          ?.any((it) => it.book == 'Mortise作业本'),
+      isTrue,
+    );
+    expect(
+      container
+          .read(homeworkControllerProvider)
+          .db
+          .checkin
+          .recordFor('2027-01-02')
+          .leaveSeats,
+      contains(5),
+    );
+    expect(
+      container.read(pluginControllerProvider).storageFor(plugin)['probeGreeting'],
+      '你好 Mortise',
+    );
+
+    // Verify before* interceptor hook rejects FORBIDDEN and allows normal book.
+    final rejectedHook = await container
+        .read(pluginControllerProvider.notifier)
+        .runBeforeHook(
+          event: 'homework.beforeAdd',
+          payload: const {'book': 'FORBIDDEN'},
+          db: container.read(homeworkControllerProvider).db,
+          activeDate: '2027-01-02',
+        );
+    expect(rejectedHook.allow, isFalse);
+    expect(rejectedHook.rejectTitle, 'Mortise 拦截');
+
+    final allowedHook = await container
+        .read(pluginControllerProvider.notifier)
+        .runBeforeHook(
+          event: 'homework.beforeAdd',
+          payload: const {'book': '数学练习册'},
+          db: container.read(homeworkControllerProvider).db,
+          activeDate: '2027-01-02',
+        );
+    expect(allowedHook.allow, isTrue);
+
+    // Verify after* lifecycle hook reaches QuickJS-NG and persists KV.
+    await container
+        .read(pluginControllerProvider.notifier)
+        .emitAfterHook(
+          event: 'homework.afterAdd',
+          payload: const {'book': '数学练习册'},
+          db: container.read(homeworkControllerProvider).db,
+          activeDate: '2027-01-02',
+        );
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(
+      container.read(pluginControllerProvider).storageFor(plugin)['lastAfterEvent'],
+      'homework.afterAdd',
+    );
+
+    // Verify custom sync:provider test & pull via Mortise QuickJS-NG.
+    final syncEntry = container.read(pluginControllerProvider).syncProviders.first;
+    final syncTest = await container
+        .read(pluginControllerProvider.notifier)
+        .runSyncProvider(
+          entry: syncEntry,
+          operation: 'test',
+          db: container.read(homeworkControllerProvider).db,
+          activeDate: '2027-01-02',
+        );
+    expect(syncTest.isError, isFalse);
+    final syncPull = await container
+        .read(pluginControllerProvider.notifier)
+        .runSyncProvider(
+          entry: syncEntry,
+          operation: 'pull',
+          db: container.read(homeworkControllerProvider).db,
+          activeDate: '2027-01-02',
+        );
+    expect(syncPull.isError, isFalse, reason: syncPull.notice);
+    expect(
+      container
+          .read(homeworkControllerProvider)
+          .db
+          .dayMap('2027-01-02')['english']
+          ?.any((it) => it.book == '英语同步卷'),
+      isTrue,
+    );
+
+    // Revoke consent -> theme, slots, sync providers immediately deactivated.
+    await container
+        .read(pluginControllerProvider.notifier)
+        .approvePrivileged(plugin, false);
+    await container.read(mortiseHostProvider.notifier).waitForSync();
+    expect(container.read(mortiseHostProvider).themePack, isNull);
+    expect(container.read(mortiseHostProvider).activeIds, isEmpty);
+    expect(container.read(pluginControllerProvider).syncProviders, isEmpty);
+  });
+
+  testWidgets('Mortise UI slots & overrides mount across PluginSlotHost/PluginOverrideHost and board.center wraps cleanly', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1366, 768);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final dir = Directory.systemTemp.createTempSync('zyt_mortise_ui_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final repo = PluginRepository(pluginsDirProvider: () async => '${dir.path}/plugins');
+
+    final uiZip = _buildMortiseZip({
+      'manifest.json': jsonEncode({
+        'id': 'mortise.center-and-slots',
+        'version': '0.1.1',
+        'main': 'main.js',
+        'permissions': ['script', 'ui:slots', 'host:read'],
+        'assets': ['assets/zuoyetie.json'],
+      }),
+      'assets/zuoyetie.json': jsonEncode({
+        'name': '全槽位与中心卡测试',
+        'permissions': ['ui:override'],
+      }),
+      'main.js': """
+        export default async ({ slots, h }) => {
+          await slots.add('titleBar.trailing', 'center', h('Text', { text: 'M-SLOT-TITLE' }));
+          await slots.add('board.center', 'center', h('Text', { text: 'M-BOARD-CENTER-2027' }));
+          await slots.add('override.aiOrderCard', 'replace', h('Text', { text: 'M-OVERRIDE-AI' }));
+        };
+      """,
+    });
+
+    final db = HomeworkDb.blank().copyWith(
+      days: {
+        '2027-01-02': {
+          'chinese': const [HomeworkItem(id: 'c1', book: '语文练习', detail: 'P1', due: '明早', ts: 1)],
+          'math': const [HomeworkItem(id: 'm1', book: '数学练习', detail: 'P2', due: '明早', ts: 2)],
+          'english': const [HomeworkItem(id: 'e1', book: '英语练习', detail: 'P3', due: '明早', ts: 3)],
+          'physics': const [HomeworkItem(id: 'p1', book: '物理练习', detail: 'P4', due: '明早', ts: 4)],
+        },
+      },
+    );
+    final container = ProviderContainer(
+      overrides: [
+        homeworkRepositoryProvider.overrideWithValue(_MemHomeworkRepo(dir.path, db)),
+        pluginRepositoryProvider.overrideWithValue(repo),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.runAsync(() async {
+      await repo.importBytes(uiZip, const {});
+      await container.read(homeworkControllerProvider.notifier).reloadLocalFromDisk();
+      container.read(homeworkControllerProvider.notifier).setDate('2027-01-02');
+      await container.read(pluginControllerProvider.notifier).reload();
+      final plugin = container
+          .read(pluginControllerProvider)
+          .plugins
+          .firstWhere((p) => p.id == 'mortise.center-and-slots');
+      await container
+          .read(pluginControllerProvider.notifier)
+          .approvePrivileged(plugin, true);
+      container.read(mortiseHostProvider);
+      await container.read(mortiseHostProvider.notifier).waitForSync();
+    });
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: Consumer(
+          builder: (context, ref, _) {
+            final mortise = ref.watch(mortiseHostProvider);
+            final hw = ref.watch(homeworkControllerProvider);
+            return MaterialApp(
+              theme: AppTheme.forPack(ThemePack.builtIns.first),
+              home: MortiseScope(
+                kernel: mortise.kernel,
+                child: Scaffold(
+                  body: Column(
+                    children: [
+                      const PluginSlotHost(slot: 'titleBar.trailing', axis: Axis.horizontal),
+                      const PluginOverrideHost(
+                        target: 'aiOrderCard',
+                        fallback: Text('ORIGINAL-AI'),
+                      ),
+                      Expanded(
+                        child: HomeworkBoard(
+                          db: hw.db,
+                          activeDate: hw.activeDate,
+                          previewScale: 1.0,
+                          onOpenSubject: (_) {},
+                          onOpenRingPicker: () {},
+                          onCopyYesterday: () {},
+                          onOpenOverview: () {},
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('M-SLOT-TITLE'), findsOneWidget);
+    expect(find.text('M-OVERRIDE-AI'), findsOneWidget);
+    expect(find.text('ORIGINAL-AI'), findsNothing);
+    expect(find.text('M-BOARD-CENTER-2027'), findsOneWidget);
+    expect(find.text('语文练习'), findsOneWidget);
+    expect(find.text('物理练习'), findsOneWidget);
+
+    // Disable -> all slots, overrides, and board.center fall back cleanly.
+    await tester.runAsync(() async {
+      await container
+          .read(pluginControllerProvider.notifier)
+          .setPluginEnabled('mortise.center-and-slots', false);
+      await container.read(mortiseHostProvider.notifier).waitForSync();
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.text('M-SLOT-TITLE'), findsNothing);
+    expect(find.text('M-OVERRIDE-AI'), findsNothing);
+    expect(find.text('ORIGINAL-AI'), findsOneWidget);
+    expect(find.text('M-BOARD-CENTER-2027'), findsNothing);
+  });
+
+  testWidgets('Mortise 2027 New Year countdown widget supports ThemeCanvas, embedded image assets, live settings, zero-state & disable fallback', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1366, 768);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final dir = Directory.systemTemp.createTempSync('zyt_mortise_ny2027_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final repo = PluginRepository(pluginsDirProvider: () async => '${dir.path}/plugins');
+
+    // Minimal valid 1x1 transparent PNG to verify binary asset rendering in QuickJS-NG
+    final pngBytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    );
+    final entries = <String, Uint8List>{
+      'manifest.json': Uint8List.fromList(utf8.encode(jsonEncode({
+        'id': 'mortise.ny2027-test',
+        'version': '0.1.1',
+        'main': 'main.js',
+        'permissions': ['script', 'theme:write', 'ui:slots', 'ui:motion', 'host:read'],
+        'assets': ['assets/theme.json', 'assets/zuoyetie.json', 'assets/art0.png'],
+      }))),
+      'assets/theme.json': Uint8List.fromList(utf8.encode(jsonEncode({
+        'schema': 1,
+        'id': 'ny2027-dawn-test',
+        'name': '晨光序 · 2027',
+        'base': 'light',
+        'colors': {
+          'surface': '#FFF9F4',
+          'primary': '#AB2839',
+          'onSurface': '#382425',
+        },
+        'canvas': {
+          'width': 1920,
+          'height': 1080,
+          'back': [
+            {'type': 'rect', 'x': 0, 'y': 0, 'width': 1920, 'height': 1080, 'fill': '#FFF8F2'},
+          ],
+        },
+      }))),
+      'assets/zuoyetie.json': Uint8List.fromList(utf8.encode(jsonEncode({
+        'name': '晨光序 · 2027 (Mortise)',
+        'permissions': ['settings:register'],
+        'settings': [
+          {
+            'key': 'targetDate',
+            'type': 'text',
+            'label': '目标时刻',
+            'defaultValue': '2099-01-01T00:00:00+08:00',
+          },
+        ],
+      }))),
+      'assets/art0.png': pngBytes,
+      'main.js': Uint8List.fromList(utf8.encode("""
+        export default async ({ h, slots, host, events, signal }) => {
+          const init = (await host.read('settings')) || {};
+          const target = signal(Date.parse(init.targetDate || '2099-01-01T00:00:00+08:00'));
+          events.on('zuoyetie:settings:mortise.ny2027-test', (next) => {
+            if (next && next.targetDate) target.value = Date.parse(next.targetDate);
+          });
+          await slots.add('board.center', 'center', () => {
+            const left = Math.max(0, target.value - Date.now());
+            return h('Column', { main: 'center', cross: 'center', gap: 6 },
+              h('Image', { asset: 'assets/art0.png', width: 24, height: 24 }),
+              h('Text', { text: left > 0 ? '距离 2027' : '2027 元旦快乐', size: 20, weight: 800, color: '#AB2839' }),
+              h('Text', { text: '愿今年 草稿纸算第一遍就对', size: 15, color: '#382425' })
+            );
+          });
+        };
+      """)),
+    };
+
+    // Pack stored ZIP (method 0) with binary asset support
+    final body = BytesBuilder(copy: false);
+    final central = BytesBuilder(copy: false);
+    var count = 0;
+    for (final e in entries.entries) {
+      final nameBytes = Uint8List.fromList(utf8.encode(e.key));
+      final data = e.value;
+      final checksum = PluginArchive.crc32(data);
+      final localOffset = body.length;
+      final lh = ByteData(30)
+        ..setUint32(0, 0x04034b50, Endian.little)
+        ..setUint16(4, 20, Endian.little)
+        ..setUint16(8, 0, Endian.little)
+        ..setUint16(12, 33, Endian.little)
+        ..setUint32(14, checksum, Endian.little)
+        ..setUint32(18, data.length, Endian.little)
+        ..setUint32(22, data.length, Endian.little)
+        ..setUint16(26, nameBytes.length, Endian.little);
+      final lhBytes = lh.buffer.asUint8List();
+      body
+        ..add(lhBytes)
+        ..add(nameBytes)
+        ..add(data);
+      final ch = ByteData(46)
+        ..setUint32(0, 0x02014b50, Endian.little)
+        ..setUint16(4, 20, Endian.little);
+      final chBytes = ch.buffer.asUint8List();
+      chBytes.setRange(6, 30, lhBytes, 4);
+      ch.setUint32(42, localOffset, Endian.little);
+      central
+        ..add(chBytes)
+        ..add(nameBytes);
+      count++;
+    }
+    final cdOffset = body.length;
+    final cdBytes = central.takeBytes();
+    body.add(cdBytes);
+    final eocd = ByteData(22)
+      ..setUint32(0, 0x06054b50, Endian.little)
+      ..setUint16(8, count, Endian.little)
+      ..setUint16(10, count, Endian.little)
+      ..setUint32(12, cdBytes.length, Endian.little)
+      ..setUint32(16, cdOffset, Endian.little);
+    body.add(eocd.buffer.asUint8List());
+    final nyZip = body.takeBytes();
+
+    final db = HomeworkDb.blank().copyWith(
+      days: {
+        '2027-01-02': {
+          'chinese': const [HomeworkItem(id: 'c1', book: '同步学与练', detail: 'P86', due: '明早', ts: 1)],
+          'physics': const [HomeworkItem(id: 'p1', book: '优化学案', detail: 'P73', due: '明早', ts: 2)],
+          'math': const [HomeworkItem(id: 'm1', book: '校本作业', detail: 'P64', due: '明早', ts: 3)],
+          'english': const [HomeworkItem(id: 'e1', book: '阳光课堂', detail: 'U5', due: '明早', ts: 4)],
+        },
+      },
+    );
+    final container = ProviderContainer(
+      overrides: [
+        homeworkRepositoryProvider.overrideWithValue(_MemHomeworkRepo(dir.path, db)),
+        pluginRepositoryProvider.overrideWithValue(repo),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.runAsync(() async {
+      final imported = await repo.importBytes(nyZip, const {});
+      expect(imported, isNotNull);
+      expect(imported!.mortise!.themePack?.canvas, isNotNull);
+      await container.read(homeworkControllerProvider.notifier).reloadLocalFromDisk();
+      container.read(homeworkControllerProvider.notifier).setDate('2027-01-02');
+      await container.read(pluginControllerProvider.notifier).reload();
+      final plugin = container
+          .read(pluginControllerProvider)
+          .plugins
+          .firstWhere((p) => p.id == 'mortise.ny2027-test');
+      await container
+          .read(pluginControllerProvider.notifier)
+          .approvePrivileged(plugin, true);
+      container.read(mortiseHostProvider);
+      await container.read(mortiseHostProvider.notifier).waitForSync();
+    });
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: Consumer(
+          builder: (context, ref, _) {
+            final mortise = ref.watch(mortiseHostProvider);
+            final hw = ref.watch(homeworkControllerProvider);
+            return MaterialApp(
+              theme: AppTheme.forPack(mortise.themePack ?? ThemePack.builtIns.first),
+              home: MortiseScope(
+                kernel: mortise.kernel,
+                child: Scaffold(
+                  body: HomeworkBoard(
+                    db: hw.db,
+                    activeDate: hw.activeDate,
+                    previewScale: 1.0,
+                    onOpenSubject: (_) {},
+                    onOpenRingPicker: () {},
+                    onCopyYesterday: () {},
+                    onOpenOverview: () {},
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(container.read(mortiseHostProvider).themePack?.canvas, isNotNull);
+    expect(find.text('距离 2027'), findsOneWidget);
+    expect(find.text('愿今年 草稿纸算第一遍就对'), findsOneWidget);
+    expect(find.byType(Image), findsAtLeastNWidgets(1));
+
+    // Switch targetDate to past -> live settings event pushes midnight zero-state immediately.
+    await tester.runAsync(() async {
+      await container
+          .read(pluginControllerProvider.notifier)
+          .updatePluginSetting('mortise.ny2027-test', 'targetDate', '2020-01-01T00:00:00+08:00');
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('2027 元旦快乐'), findsOneWidget);
+
+    // Disable -> theme pack & board.center revert cleanly to standard board.
+    await tester.runAsync(() async {
+      await container
+          .read(pluginControllerProvider.notifier)
+          .setPluginEnabled('mortise.ny2027-test', false);
+      await container.read(mortiseHostProvider.notifier).waitForSync();
+    });
+    await tester.pumpAndSettle();
+    expect(container.read(mortiseHostProvider).themePack, isNull);
+    expect(find.text('2027 元旦快乐'), findsNothing);
+    expect(find.text('同步学与练'), findsOneWidget);
+  });
 }

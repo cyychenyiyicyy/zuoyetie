@@ -11,6 +11,7 @@ import '../../application/providers/ai_lab_controller.dart';
 import '../../application/providers/central_control_controller.dart';
 import '../../application/providers/desktop_shell_controller.dart';
 import '../../application/providers/homework_controller.dart';
+import '../../application/providers/mortise_extension_host.dart';
 import '../../application/providers/plugin_controller.dart';
 import '../../application/providers/plugin_services.dart';
 import '../../core/constants/app_constants.dart';
@@ -627,6 +628,11 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen>
         if (mounted) showZuoyetieSnackBar(context, notice);
       });
     });
+    ref.listen(mortiseNoticesProvider, (_, next) {
+      next.whenData((notice) {
+        if (mounted) showZuoyetieSnackBar(context, notice);
+      });
+    });
     final activePluginPage = pluginState.activePage;
     final aiLabPhase = ref.watch(
       aiLabControllerProvider.select((s) => s.phase),
@@ -833,6 +839,7 @@ class _MainBoardScreenState extends ConsumerState<MainBoardScreen>
                                       pluginCenterSlots: pluginState
                                           .uiSlotsFor('board.center'),
                                       pluginController: pluginCtrl,
+                                      renderMortiseTopBottomSlots: false,
                                       onPluginAction:
                                           (
                                             plugin,

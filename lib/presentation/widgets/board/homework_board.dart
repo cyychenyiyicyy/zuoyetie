@@ -42,6 +42,7 @@ class HomeworkBoard extends StatelessWidget {
     this.registry, this.switchView,
     this.pluginController,
     this.onPluginAction,
+    this.renderMortiseTopBottomSlots = true,
   });
 
   final HomeworkDb db;
@@ -60,6 +61,7 @@ class HomeworkBoard extends StatelessWidget {
   final VoidCallback? switchView;
   final PluginController? pluginController;
   final PluginBoardActionCallback? onPluginAction;
+  final bool renderMortiseTopBottomSlots;
 
   List<RegisteredBoardCard> _visiblePluginCards(int subjectCount) {
     if (pluginController == null || pluginBoardCards.isEmpty) {
@@ -86,12 +88,58 @@ class HomeworkBoard extends StatelessWidget {
     );
   }
 
+  ({MortiseView view, bool rawFrame})? _activeMortiseCenterView(
+    BuildContext context,
+  ) {
+    final kernel = context
+        .dependOnInheritedWidgetOfExactType<MortiseTheme>()
+        ?.notifier;
+    if (kernel == null) return null;
+    final replaced = kernel.slots('board.center', SlotPosition.replace);
+    if (replaced.isNotEmpty) {
+      return (view: replaced.first, rawFrame: true);
+    }
+    for (final pos in const [
+      SlotPosition.center,
+      SlotPosition.before,
+      SlotPosition.after,
+    ]) {
+      final list = kernel.slots('board.center', pos);
+      if (list.isNotEmpty) {
+        return (view: list.first, rawFrame: false);
+      }
+    }
+    return null;
+  }
+
   Widget _buildCenterShowcaseCard(
     BuildContext context, {
     required double compactness,
     required double fontPx,
     required String tier,
+    ({MortiseView view, bool rawFrame})? mortiseCenter,
   }) {
+    if (mortiseCenter != null) {
+      final node = KeyedSubtree(
+        key: ValueKey<String>(
+          'mortise-board-center-${mortiseCenter.view.owner.id}-${mortiseCenter.view.key}',
+        ),
+        child: MortiseNode(mortiseCenter.view),
+      );
+      if (mortiseCenter.rawFrame) {
+        return RepaintBoundary(
+          key: ValueKey<String>('board-center-card-$tier'),
+          child: node,
+        );
+      }
+      final padH = 20.0 * compactness;
+      final padV = 16.0 * compactness;
+      return _BoardCenterShowcaseFrame(
+        key: ValueKey<String>('board-center-card-$tier'),
+        padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
+        child: node,
+      );
+    }
     final slot = pluginCenterSlots.first;
     final padH = 20.0 * compactness;
     final padV = 16.0 * compactness;
@@ -115,7 +163,7 @@ class HomeworkBoard extends StatelessWidget {
     );
   }
 
-  Widget _withMortiseReadOnlySlots(BuildContext context, Widget board) {
+  Widget _withMortiseBoardDecor(BuildContext context, Widget board) {
     final kernel = context
         .dependOnInheritedWidgetOfExactType<MortiseTheme>()
         ?.notifier;
@@ -125,31 +173,48 @@ class HomeworkBoard extends StatelessWidget {
         kernel.slots(name, SlotPosition.after).isNotEmpty ||
         kernel.slots(name, SlotPosition.center).isNotEmpty ||
         kernel.slots(name, SlotPosition.replace).isNotEmpty;
-    final hasTop = hasAny('board.top');
-    final hasBottom = hasAny('board.bottom');
-    if (!hasTop && !hasBottom) return board;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final hasTop = renderMortiseTopBottomSlots && hasAny('board.top');
+    final hasBottom = renderMortiseTopBottomSlots && hasAny('board.bottom');
+    final bg = kernel.slots('board', SlotPosition.background).toList();
+    final overlay = kernel.slots('board', SlotPosition.overlay).toList();
+    final fg = kernel.slots('board', SlotPosition.foreground).toList();
+
+    Widget result = board;
+    if (hasTop || hasBottom) {
+      result = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (hasTop)
+            Padding(
+              key: const ValueKey<String>('mortise-slot-board-top'),
+              padding: const EdgeInsets.fromLTRB(20, 6, 20, 4),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 160),
+                child: const MortiseSlot('board.top'),
+              ),
+            ),
+          Expanded(child: result),
+          if (hasBottom)
+            Padding(
+              key: const ValueKey<String>('mortise-slot-board-bottom'),
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 160),
+                child: const MortiseSlot('board.bottom'),
+              ),
+            ),
+        ],
+      );
+    }
+    if (bg.isEmpty && overlay.isEmpty && fg.isEmpty) return result;
+    return Stack(
+      fit: StackFit.expand,
       children: <Widget>[
-        if (hasTop)
-          Padding(
-            key: const ValueKey<String>('mortise-slot-board-top'),
-            padding: const EdgeInsets.fromLTRB(20, 6, 20, 4),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 160),
-              child: const MortiseSlot('board.top'),
-            ),
-          ),
-        Expanded(child: board),
-        if (hasBottom)
-          Padding(
-            key: const ValueKey<String>('mortise-slot-board-bottom'),
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 160),
-              child: const MortiseSlot('board.bottom'),
-            ),
-          ),
+        for (final v in bg.reversed) Positioned.fill(child: MortiseNode(v)),
+        result,
+        for (final v in overlay.reversed)
+          Positioned.fill(child: IgnorePointer(child: MortiseNode(v))),
+        for (final v in fg.reversed) Positioned.fill(child: MortiseNode(v)),
       ],
     );
   }
@@ -160,7 +225,7 @@ class HomeworkBoard extends StatelessWidget {
         ZuoyetieTokens.of(context).pack.canvas?.placesCards == true
             ? current._canvas(context)
             : current._buildStandardBoard(context);
-    final base = _withMortiseReadOnlySlots(context, standard(this));
+    final base = _withMortiseBoardDecor(context, standard(this));
     final extensions = registry?.activeExtensions ?? [];
     return ThemeBackdrop(
       bindings: {
@@ -319,8 +384,10 @@ class HomeworkBoard extends StatelessWidget {
   Widget _buildStandardBoard(BuildContext context) {
     final dayMap = db.dayMap(activeDate);
     final activePluginCards = _visiblePluginCards(dayMap.length);
+    final mortiseCenter = _activeMortiseCenterView(context);
     final hasCenterSlot =
-        pluginController != null && pluginCenterSlots.isNotEmpty;
+        mortiseCenter != null ||
+        (pluginController != null && pluginCenterSlots.isNotEmpty);
     if (dayMap.isEmpty) {
       final emptyCards = activePluginCards
           .where((entry) => entry.card.showWhenEmpty)
@@ -345,6 +412,7 @@ class HomeworkBoard extends StatelessWidget {
                   compactness: 0.92,
                   fontPx: (16.0 * previewScale).clamp(13.0, 24.0),
                   tier: 'relaxed',
+                  mortiseCenter: mortiseCenter,
                 ),
               ),
             for (final entry in emptyCards)
@@ -366,9 +434,10 @@ class HomeworkBoard extends StatelessWidget {
         final gutter = ZuoyetieTokens.of(context).pack
             .number('board', 'gutter', 16);
 
-        // Match the two middle bands exactly so item counts cannot push
-        // the showcase away from the geometric center of the board.
-        if (hasCenterSlot && width >= 920) {
+        Widget buildDefaultLayout() {
+          // Match the two middle bands exactly so item counts cannot push
+          // the showcase away from the geometric center of the board.
+          if (hasCenterSlot && width >= 920) {
           final availH = math.max(0.0, height - AppConstants.dockHeight - 38);
           final gap = math.min(gutter,availH < 700 ? 12.0 : 20.0);
           final centered = BoardLptBalancer.balanceAroundCenter(
@@ -415,6 +484,7 @@ class HomeworkBoard extends StatelessWidget {
             compactness: centered.centerCompactness,
             fontPx: effFont,
             tier: centered.tier,
+            mortiseCenter: mortiseCenter,
           );
           final middle = centered.above.isEmpty ? showcase : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -521,6 +591,7 @@ class HomeworkBoard extends StatelessWidget {
                       compactness: 0.76,
                       fontPx: mobileFontPx,
                       tier: 'compact',
+                      mortiseCenter: mortiseCenter,
                     ),
                   ),
                 ),
@@ -668,6 +739,62 @@ class HomeworkBoard extends StatelessWidget {
             ),
           ),
         );
+        }
+
+        final mortiseKernel = context
+            .dependOnInheritedWidgetOfExactType<MortiseTheme>()
+            ?.notifier;
+        if (mortiseKernel != null &&
+            mortiseKernel.layout('board.layout') != null) {
+          final orderMap = <String, int>{
+            for (var i = 0; i < db.allSubjects.length; i++)
+              db.allSubjects[i].id: i,
+          };
+          final sortedIds = dayMap.keys.toList()
+            ..sort(
+              (a, b) => (orderMap[a] ?? 999).compareTo(orderMap[b] ?? 999),
+            );
+          final layoutFontPx = (rawFontPx * 0.92).clamp(11.0, 32.0);
+          final layoutChildren = <Widget>[
+            for (final sid in sortedIds)
+              SubjectCard(
+                subject: db.subject(sid)!,
+                items: dayMap[sid]!,
+                fontPx: layoutFontPx,
+                style: db.displayStyle(sid),
+                managedStyle: db.hasManagedCard(sid),
+                bgConfig: db.displayBackground(sid),
+                isHot: hotSubjectId == sid,
+                fitContent: true,
+                showStickers: db.prefs.showCardStickers,
+                smartAvoidance: db.prefs.stickerSmartAvoidance,
+                highlightUrgentDue: db.prefs.highlightUrgentDue,
+                onTap: () => onOpenSubject(sid),
+              ),
+            if (hasCenterSlot)
+              _buildCenterShowcaseCard(
+                context,
+                compactness: 0.88,
+                fontPx: layoutFontPx,
+                tier: 'relaxed',
+                mortiseCenter: mortiseCenter,
+              ),
+          ];
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(
+              20,
+              8,
+              20,
+              AppConstants.dockHeight + 30,
+            ),
+            child: MortiseLayoutHost(
+              'board.layout',
+              children: layoutChildren,
+              fallback: (_) => buildDefaultLayout(),
+            ),
+          );
+        }
+        return buildDefaultLayout();
       },
     );
   }
