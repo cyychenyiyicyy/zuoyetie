@@ -1045,6 +1045,23 @@ class PluginServiceSpec {
 }
 
 /// Complete plugin manifest loaded from built-in specs, `<dataDir>/plugins/`, or Central Control.
+/// Read-only tombstone describing a legacy `.ztp` / `manifest.json` plugin
+/// directory left on disk from pre-v2.1.0 versions. Never executed; surfaced
+/// so users upgrading to v2.1.0 see a clear migration notice and can remove it.
+class DeprecatedLegacyPlugin {
+  const DeprecatedLegacyPlugin({
+    required this.id,
+    required this.name,
+    this.version = '',
+    this.sourceDir,
+  });
+
+  final String id;
+  final String name;
+  final String version;
+  final String? sourceDir;
+}
+
 /// Immutable metadata linking a unified plugin entry to a verified Mortise package.
 class MortiseExtensionMeta {
   const MortiseExtensionMeta({
@@ -1132,6 +1149,13 @@ class ZuoyetiePluginManifest {
     String? verifiedBundle,
     Map<String, dynamic>? rawManifest,
   }) {
+    if (package.grants.contains('net:fetch') &&
+        (package.domains == null || package.domains!.isEmpty)) {
+      throw const FormatException(
+        'Mortise net:fetch requires a non-empty domains allowlist',
+      );
+    }
+
     ThemePack? parsedThemePack;
     final themeAssetBytes = package.assets['assets/theme.json'];
     if (themeAssetBytes != null && package.grants.contains('theme:write')) {

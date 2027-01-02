@@ -58,9 +58,28 @@ class PluginRepository {
 
   final Future<String> Function() pluginsDirProvider;
 
+  List<DeprecatedLegacyPlugin> _deprecatedFromLastScan =
+      const <DeprecatedLegacyPlugin>[];
+
+  /// Legacy pre-v2.1.0 `.ztp` directories detected during the most recent
+  /// [loadDiskPlugins] call (empty for in-memory test doubles).
+  List<DeprecatedLegacyPlugin> get lastDeprecatedLegacyPlugins =>
+      _deprecatedFromLastScan;
+
   Future<List<ZuoyetiePluginManifest>> loadDiskPlugins() async {
     final dir = await pluginsDirProvider();
-    return storage_impl.scanPluginsDirectory(dir);
+    final plugins = await storage_impl.scanPluginsDirectory(dir);
+    _deprecatedFromLastScan = await storage_impl.scanDeprecatedLegacyPlugins(
+      dir,
+    );
+    return plugins;
+  }
+
+  Future<List<DeprecatedLegacyPlugin>> loadDeprecatedLegacyPlugins() async {
+    final dir = await pluginsDirProvider();
+    final legacy = await storage_impl.scanDeprecatedLegacyPlugins(dir);
+    _deprecatedFromLastScan = legacy;
+    return legacy;
   }
 
   Future<PersistedPluginState> loadState() async {
@@ -82,8 +101,8 @@ class PluginRepository {
     );
   }
 
-  /// Atomically imports a plugin from a single-file `.ztp` package, `.ztplugin.json`
-  /// bundle, or local `manifest.json` directory.
+  /// Atomically imports a `.mortise` extension package.
+  /// Throws [FormatException] with a clear migration hint when given a deprecated `.ztp` file.
   Future<ZuoyetiePluginManifest?> importFromManifestFile(
     String filePath, {
     Set<String> reservedIds = const {},
@@ -95,6 +114,8 @@ class PluginRepository {
         filePath,
         reservedIds: reservedIds,
       );
+    } on FormatException {
+      rethrow;
     } on Exception {
       return null;
     }

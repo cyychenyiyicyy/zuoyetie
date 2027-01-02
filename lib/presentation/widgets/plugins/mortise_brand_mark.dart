@@ -4,23 +4,99 @@ import 'package:path_parsing/path_parsing.dart';
 /// Official Mortise v2 icon mark rendered directly from the official
 /// `mortise-v2-light.svg` / `mortise-v2-dark.svg` vector geometry (512x512).
 class MortiseBrandMark extends StatelessWidget {
-  const MortiseBrandMark({super.key, this.size = 20});
+  const MortiseBrandMark({super.key, this.size = 20, this.isDark});
 
   final double size;
+  final bool? isDark;
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final dark = isDark ?? (Theme.of(context).brightness == Brightness.dark);
     return SizedBox(
       width: size,
       height: size,
       child: CustomPaint(
-        painter: _MortiseMarkPainter(isDark: isDark),
+        painter: _MortiseMarkPainter(isDark: dark),
         isComplex: true,
         willChange: false,
       ),
     );
   }
+}
+
+/// Official Flutter ribbon icon mark rendered cleanly as resolution-independent vectors.
+class FlutterBrandMark extends StatelessWidget {
+  const FlutterBrandMark({super.key, this.size = 20});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: const CustomPaint(
+        painter: _FlutterMarkPainter(),
+        isComplex: true,
+        willChange: false,
+      ),
+    );
+  }
+}
+
+class _FlutterMarkPainter extends CustomPainter {
+  const _FlutterMarkPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Official Flutter mark geometry normalized to 166x202 viewBox, centered in square.
+    final scale = size.height / 202.0;
+    final dx = (size.width - 166.0 * scale) / 2.0;
+    canvas.save();
+    canvas.translate(dx, 0);
+    canvas.scale(scale, scale);
+
+    // Upper diagonal beam (#54C5F8)
+    final topBeam = Path()
+      ..moveTo(100.5, 0.0)
+      ..lineTo(0.0, 100.5)
+      ..lineTo(31.0, 131.5)
+      ..lineTo(162.5, 0.0)
+      ..close();
+    canvas.drawPath(topBeam, Paint()..color = const Color(0xFF54C5F8));
+
+    // Middle diagonal beam (#54C5F8)
+    final midBeam = Path()
+      ..moveTo(100.5, 93.0)
+      ..lineTo(46.5, 147.0)
+      ..lineTo(77.5, 178.0)
+      ..lineTo(162.5, 93.0)
+      ..close();
+    canvas.drawPath(midBeam, Paint()..color = const Color(0xFF54C5F8));
+
+    // Folded hinge diamond (#29B6F6)
+    final hinge = Path()
+      ..moveTo(46.5, 147.0)
+      ..lineTo(77.5, 178.0)
+      ..lineTo(108.5, 147.0)
+      ..lineTo(77.5, 116.0)
+      ..close();
+    canvas.drawPath(hinge, Paint()..color = const Color(0xFF29B6F6));
+
+    // Lower foot (#01579B)
+    final foot = Path()
+      ..moveTo(77.5, 178.0)
+      ..lineTo(101.5, 202.0)
+      ..lineTo(162.5, 202.0)
+      ..lineTo(108.5, 147.0)
+      ..close();
+    canvas.drawPath(foot, Paint()..color = const Color(0xFF01579B));
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _FlutterMarkPainter oldDelegate) => false;
 }
 
 class _SvgPathSink extends PathProxy {

@@ -151,46 +151,92 @@ void main() {
   });
 
   test(
-    'Bad plugin metadata or missing runtime leaves the old installation intact',
+    'Bad Mortise package leaves existing installation intact on disk',
     () async {
       final root = await Directory.systemTemp.createTemp('zyt-stage-');
       addTearDown(() => root.delete(recursive: true));
-      Uint8List jsonBytes(Object value) =>
-          Uint8List.fromList(utf8.encode(jsonEncode(value)));
-      const good = {'id': 'org.stage', 'name': 'demo', 'version': '1.0.0'};
-      final files = {'manifest.json': jsonBytes(good)};
-      final archive = PluginArchive.writeZip(files);
+      Uint8List buildStored(Map<String, String> entries) {
+        final body = BytesBuilder(copy: false);
+        final central = BytesBuilder(copy: false);
+        var count = 0;
+        for (final e in entries.entries) {
+          final nameBytes = Uint8List.fromList(utf8.encode(e.key));
+          final data = Uint8List.fromList(utf8.encode(e.value));
+          final checksum = PluginArchive.crc32(data);
+          final localOffset = body.length;
+          final lh = ByteData(30);
+          lh.setUint32(0, 0x04034b50, Endian.little);
+          lh.setUint16(4, 20, Endian.little);
+          lh.setUint16(12, 33, Endian.little);
+          lh.setUint32(14, checksum, Endian.little);
+          lh.setUint32(18, data.length, Endian.little);
+          lh.setUint32(22, data.length, Endian.little);
+          lh.setUint16(26, nameBytes.length, Endian.little);
+          final lhBytes = lh.buffer.asUint8List();
+          body.add(lhBytes);
+          body.add(nameBytes);
+          body.add(data);
+          final ch = ByteData(46);
+          ch.setUint32(0, 0x02014b50, Endian.little);
+          ch.setUint16(4, 20, Endian.little);
+          final chBytes = ch.buffer.asUint8List();
+          chBytes.setRange(6, 30, lhBytes, 4);
+          ch.setUint32(42, localOffset, Endian.little);
+          central.add(chBytes);
+          central.add(nameBytes);
+          count++;
+        }
+        final cdOffset = body.length;
+        final cdBytes = central.takeBytes();
+        body.add(cdBytes);
+        final eocd = ByteData(22);
+        eocd.setUint32(0, 0x06054b50, Endian.little);
+        eocd.setUint16(8, count, Endian.little);
+        eocd.setUint16(10, count, Endian.little);
+        eocd.setUint32(12, cdBytes.length, Endian.little);
+        eocd.setUint32(16, cdOffset, Endian.little);
+        body.add(eocd.buffer.asUint8List());
+        return body.takeBytes();
+      }
+
+      final v1Archive = buildStored({
+        'manifest.json': jsonEncode({
+          'id': 'org.stage',
+          'version': '1.0.0',
+          'permissions': ['theme:write'],
+          'theme': {'title': 'demo', 'accent': '#0F766E'},
+        }),
+      });
       expect(
         await importPluginFromZtpBytes(
           root.path,
-          archive,
+          v1Archive,
           reservedIds: {'org.stage'},
         ),
         isNull,
       );
-      expect(await importPluginFromZtpBytes(root.path, archive), isNotNull);
+      expect(await importPluginFromZtpBytes(root.path, v1Archive), isNotNull);
+
       for (final invalid in [
-        {
-          ...files,
-          'package-meta.json': jsonBytes({
-            'filesSha256': {'manifest.json': 'invalid'},
-          }),
-        },
-        {
-          'manifest.json': jsonBytes({
-            ...good,
+        buildStored({
+          'manifest.json': jsonEncode({
+            'id': 'org.stage',
             'version': '2.0.0',
-            'runtimeScript': 'missing.js',
+            'main': 'missing.js',
+            'permissions': ['script'],
           }),
-        },
+        }),
+        buildStored({
+          'manifest.json': jsonEncode({
+            'id': 'org.stage',
+            'version': '2.0.0',
+            'main': 'main.js',
+            'permissions': ['script', 'net:fetch'],
+          }),
+          'main.js': 'export default async () => {}\n',
+        }),
       ]) {
-        expect(
-          await importPluginFromZtpBytes(
-            root.path,
-            PluginArchive.writeZip(invalid),
-          ),
-          isNull,
-        );
+        expect(await importPluginFromZtpBytes(root.path, invalid), isNull);
         expect((await scanPluginsDirectory(root.path)).single.version, '1.0.0');
       }
     },
@@ -295,7 +341,7 @@ void main() {
   });
 
   test(
-    'Sync payload is scoped, honors hooks and cannot write after revocation',
+    'Sync payload refuses legacy runtime:node plugins unconditionally in v2.1.0',
     () async {
       final p = ZuoyetiePluginManifest.fromJson({
         'id': 'org.sync',
@@ -320,35 +366,10 @@ void main() {
       })!;
       late PluginController ctrl;
       final events = <String>[];
-      var reject = true;
       final repo = _StubPluginRepo(
         diskPlugins: [p],
         onInvoke: (plugin, action, payload, event) async {
           events.add(event ?? action);
-          if (event == 'sync.beforePush') {
-            return PluginActionResult(allow: !reject);
-          }
-          if (action == 'sync.push') {
-            final snapshot = payload['params']['snapshot'] as Map;
-            expect(
-              snapshot.keys,
-              unorderedEquals(['version', 'days', '_exportedAt']),
-            );
-          }
-          if (action == 'sync.pull') {
-            await ctrl.approvePrivileged(p, false);
-            return const PluginActionResult(
-              syncResult: {
-                'days': {
-                  '2026-12-26': {
-                    'english': [
-                      {'id': 'id', 'book': 'book'},
-                    ],
-                  },
-                },
-              },
-            );
-          }
           return const PluginActionResult();
         },
       );
@@ -375,12 +396,10 @@ void main() {
         db: container.read(homeworkControllerProvider).db,
         activeDate: '2026-12-26',
       );
-      expect((await run('push')).isError, isTrue);
-      expect(events, ['sync.beforePush']);
-      reject = false;
-      events.clear();
-      expect((await run('push')).isError, isFalse);
-      expect(events, ['sync.beforePush', 'sync.push', 'sync.afterPush']);
+      final pushRes = await run('push');
+      expect(pushRes.isError, isTrue);
+      expect(pushRes.notice, contains('.mortise'));
+      expect(events, isEmpty);
       expect((await run('pull')).isError, isTrue);
       expect(container.read(homeworkControllerProvider).db.days, isEmpty);
       final noRead = ZuoyetiePluginManifest.fromJson({
@@ -604,14 +623,15 @@ void main() {
       expect(exported, isTrue);
       expect(await File(ztpPath).exists(), isTrue);
 
-      final imported = await importPluginFromFile(pluginsDir.path, ztpPath);
-      expect(imported, isNotNull);
-      expect(imported!.id, 'community.ztp-demo');
-      expect(imported.version, '1.2.3');
-      expect(imported.uiSlots.single.slot, 'board.top');
-      expect(
-        await File(p.join(imported.sourceDir!, 'package-meta.json')).exists(),
-        isTrue,
+      await expectLater(
+        importPluginFromFile(pluginsDir.path, ztpPath),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('.mortise'),
+          ),
+        ),
       );
     });
   });
@@ -625,7 +645,6 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
 
         Map<String, dynamic>? capturedPayload;
-        var allowImage = false;
 
         final guardPlugin = ZuoyetiePluginManifest.fromJson(<String, dynamic>{
           'schemaVersion': 3,
@@ -654,14 +673,11 @@ void main() {
           onInvoke: (plugin, actionId, payload, hookEvent) async {
             capturedPayload = payload;
             if (hookEvent == 'cardStyle.beforeSetBackground') {
-              if (!allowImage) {
-                return const PluginActionResult(
-                  allow: false,
-                  rejectTitle: '图片审查未通过',
-                  rejectMessage: '外部审核 API 返回不合规，已阻止设为卡片背景。',
-                );
-              }
-              return const PluginActionResult(allow: true);
+              return const PluginActionResult(
+                allow: false,
+                rejectTitle: '图片审查未通过',
+                rejectMessage: '外部审核 API 返回不合规，已阻止设为卡片背景。',
+              );
             }
             return const PluginActionResult();
           },
@@ -716,36 +732,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Hook received image preview metadata and rejected it with an AlertDialog
-        expect(capturedPayload, isNotNull);
-        final hookData = capturedPayload!['params']['data'] as Map<String, dynamic>;
-        expect(hookData['fileName'], 'custom-bg.png');
-        expect((hookData['base64Preview'] as String).isNotEmpty, isTrue);
-        final rejectDialog = find.byKey(
-          const ValueKey('plugin-hook-rejection-dialog'),
-        );
-        expect(rejectDialog, findsOneWidget);
-        expect(find.text('图片审查未通过'), findsOneWidget);
+        // Hook is NOT invoked in v2.1.0 because legacy runtime:node is permanently disabled
+        expect(capturedPayload, isNull);
         expect(
-          find.descendant(
-            of: rejectDialog,
-            matching: find.textContaining('外部审核 API 返回不合规'),
-          ),
-          findsOneWidget,
+          find.byKey(const ValueKey('plugin-hook-rejection-dialog')),
+          findsNothing,
         );
-
-        // Dismiss dialog, then allow image through and verify no rejection pops up
-        await tester.tap(find.text('知道了'));
-        await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('plugin-hook-rejection-dialog')), findsNothing);
-
-        allowImage = true;
-        await tester.tap(find.text('上传本地背景图').first);
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 250)),
-        );
-        await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('plugin-hook-rejection-dialog')), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
@@ -850,12 +842,12 @@ void main() {
         await tester.tap(find.text('从远端拉取'));
         await tester.pumpAndSettle();
 
+        // Legacy runtime:node sync provider cannot pull homework in v2.1.0
         final pulled = container
             .read(homeworkControllerProvider)
             .db
             .itemsFor('2026-12-26', 'english');
-        expect(pulled, hasLength(1));
-        expect(pulled.single.book, '自建同步测试卷');
+        expect(pulled, isEmpty);
         expect(tester.takeException(), isNull);
       },
     );

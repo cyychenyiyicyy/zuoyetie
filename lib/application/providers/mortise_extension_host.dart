@@ -307,9 +307,13 @@ class MortiseHostController extends Notifier<MortiseHostState> {
       },
     );
 
-    ref.listen<List<ZuoyetiePluginManifest>>(
-      pluginControllerProvider.select((s) => s.activeMortiseExtensions),
-      (_, next) => _scheduleSync(next),
+    ref.listen<String>(
+      pluginControllerProvider.select((s) => s.activeMortiseSignature),
+      (_, _) {
+        if (!_disposed) {
+          _scheduleSync(ref.read(pluginControllerProvider).activeMortiseExtensions);
+        }
+      },
     );
 
     // Notify active Mortise extensions immediately when their own settings change.
@@ -1007,11 +1011,18 @@ class MortiseHostController extends Notifier<MortiseHostState> {
     };
 
     // 1. Disable extensions that were turned off, unapproved, blocked, or removed.
+    final installedIds = ref.mounted
+        ? ref.read(pluginControllerProvider).plugins.map((p) => p.id).toSet()
+        : const <String>{};
     for (final existingId in _activeDigests.keys.toList()) {
       final target = desiredById[existingId];
       if (target == null ||
           target.mortise!.digest != _activeDigests[existingId]) {
-        _kernel.disable(existingId);
+        if (target == null && !installedIds.contains(existingId)) {
+          await _kernel.uninstall(existingId, eraseStorage: true);
+        } else {
+          _kernel.disable(existingId);
+        }
         _clearPluginRuntimeState(existingId);
         if (ref.mounted) {
           ref

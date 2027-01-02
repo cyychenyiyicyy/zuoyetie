@@ -23,6 +23,7 @@ import 'package:zuoyetie/presentation/widgets/dialogs/plugin_settings_section.da
 import 'package:zuoyetie/presentation/widgets/dialogs/settings_dialog.dart';
 import 'package:zuoyetie/presentation/widgets/plugins/mortise_brand_mark.dart';
 import 'package:zuoyetie/presentation/widgets/plugins/plugin_extension_host.dart';
+import 'package:zuoyetie/presentation/widgets/splash/zuoyetie_splash_overlay.dart';
 
 class _MemHomeworkRepo implements HomeworkRepository {
   _MemHomeworkRepo(this.dirPath, [HomeworkDb? initial])
@@ -145,7 +146,8 @@ void main() {
     expect(imported.mortise!.isThemeOnly, isTrue);
     expect(imported.name, '青竹清浅');
 
-    // Coexistence: legacy .ztp imports into the same directory without clobbering Mortise.
+    // v2.1.0 deprecation: legacy .ztp import is rejected cleanly with migration hint,
+    // without clobbering existing Mortise extensions.
     final legacyZtp = _buildMortiseZip({
       'manifest.json': jsonEncode({
         'schemaVersion': 2,
@@ -155,12 +157,19 @@ void main() {
         'permissions': ['dock:button'],
       }),
     });
-    final legacyImported = await repo.importBytes(legacyZtp, const {});
-    expect(legacyImported, isNotNull);
-    expect(legacyImported!.isMortise, isFalse);
+    await expectLater(
+      repo.importBytes(legacyZtp, const {}),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          contains('.mortise'),
+        ),
+      ),
+    );
 
     final reloaded = await repo.loadDiskPlugins();
-    expect(reloaded.map((p) => p.id), containsAll(['mortise.bamboo-theme', 'legacy.hello']));
+    expect(reloaded.map((p) => p.id), ['mortise.bamboo-theme']);
 
     final container = ProviderContainer(
       overrides: [
@@ -1135,5 +1144,212 @@ void main() {
     expect(container.read(mortiseHostProvider).themePack, isNull);
     expect(find.text('2027 元旦快乐'), findsNothing);
     expect(find.text('同步学与练'), findsOneWidget);
+  });
+
+  test('v2.1.0 regressions: pre-stage validation rejects wildcard net:fetch and leaves zero files on disk', () async {
+    final dir = await Directory.systemTemp.createTemp('zyt_v21_reg_');
+    addTearDown(() => dir.delete(recursive: true));
+    final pluginsDir = '${dir.path}/plugins';
+    final repo = PluginRepository(pluginsDirProvider: () async => pluginsDir);
+
+    // net:fetch without explicit domains allowlist MUST be rejected before creating any folder on disk
+    final wildcardNetZip = _buildMortiseZip({
+      'manifest.json': jsonEncode({
+        'id': 'mortise.wildcard-net',
+        'version': '0.1.1',
+        'main': 'main.js',
+        'permissions': ['script', 'net:fetch'],
+      }),
+      'main.js': 'export default async () => {}\n',
+    });
+    expect(await repo.importBytes(wildcardNetZip, const {}), isNull);
+    expect(Directory('$pluginsDir/mortise.wildcard-net').existsSync(), isFalse);
+
+    // Forbidden runtime:node in assets/zuoyetie.json MUST be rejected before creating any folder on disk
+    final forbiddenNodeZip = _buildMortiseZip({
+      'manifest.json': jsonEncode({
+        'id': 'mortise.bad-node',
+        'version': '0.1.1',
+        'main': 'main.js',
+        'permissions': ['script'],
+        'assets': ['assets/zuoyetie.json'],
+      }),
+      'main.js': 'export default async () => {}\n',
+      'assets/zuoyetie.json': jsonEncode({
+        'name': 'Bad Node',
+        'permissions': ['runtime:node'],
+      }),
+    });
+    expect(await repo.importBytes(forbiddenNodeZip, const {}), isNull);
+    expect(Directory('$pluginsDir/mortise.bad-node').existsSync(), isFalse);
+  });
+
+  test('v2.1.0 regressions: uninstalling Mortise extension erases stale in-memory KV storage', () async {
+    final dir = await Directory.systemTemp.createTemp('zyt_v21_kv_');
+    addTearDown(() => dir.delete(recursive: true));
+    final pluginsDir = '${dir.path}/plugins';
+    final repo = PluginRepository(pluginsDirProvider: () async => pluginsDir);
+
+    final kvZip = _buildMortiseZip({
+      'manifest.json': jsonEncode({
+        'id': 'mortise.kv-cleanup',
+        'version': '0.1.1',
+        'main': 'main.js',
+        'permissions': ['script', 'storage:kv'],
+      }),
+      'main.js': '''
+export default async ({ kv }) => {
+  await kv.set('counter', 42);
+}
+''',
+    });
+    await repo.importBytes(kvZip, const {});
+
+    final container = ProviderContainer(
+      overrides: [
+        homeworkRepositoryProvider.overrideWithValue(_MemHomeworkRepo(dir.path)),
+        pluginRepositoryProvider.overrideWithValue(repo),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(pluginControllerProvider.notifier).reload();
+    final plugin = container
+        .read(pluginControllerProvider)
+        .plugins
+        .firstWhere((p) => p.id == 'mortise.kv-cleanup');
+    await container.read(pluginControllerProvider.notifier).approvePrivileged(plugin, true);
+    container.read(mortiseHostProvider);
+    await container.read(mortiseHostProvider.notifier).waitForSync();
+    final kernel = container.read(mortiseHostProvider).kernel;
+    expect(kernel.storage['mortise.kv-cleanup']?['counter'], 42);
+
+    // Uninstall -> kernel storage for this extension must be erased cleanly.
+    await container.read(pluginControllerProvider.notifier).removePlugin(plugin.id);
+    await container.read(mortiseHostProvider.notifier).waitForSync();
+    expect(kernel.storage['mortise.kv-cleanup'], isNull);
+  });
+
+  testWidgets('deprecated legacy .ztp banner renders in PluginSettingsSection and cleans up on tap', (tester) async {
+    tester.view.physicalSize = const Size(1366, 768);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final dir = await tester.runAsync(() => Directory.systemTemp.createTemp('zyt_legacy_banner_'));
+    addTearDown(() => dir!.delete(recursive: true));
+    final pluginsDir = '${dir!.path}/plugins';
+    final legacyDir = Directory('$pluginsDir/old.ztp-demo');
+    await tester.runAsync(() async {
+      await legacyDir.create(recursive: true);
+      await File('${legacyDir.path}/manifest.json').writeAsString(
+        jsonEncode({'schemaVersion': 3, 'id': 'old.ztp-demo', 'name': '旧版倒计时', 'version': '1.0.0'}),
+      );
+    });
+
+    final repo = PluginRepository(pluginsDirProvider: () async => pluginsDir);
+    final container = ProviderContainer(
+      overrides: [
+        homeworkRepositoryProvider.overrideWithValue(_MemHomeworkRepo(dir.path)),
+        pluginRepositoryProvider.overrideWithValue(repo),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.runAsync(() => container.read(pluginControllerProvider.notifier).reload());
+    expect(container.read(pluginControllerProvider).deprecatedLegacyPlugins, hasLength(1));
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.build('light'),
+          home: const Scaffold(body: PluginSettingsSection()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('旧版 .ztp 插件'), findsOneWidget);
+    expect(find.textContaining('旧版倒计时'), findsOneWidget);
+    expect(find.text('清理残留'), findsOneWidget);
+
+    final removed = await tester.runAsync(
+      () => container
+          .read(pluginControllerProvider.notifier)
+          .removeAllDeprecatedLegacyPlugins(),
+    );
+    expect(removed, 1);
+    await tester.pumpAndSettle();
+
+    expect(container.read(pluginControllerProvider).deprecatedLegacyPlugins, isEmpty);
+    expect(find.text('清理残留'), findsNothing);
+    expect(legacyDir.existsSync(), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ZuoyetieSplashOverlay shows HidaTerm, Mortise and Flutter branding in default & custom modes across light/dark/narrow', (tester) async {
+    for (final themeName in ['light', 'dark']) {
+      for (final size in const [Size(1366, 768), Size(1920, 1080), Size(360, 780)]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+
+        // 1. Default splash overlay
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.build(themeName),
+            home: MediaQuery(
+              data: MediaQueryData(size: size, disableAnimations: true),
+              child: Stack(
+                children: [
+                  ZuoyetieSplashOverlay(
+                    isReady: false,
+                    onFinished: () {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(find.text('HidaTerm'), findsOneWidget);
+        expect(find.text('powered by Mortise'), findsOneWidget);
+        expect(find.text('Flutter'), findsOneWidget);
+        expect(find.byType(MortiseBrandMark), findsOneWidget);
+        expect(find.byType(FlutterBrandMark), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // 2. Custom splash overlay (bottom white brand bar)
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.build(themeName),
+            home: MediaQuery(
+              data: MediaQueryData(size: size, disableAnimations: true),
+              child: Stack(
+                children: [
+                  ZuoyetieSplashOverlay(
+                    isReady: false,
+                    onFinished: () {},
+                    imageUrl: 'http://127.0.0.1:1/test-splash.png',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(find.text('作业帖'), findsOneWidget);
+        expect(find.text('HidaTerm'), findsOneWidget);
+        expect(find.text('powered by Mortise'), findsOneWidget);
+        expect(find.text('Flutter'), findsOneWidget);
+        expect(find.byType(MortiseBrandMark), findsOneWidget);
+        expect(find.byType(FlutterBrandMark), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    }
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
   });
 }

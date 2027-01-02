@@ -68,7 +68,7 @@ void main() {
     e['resources'] = {'../a.svg': 'YQ=='};
     expect(parse(m), isNull);
   });
-  test('only explicitly granted, unchanged packages mount', () {
+  test('legacy zyt.scene.1 extensions are retired and never mount in v2.1.0', () {
     final p = parse(sample())!;
     final state = PluginRegistryState(plugins: [p]);
     expect(state.activeExtensions, isEmpty);
@@ -77,21 +77,7 @@ void main() {
         p.id: {'__hostPrivilegedVersion': p.approvalKey},
       },
     );
-    expect(trusted.activeExtensions, [p]);
-    expect(
-      trusted.copyWith(enabledMap: {p.id: false}).activeExtensions,
-      isEmpty,
-    );
-    expect(
-      trusted.copyWith(blockedPluginIds: {p.id}).activeExtensions,
-      isEmpty,
-    );
-    expect(
-      trusted
-          .copyWith(plugins: [parse(sample()..['name'] = 'replacement')!])
-          .activeExtensions,
-      isEmpty,
-    );
+    expect(trusted.activeExtensions, isEmpty);
     final inputs = sceneInputs(p, trusted, const HomeworkDb(), '2026-12-31');
     expect(inputs.keys, isNot(contains('total')));
     expect(inputs.keys, isNot(contains('class')));
@@ -183,23 +169,40 @@ void main() {
     expect(plugin.toJson()['extension'], scene.source);
   });
 
-  test('native .ztp install, reload, disable and uninstall', () async {
+  test('legacy .ztp import is rejected and pre-existing disk leftovers are surfaced for cleanup', () async {
     final dir = await Directory.systemTemp.createTemp('scene_test_');
     addTearDown(() => dir.delete(recursive: true));
     final repo = PluginRepository(pluginsDirProvider: () async => dir.path);
     final raw = utf8.encode(jsonEncode(sample(dawn)));
     final bytes = PluginArchive.writeZip({'manifest.json': raw});
-    final p = await repo.importBytes(bytes, {});
-    expect(p?.extension?.assets.length, 9);
-    final installed = (await repo.loadDiskPlugins()).single;
-    expect(installed.approvalKey, p!.approvalKey);
-    await repo.saveState(PersistedPluginState(enabledMap: {p.id: false}));
-    expect((await repo.loadState()).enabledMap[p.id], false);
-    expect(
-      await repo.removeDiskPlugin(p.id, sourceDir: installed.sourceDir),
-      isTrue,
+    await expectLater(
+      repo.importBytes(bytes, {}),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          'message',
+          contains('.mortise'),
+        ),
+      ),
     );
     expect(await repo.loadDiskPlugins(), isEmpty);
+
+    // Pre-existing v2.0.x legacy folder on disk is never loaded, but listed as deprecated tombstone
+    final legacyDir = Directory('${dir.path}/studio.dawn-2027');
+    await legacyDir.create(recursive: true);
+    await File('${legacyDir.path}/manifest.json').writeAsBytes(raw);
+    expect(await repo.loadDiskPlugins(), isEmpty);
+    final deprecated = repo.lastDeprecatedLegacyPlugins;
+    expect(deprecated, hasLength(1));
+    expect(deprecated.single.id, 'studio.dawn-2027');
+    expect(
+      await repo.removeDiskPlugin(
+        deprecated.single.id,
+        sourceDir: deprecated.single.sourceDir,
+      ),
+      isTrue,
+    );
+    expect(await repo.loadDeprecatedLegacyPlugins(), isEmpty);
   });
 
   testWidgets(

@@ -47,12 +47,8 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
     final file = await openFile(
       acceptedTypeGroups: const <XTypeGroup>[
         XTypeGroup(
-          label: '扩展包 (.mortise / .ztp / .zytplugin)',
-          extensions: <String>['mortise', 'ztp', 'zytplugin', 'zip'],
-        ),
-        XTypeGroup(
-          label: '插件清单或旧版 JSON 包 (manifest.json)',
-          extensions: <String>['json'],
+          label: 'Mortise 扩展包 (.mortise)',
+          extensions: <String>['mortise'],
         ),
       ],
     );
@@ -65,17 +61,13 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
         );
     if (!context.mounted) return;
     if (imported == null) {
-      showZuoyetieSnackBar(
-        context,
-        '导入失败：请确认 .mortise / .ztp 扩展包或 manifest.json 格式有效',
-        isError: true,
-      );
+      final err =
+          ref.read(pluginControllerProvider).lastError ??
+          '导入失败：请确认 .mortise 扩展包格式有效';
+      showZuoyetieSnackBar(context, err, isError: true);
     } else {
       setState(() => _expandedIds.add(imported.id));
-      final needConsent =
-          imported.requiresPrivilegedConsent ||
-          (imported.runtimeScript != null &&
-              imported.runtimeScript!.isNotEmpty);
+      final needConsent = imported.requiresPrivilegedConsent;
       showZuoyetieSnackBar(
         context,
         needConsent
@@ -84,33 +76,6 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
         icon: Icons.extension_rounded,
       );
     }
-  }
-
-  Future<void> _exportPluginZtp(
-    BuildContext context,
-    ZuoyetiePluginManifest plugin,
-  ) async {
-    final safeName =
-        '${plugin.id.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}-${plugin.version.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_')}.ztp';
-    final loc = await getSaveLocation(
-      suggestedName: safeName,
-      acceptedTypeGroups: const <XTypeGroup>[
-        XTypeGroup(label: '作业帖单文件插件包 (.ztp)', extensions: <String>['ztp']),
-      ],
-    );
-    if (loc == null || !context.mounted) return;
-    final destPath = loc.path.toLowerCase().endsWith('.ztp')
-        ? loc.path
-        : '${loc.path}.ztp';
-    final ok = await ref
-        .read(pluginControllerProvider.notifier)
-        .exportPluginToZtp(plugin, destPath);
-    if (!context.mounted) return;
-    showZuoyetieSnackBar(
-      context,
-      ok ? '已导出插件包：$destPath' : '导出 .ztp 插件包失败',
-      isError: !ok,
-    );
   }
 
   @override
@@ -208,6 +173,70 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
     );
 
     final listChildren = <Widget>[
+      if (state.deprecatedLegacyPlugins.isNotEmpty) ...<Widget>[
+        Container(
+          key: const ValueKey<String>('deprecated-legacy-plugins-banner'),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: cs.secondaryContainer.withValues(alpha: 0.55),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: cs.outlineVariant.withValues(alpha: 0.5),
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.info_outline_rounded,
+                  size: 18,
+                  color: cs.onSecondaryContainer,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      '检测到 ${state.deprecatedLegacyPlugins.length} 个旧版 .ztp 插件（已弃用且不再运行）',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSecondaryContainer,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'v2.1.0 起统一使用 Mortise (.mortise) 扩展体系。残留项目：${state.deprecatedLegacyPlugins.map((e) => e.name).join('、')}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: cs.onSecondaryContainer.withValues(alpha: 0.85),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (allowLocalPlugins) ...<Widget>[
+                const SizedBox(width: 10),
+                TextButton(
+                  onPressed: () async {
+                    final n = await ctrl.removeAllDeprecatedLegacyPlugins();
+                    if (context.mounted && n > 0) {
+                      showZuoyetieSnackBar(context, '已清理 $n 个旧版 .ztp 插件残留');
+                    }
+                  },
+                  child: const Text('清理残留'),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+      ],
       if (state.activeUiOverrides.isNotEmpty) ...<Widget>[
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -297,29 +326,17 @@ class _PluginSettingsSectionState extends ConsumerState<PluginSettingsSection> {
                 expanded: _expandedIds.contains(plugin.id),
                 values: state.settingsFor(plugin),
                 isMortiseFaulted: isMortiseFaulted,
-                onApproveNode:
-                    !control.isActive &&
-                        plugin.runtimeScript != null &&
-                        plugin.hasPermission('runtime:node')
-                    ? (v) => unawaited(ctrl.approveNode(plugin, v))
-                    : null,
+                onApproveNode: null,
                 onApprovePrivileged:
                     (!control.isActive ||
                             (!control.isManagedDevice &&
                                 allowLocalPlugins &&
-                                (plugin.extension != null ||
-                                    plugin.mortise != null))) &&
+                                plugin.mortise != null)) &&
                         !plugin.isBuiltin &&
                         plugin.requiresPrivilegedConsent
                     ? (v) => unawaited(ctrl.approvePrivileged(plugin, v))
                     : null,
-                onExportZtp:
-                    !kIsWeb &&
-                        !plugin.isBuiltin &&
-                        !plugin.isMortise &&
-                        plugin.sourceDir != null
-                    ? () => unawaited(_exportPluginZtp(context, plugin))
-                    : null,
+                onExportZtp: null,
                 isManagedByCentral: control.isActive && managed != null,
                 toggleLocked: isRequiredManaged || blockedByPolicy,
                 onToggleExpand: () => setState(() {

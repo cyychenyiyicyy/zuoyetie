@@ -90,32 +90,60 @@ Future<List<ZuoyetiePluginManifest>> scanPluginsDirectory(
       continue;
     }
     final manifestFile = File(p.join(entity.path, 'manifest.json'));
-    if (!await manifestFile.exists()) continue;
-    try {
-      final raw = await manifestFile.readAsString();
-      final parsed = ZuoyetiePluginManifest.tryParseJson(
-        raw,
-        sourceDir: entity.path,
-      );
-      if (parsed == null) continue;
-      if (parsed.extension != null) {
-        if (name != parsed.id) continue;
-        final meta = File(p.join(entity.path, '.managed-meta.json'));
-        if (await meta.exists()) {
-          final sha = jsonDecode(await meta.readAsString())['bundleSha256'] as String;
-          if (!await verifyManagedPluginIntegrity(pluginsDir, name, sha)) continue;
-          if (raw != await manifestFile.readAsString()) continue;
-          final verified = ZuoyetiePluginManifest.tryParseJson(
-            raw, sourceDir: entity.path, verifiedBundle: sha,
-          );
-          if (verified != null) out.add(verified);
-          continue;
-        }
-      }
-      out.add(parsed);
-    } catch (_) {
-      // Ignore malformed plugin manifests rather than breaking host startup.
+    if (await manifestFile.exists()) {
+      // v2.1.0: Legacy non-Mortise (.ztp / manifest.json) plugins are deprecated
+      // and never loaded or executed; surfaced separately via scanDeprecatedLegacyPlugins.
+      continue;
     }
+  }
+  out.sort((a, b) => a.id.compareTo(b.id));
+  return out;
+}
+
+/// Safely enumerates legacy pre-v2.1.0 `.ztp` / `manifest.json` plugin directories
+/// left on disk so the UI can show a migration notice and offer one-click removal
+/// without crashing or executing legacy code.
+Future<List<DeprecatedLegacyPlugin>> scanDeprecatedLegacyPlugins(
+  String pluginsDir,
+) async {
+  final root = Directory(pluginsDir);
+  if (!await root.exists()) return const <DeprecatedLegacyPlugin>[];
+  final out = <DeprecatedLegacyPlugin>[];
+  await for (final entity in root.list(followLinks: false)) {
+    if (entity is! Directory) continue;
+    final name = p.basename(entity.path);
+    if (name.startsWith('.') || name.startsWith('_')) continue;
+    final mortiseFile = File(p.join(entity.path, 'package.mortise'));
+    final managedMortiseB64 = File(p.join(entity.path, 'package.mortise.b64'));
+    if (await mortiseFile.exists() || await managedMortiseB64.exists()) {
+      continue;
+    }
+    final manifestFile = File(p.join(entity.path, 'manifest.json'));
+    if (!await manifestFile.exists()) continue;
+    String id = name;
+    String displayName = name;
+    String version = '';
+    try {
+      final decoded = jsonDecode(await manifestFile.readAsString());
+      if (decoded is Map) {
+        final rawId = decoded['id']?.toString().trim() ?? '';
+        final rawName = decoded['name']?.toString().trim() ?? '';
+        final rawVer = decoded['version']?.toString().trim() ?? '';
+        if (rawId.isNotEmpty) id = rawId;
+        if (rawName.isNotEmpty) displayName = rawName;
+        version = rawVer;
+      }
+    } catch (_) {
+      // Best-effort metadata read for deprecated tombstones; never throw.
+    }
+    out.add(
+      DeprecatedLegacyPlugin(
+        id: id,
+        name: displayName,
+        version: version,
+        sourceDir: entity.path,
+      ),
+    );
   }
   out.sort((a, b) => a.id.compareTo(b.id));
   return out;
@@ -196,10 +224,9 @@ Future<void> _activate(
   }
 }
 
-/// Unified plugin importer supporting:
-/// 1. `.ztp` / `.zytplugin` / `.zip` single-file ZIP packages (ClassIsland `.cipx`-style)
-/// 2. `.ztplugin.json` single-file JSON bundles
-/// 3. `manifest.json` from a local development directory
+/// Unified extension importer (v2.1.0+): exclusively installs `.mortise` packages.
+/// Legacy `.ztp` / `.zytplugin` / `.ztplugin.json` / `manifest.json` formats are
+/// rejected cleanly with a clear deprecation message.
 Future<ZuoyetiePluginManifest?> importPluginFromFile(
   String pluginsDir,
   String filePath, {
@@ -211,52 +238,23 @@ Future<ZuoyetiePluginManifest?> importPluginFromFile(
   if (await file.length() > PluginArchive.maxArchiveBytes) return null;
   final bytes = await file.readAsBytes();
 
-  // Single-file ZIP package (.mortise / .ztp / .zytplugin / .zip)
-  if (lower.endsWith('.mortise') ||
-      lower.endsWith('.ztp') ||
-      lower.endsWith('.zytplugin') ||
-      lower.endsWith('.zip') ||
-      PluginArchive.isZipBytes(bytes)) {
+  if (lower.endsWith('.mortise') || PluginArchive.isZipBytes(bytes)) {
     return importPluginFromZtpBytes(
       pluginsDir,
       bytes,
       reservedIds: reservedIds,
     );
   }
-
-  // Single-file JSON bundle (.ztplugin.json) vs local manifest.json directory
-  try {
-    final decoded = jsonDecode(utf8.decode(bytes));
-    if (decoded is! Map) return null;
-    final id =
-        ((decoded['manifest'] is Map ? decoded['manifest'] : decoded)['id'] ??
-                '')
-            .toString()
-            .trim();
-    if (reservedIds.any((e) => e.toLowerCase() == id.toLowerCase())) {
-      return null;
-    }
-    if (decoded['manifest'] is Map) {
-      return await installPluginFromBundle(
-        pluginsDir,
-        Map<String, dynamic>.from(decoded),
-      );
-    }
-  } catch (_) {
-    return null;
-  }
-
-  if (p.basename(lower) != 'manifest.json') return null;
-  return importPluginFromManifest(pluginsDir, filePath);
+  throw const FormatException('旧版 .ztp / JSON 插件格式已于 v2.1.0 弃用，请改用 .mortise 扩展包');
 }
 
-/// Extracts and atomically installs a `.mortise` or `.ztp` single-file package.
+/// Validates and atomically installs a `.mortise` archive.
+/// Rejects legacy `.ztp` packages cleanly with a clear [FormatException].
 Future<ZuoyetiePluginManifest?> importPluginFromZtpBytes(
   String pluginsDir,
   Uint8List archiveBytes, {
   Set<String> reservedIds = const {},
 }) async {
-  // Detect native Mortise package first (unambiguous: strict stored ZIP without schemaVersion/extension).
   final mortiseInstalled = await _tryImportMortiseBytes(
     pluginsDir,
     archiveBytes,
@@ -264,92 +262,28 @@ Future<ZuoyetiePluginManifest?> importPluginFromZtpBytes(
   );
   if (mortiseInstalled != null) return mortiseInstalled;
 
-  final Map<String, Uint8List> entries;
+  // Distinguish legacy `.ztp` archive so callers can show an explicit migration hint.
   try {
-    entries = PluginArchive.readZip(archiveBytes);
-  } catch (_) {
-    return null;
-  }
-  final metaBytes = entries['package-meta.json'];
-  if (metaBytes != null) {
-    try {
-      final hashes = jsonDecode(utf8.decode(metaBytes))['filesSha256'];
-      if (hashes is! Map || hashes.length != entries.length - 1) return null;
-      for (final e in entries.entries) {
-        if (e.key == 'package-meta.json') continue;
-        final digest = await Sha256().hash(e.value);
-        final hex = digest.bytes
-            .map((b) => b.toRadixString(16).padLeft(2, '0'))
-            .join();
-        if (hashes[e.key] != hex) return null;
+    final entries = PluginArchive.readZip(archiveBytes);
+    final manifestBytes = entries['manifest.json'];
+    if (manifestBytes != null) {
+      final decoded = jsonDecode(utf8.decode(manifestBytes));
+      if (decoded is Map &&
+          (decoded.containsKey('schemaVersion') ||
+              decoded.containsKey('extension'))) {
+        throw const FormatException(
+          '旧版 .ztp 插件格式已于 v2.1.0 弃用，请改用 .mortise 扩展包',
+        );
       }
-    } catch (_) {
-      return null;
     }
-  }
-  final manifestBytes = entries['manifest.json'];
-  if (manifestBytes == null) return null;
-
-  final String rawManifest;
-  try {
-    rawManifest = utf8.decode(manifestBytes);
-  } catch (_) {
-    return null;
-  }
-  final parsed = ZuoyetiePluginManifest.tryParseJson(rawManifest);
-  if (parsed?.extension != null && entries.keys.any((key) =>
-      key != 'manifest.json' && key != 'package-meta.json')) {
-    return null;
-  }
-  if (parsed == null ||
-      reservedIds.any((e) => e.toLowerCase() == parsed.id.toLowerCase())) {
-    return null;
-  }
-
-  final safeId = _sanitizePluginDirName(parsed.id);
-  if (safeId == null) return null;
-
-  final root = Directory(pluginsDir);
-  if (!await root.exists()) {
-    await root.create(recursive: true);
-  }
-  final targetDir = Directory(p.join(pluginsDir, safeId));
-  if (!_isStrictChildPath(pluginsDir, targetDir.path)) return null;
-
-  final stageDir = Directory(
-    p.join(pluginsDir, '.ztp-$safeId-${DateTime.now().microsecondsSinceEpoch}'),
-  );
-  await stageDir.create(recursive: true);
-  try {
-    for (final entry in entries.entries) {
-      final rel = PluginArchive.sanitizeEntryPath(entry.key);
-      if (rel == null) continue;
-      if (rel
-          .split('/')
-          .any((seg) => seg == 'node_modules' || seg.startsWith('.'))) {
-        continue;
-      }
-      final outFile = File(p.join(stageDir.path, rel));
-      if (!_isStrictChildPath(stageDir.path, outFile.path)) continue;
-      await outFile.parent.create(recursive: true);
-      await outFile.writeAsBytes(entry.value, flush: true);
-    }
-    await _activate(stageDir, targetDir, parsed);
-    return ZuoyetiePluginManifest.tryParseJson(
-      rawManifest,
-      sourceDir: targetDir.path,
-    );
-  } catch (_) {
-    if (await stageDir.exists()) {
-      try {
-        await stageDir.delete(recursive: true);
-      } catch (_) {}
-    }
-    return null;
-  }
+  } on FormatException {
+    rethrow;
+  } catch (_) {}
+  return null;
 }
 
-/// Helper to parse and atomically stage a `.mortise` archive on disk.
+/// Helper to validate and atomically stage a `.mortise` archive on disk.
+/// Full manifest & Zuoyetie descriptor validation runs BEFORE writing to targetDir.
 Future<ZuoyetiePluginManifest?> _tryImportMortiseBytes(
   String pluginsDir,
   Uint8List archiveBytes, {
@@ -358,6 +292,13 @@ Future<ZuoyetiePluginManifest?> _tryImportMortiseBytes(
   final MortisePackage pkg;
   try {
     pkg = await MortisePackage.parse(archiveBytes);
+  } catch (_) {
+    return null;
+  }
+  // Validate Zuoyetie descriptor, permissions (reject runtime:node / wildcard net:fetch)
+  // BEFORE creating or replacing any directory on disk.
+  try {
+    ZuoyetiePluginManifest.fromMortise(pkg, archiveBytes: archiveBytes);
   } catch (_) {
     return null;
   }
@@ -625,6 +566,12 @@ Future<ZuoyetiePluginManifest?> installPluginFromBundle(
         archiveBytes,
         expectedDigest: expectedDigest,
       );
+      // Validate Zuoyetie descriptor BEFORE modifying targetDir on disk.
+      ZuoyetiePluginManifest.fromMortise(
+        pkg,
+        archiveBytes: archiveBytes,
+        rawManifest: Map<String, dynamic>.from(rawManifest),
+      );
     } catch (_) {
       return null;
     }
@@ -698,88 +645,8 @@ Future<ZuoyetiePluginManifest?> installPluginFromBundle(
     }
   }
 
-  final parsed = ZuoyetiePluginManifest.fromJson(rawManifest);
-  if (parsed == null) return null;
-  final safeId = _sanitizePluginDirName(parsed.id);
-  if (safeId == null) return null;
-
-  final root = Directory(pluginsDir);
-  if (!await root.exists()) {
-    await root.create(recursive: true);
-  }
-  final targetDir = Directory(p.join(pluginsDir, safeId));
-  if (!_isStrictChildPath(pluginsDir, targetDir.path)) return null;
-
-  final stageDir = Directory(
-    p.join(
-      pluginsDir,
-      '.remote-$safeId-${DateTime.now().microsecondsSinceEpoch}',
-    ),
-  );
-  await stageDir.create(recursive: true);
-  try {
-    if (parsed.extension != null && rawFiles is Map && rawFiles.keys.any(
-      (key) => key != 'manifest.json' && key != 'package-meta.json',
-    )) {
-      throw const FormatException('扩展资源必须内联');
-    }
-    final writtenFiles = <String>[];
-    var wroteManifest = false;
-
-    if (rawFiles is Map) {
-      for (final e in rawFiles.entries) {
-        final rel = PluginArchive.sanitizeEntryPath(e.key.toString());
-        if (rel == null ||
-            rel.split('/').any((s) => s.startsWith('.')) ||
-            writtenFiles.any((k) => k.toLowerCase() == rel.toLowerCase())) {
-          throw const FormatException('插件包路径非法或重复');
-        }
-        final content = e.value?.toString() ?? '';
-        final outFile = File(p.join(stageDir.path, rel));
-        if (!_isStrictChildPath(stageDir.path, outFile.path)) continue;
-        await outFile.parent.create(recursive: true);
-        await outFile.writeAsBytes(utf8.encode(content), flush: true);
-        writtenFiles.add(rel);
-        if (rel == 'manifest.json') wroteManifest = true;
-      }
-    }
-    if (!wroteManifest) {
-      final manifestBytes = utf8.encode(
-        const JsonEncoder.withIndent('  ').convert(rawManifest),
-      );
-      await File(p.join(stageDir.path, 'manifest.json'))
-          .writeAsBytes(manifestBytes, flush: true);
-      writtenFiles.add('manifest.json');
-    }
-    if (bundleSha256.isNotEmpty) {
-      // Store canonical envelope metadata only; verification recomputes the exact
-      // coreBundleJson from LIVE disk file contents against the server-signed SHA-256!
-      await File(p.join(stageDir.path, '.managed-meta.json')).writeAsString(
-        jsonEncode(<String, dynamic>{
-          'bundleSha256': bundleSha256,
-          'id': bundle['id'] ?? parsed.id,
-          'version': bundle['version'] ?? parsed.version,
-          'hasNodeRuntime': bundle['hasNodeRuntime'] == true,
-          'manifest': rawManifest,
-          'fileKeys': writtenFiles,
-          'wroteSynthesizedManifest': !wroteManifest,
-        }),
-        flush: true,
-      );
-    }
-    await _activate(stageDir, targetDir, parsed);
-    return ZuoyetiePluginManifest.fromJson(
-      rawManifest,
-      sourceDir: targetDir.path,
-    );
-  } catch (_) {
-    if (await stageDir.exists()) {
-      try {
-        await stageDir.delete(recursive: true);
-      } catch (_) {}
-    }
-    return null;
-  }
+  // v2.1.0: Legacy non-Mortise remote bundles are deprecated and ignored safely.
+  return null;
 }
 
 /// Verifies every installed file of a Central Control managed plugin by

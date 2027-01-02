@@ -10,7 +10,6 @@ import 'package:zuoyetie/application/providers/plugin_services.dart';
 import 'package:zuoyetie/core/theme/app_theme.dart';
 import 'package:zuoyetie/data/plugins/plugin_repository.dart';
 import 'package:zuoyetie/data/plugins/plugin_worker.dart';
-import 'package:zuoyetie/domain/entities/central_control_models.dart';
 import 'package:zuoyetie/domain/entities/homework_db.dart';
 import 'package:zuoyetie/domain/entities/plugin_models.dart';
 import 'package:zuoyetie/domain/repositories/homework_repository.dart';
@@ -87,7 +86,6 @@ void main() {
     File('${dir.path}/manifest.json').readAsStringSync(),
   ) as Map<String, dynamic>;
   final plugin = ZuoyetiePluginManifest.fromJson(raw, sourceDir: dir.path)!;
-  final key = plugin.fullPageKey('clock');
   late ProviderContainer scope;
   late List<_Worker> workers;
   void prepare() {
@@ -190,21 +188,22 @@ void main() {
   );
 
   testWidgets(
-    'service runs off-page, shuts down on revocation, ignores late results and retries failures',
+    'legacy runtime:node background services are permanently blocked in v2.1.0',
     (tester) async {
       prepare();
       scope.read(pluginServicesProvider);
       await tester.pump();
       final ctrl = scope.read(pluginControllerProvider.notifier);
       await ctrl.approveNode(plugin, true);
-      await tester.pump();
-      expect(workers, isEmpty);
       await ctrl.approveServices(plugin, true);
       await tester.pump();
-      expect(scope.read(pluginServicesProvider)[key], '运行中');
-      final first = workers.single;
-      expect(first.events, ['start']);
       final hw = scope.read(homeworkControllerProvider);
+      expect(ctrl.nodeDenial(plugin, hw.db)?.notice, contains('.mortise'));
+      expect(workers, isEmpty);
+      expect(
+        scope.read(pluginServicesProvider).values.single,
+        contains('.mortise'),
+      );
       final reply = await ctrl.runAction(
         plugin: plugin,
         actionId: 'serviceCommand',
@@ -212,59 +211,8 @@ void main() {
         db: hw.db,
         activeDate: hw.activeDate,
       );
-      expect(reply.isError, false);
-      expect(first.events.last, 'command');
-      expect(first.payload!['params']['command'], 'reset');
-      expect(first.payload!['settings'], isNot(contains('__hostNodeVersion')));
-      expect(first.payload!.containsKey('homework'), false);
-      await tester.pump(const Duration(seconds: 15));
-      expect(first.events.last, 'tick');
-      await ctrl.updatePluginSetting(plugin.id, 'minutes', 15);
-      await tester.pump();
-      expect(first.events.last, 'settings');
-      expect(first.payload!['settings']['minutes'], 15);
-      scope.read(homeworkControllerProvider.notifier).setDate('2025-04-12');
-      await tester.pump();
-      expect(first.events.last, 'context');
-      first.publish({
-        'storagePatches': {'elapsed': 'ok'},
-        'navigateDate': '2020-01-01',
-      });
-      await tester.pump();
-      expect(scope.read(homeworkControllerProvider).activeDate, '2025-04-12');
-      await ctrl.approveServices(plugin, false);
-      expect(first.stopped, true);
-      first.publish({
-        'storagePatches': {'elapsed': 'late'},
-      });
-      expect(ctrl.currentStorageFor(plugin)['elapsed'], 'ok');
-      await ctrl.approveServices(plugin, true);
-      await tester.pump();
-      workers.last.fail('unexpected exit');
-      expect(scope.read(pluginServicesProvider)[key], 'unexpected exit');
-      scope.read(pluginServicesProvider.notifier).retry(key);
-      await tester.pump();
-      expect(workers.length, 3);
-      await ctrl.setPluginEnabled(plugin.id, false);
-      await tester.pump();
-      expect(workers.last.stopped, true);
-      expect(scope.read(pluginServicesProvider), isEmpty);
-      await ctrl.setPluginEnabled(plugin.id, true);
-      await tester.pump();
-      expect(workers.length, 4);
-      await scope
-          .read(homeworkControllerProvider.notifier)
-          .updateCentralControlConfig(
-            const CentralControlConfig(
-              enrolled: true,
-              deviceToken: 'test',
-              serverUrl: 'https://school.invalid',
-              effectivePolicy: CentralPolicy(allowLocalPlugins: false),
-            ),
-          );
-      await tester.pump();
-      expect(workers.last.stopped, true);
-      expect(scope.read(pluginControllerProvider).settingsPages, isEmpty);
+      expect(reply.isError, isTrue);
+      expect(tester.takeException(), isNull);
     },
   );
 

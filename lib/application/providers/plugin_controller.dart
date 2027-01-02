@@ -101,6 +101,7 @@ class PluginRegistryState {
   const PluginRegistryState({
     this.loaded = false,
     this.plugins = const <ZuoyetiePluginManifest>[],
+    this.deprecatedLegacyPlugins = const <DeprecatedLegacyPlugin>[],
     this.enabledMap = const <String, bool>{},
     this.settingsMap = const <String, Map<String, dynamic>>{},
     this.storageMap = const <String, Map<String, dynamic>>{},
@@ -118,6 +119,7 @@ class PluginRegistryState {
 
   final bool loaded;
   final List<ZuoyetiePluginManifest> plugins;
+  final List<DeprecatedLegacyPlugin> deprecatedLegacyPlugins;
   final Map<String, bool> enabledMap;
   final Map<String, Map<String, dynamic>> settingsMap;
   final Map<String, Map<String, dynamic>> storageMap;
@@ -177,16 +179,9 @@ class PluginRegistryState {
     });
   }
 
-  List<ZuoyetiePluginManifest> get activeExtensions {
-    final list = enabledPlugins
-        .where((p) => p.extension != null && isPrivilegedApproved(p))
-        .toList();
-    list.sort((a, b) {
-      final rank = b.extension!.priority.compareTo(a.extension!.priority);
-      return rank == 0 ? a.id.compareTo(b.id) : rank;
-    });
-    return list.take(4).toList();
-  }
+  // v2.1.0: Legacy ExtensionScene (.ztp) runtime is retired in favor of Mortise.
+  List<ZuoyetiePluginManifest> get activeExtensions =>
+      const <ZuoyetiePluginManifest>[];
 
   List<ZuoyetiePluginManifest> get activeMortiseExtensions {
     final list = enabledPlugins
@@ -195,6 +190,12 @@ class PluginRegistryState {
     list.sort((a, b) => a.id.compareTo(b.id));
     return list.take(4).toList();
   }
+
+  /// Stable change-detection signature for [activeMortiseExtensions] so
+  /// Riverpod listeners only re-sync when the active extension set or digest changes.
+  String get activeMortiseSignature => activeMortiseExtensions
+      .map((p) => '${p.id}:${p.mortise!.digest}')
+      .join('|');
 
   List<ZuoyetiePluginManifest> get enabledPlugins =>
       plugins.where(isEnabled).toList();
@@ -399,6 +400,7 @@ class PluginRegistryState {
   PluginRegistryState copyWith({
     bool? loaded,
     List<ZuoyetiePluginManifest>? plugins,
+    List<DeprecatedLegacyPlugin>? deprecatedLegacyPlugins,
     Map<String, bool>? enabledMap,
     Map<String, Map<String, dynamic>>? settingsMap,
     Map<String, Map<String, dynamic>>? storageMap,
@@ -418,6 +420,8 @@ class PluginRegistryState {
     return PluginRegistryState(
       loaded: loaded ?? this.loaded,
       plugins: plugins ?? this.plugins,
+      deprecatedLegacyPlugins:
+          deprecatedLegacyPlugins ?? this.deprecatedLegacyPlugins,
       enabledMap: enabledMap ?? this.enabledMap,
       settingsMap: settingsMap ?? this.settingsMap,
       storageMap: storageMap ?? this.storageMap,
@@ -553,6 +557,7 @@ class PluginController extends Notifier<PluginRegistryState> {
   Future<void> reload() async {
     final repo = ref.read(pluginRepositoryProvider);
     final diskPlugins = await repo.loadDiskPlugins();
+    final deprecatedLegacy = repo.lastDeprecatedLegacyPlugins;
     final persisted = await repo.loadState();
     if (!ref.mounted) return;
 
@@ -626,6 +631,7 @@ class PluginController extends Notifier<PluginRegistryState> {
     state = state.copyWith(
       loaded: true,
       plugins: merged,
+      deprecatedLegacyPlugins: deprecatedLegacy,
       dynamicPageBodies: const {},
       dynamicBoardCards: const {},
       dynamicUiSlots: const {},
@@ -948,16 +954,34 @@ class PluginController extends Notifier<PluginRegistryState> {
     Uint8List? bytes,
   }) async {
     final repo = ref.read(pluginRepositoryProvider);
-    if (!state.allowLocalPlugins) return null;
+    if (!state.allowLocalPlugins) {
+      state = state.copyWith(lastError: '集控策略已禁止导入本地扩展');
+      return null;
+    }
     final reserved = {
       for (final p in kBuiltinPlugins) p.id,
       if (state.control.isActive)
         for (final p in state.control.managedPlugins) p.id,
     };
-    final imported = bytes == null
-        ? await repo.importFromManifestFile(manifestPath, reservedIds: reserved)
-        : await repo.importBytes(bytes, reserved);
-    if (imported == null) return null;
+    final ZuoyetiePluginManifest? imported;
+    try {
+      imported = bytes == null
+          ? await repo.importFromManifestFile(
+              manifestPath,
+              reservedIds: reserved,
+            )
+          : await repo.importBytes(bytes, reserved);
+    } on FormatException catch (e) {
+      state = state.copyWith(lastError: e.message);
+      return null;
+    }
+    if (imported == null) {
+      state = state.copyWith(
+        lastError: '导入失败：请确认 .mortise 扩展包格式与权限声明有效',
+      );
+      return null;
+    }
+    state = state.copyWith(clearError: true);
     // A replacement with the same version still requires fresh local consent.
     await approveServices(imported, false);
     await approveNode(imported, false);
@@ -965,6 +989,31 @@ class PluginController extends Notifier<PluginRegistryState> {
     await reload();
     await setPluginEnabled(imported.id, true);
     return imported;
+  }
+
+  Future<bool> removeDeprecatedLegacyPlugin(DeprecatedLegacyPlugin item) async {
+    final repo = ref.read(pluginRepositoryProvider);
+    final ok = await repo.removeDiskPlugin(item.id, sourceDir: item.sourceDir);
+    if (ok) {
+      await reload();
+    }
+    return ok;
+  }
+
+  Future<int> removeAllDeprecatedLegacyPlugins() async {
+    final items = List<DeprecatedLegacyPlugin>.from(
+      state.deprecatedLegacyPlugins,
+    );
+    var removed = 0;
+    for (final item in items) {
+      if (await ref
+          .read(pluginRepositoryProvider)
+          .removeDiskPlugin(item.id, sourceDir: item.sourceDir)) {
+        removed++;
+      }
+    }
+    if (removed > 0) await reload();
+    return removed;
   }
 
   Future<bool> exportPluginToZtp(
@@ -1546,48 +1595,12 @@ class PluginController extends Notifier<PluginRegistryState> {
   }
 
   PluginActionResult? nodeDenial(ZuoyetiePluginManifest plugin, HomeworkDb db) {
-    if (!db.control.isActive &&
-        state.settingsMap[plugin.id]?['__hostNodeVersion'] != plugin.version) {
-      return const PluginActionResult(
-        notice: '请在插件设置中单独允许此版本的 Node 脚本',
-        isError: true,
-      );
-    }
-    // Native Node scripts have network access outside the declarative host.
-    if (!plugin.hasPermission('network:fetch')) {
-      return const PluginActionResult(
-        notice: '原生脚本无法隔离网络，未授权网络时禁止启动',
-        isError: true,
-      );
-    }
-    if (!plugin.hasPermission('runtime:node')) {
-      return const PluginActionResult(
-        notice: '插件未声明 runtime:node 权限，已拦截脚本执行',
-        isError: true,
-      );
-    }
-    // Section 6: Under Central Control, Node scripts require BOTH policy allowNodePlugins
-    // AND explicit admin per-plugin allowNode approval!
-    if (db.control.isActive) {
-      final managed = db.control.managedPlugins
-          .where((d) => d.id == plugin.id)
-          .firstOrNull;
-      final nodeAllowed =
-          db.control.effectivePolicy.allowNodePlugins &&
-          managed != null &&
-          managed.mode != 'blocked' &&
-          managed.allowNode &&
-          managed.version == plugin.version &&
-          db.control.installedManagedPluginShas[plugin.id] == managed.sha256 &&
-          plugin.permissions.every(managed.permissions.contains);
-      if (!nodeAllowed) {
-        return const PluginActionResult(
-          notice: '集控默认仅允许声明式插件，Node 脚本需管理员在后台显式放行',
-          isError: true,
-        );
-      }
-    }
-    return null;
+    // v2.1.0: Legacy Node.js / .ztp runtime is deprecated and unconditionally
+    // disabled; all extensions run exclusively inside Mortise QuickJS-NG sandboxes.
+    return const PluginActionResult(
+      notice: '旧版 .ztp / Node 插件运行时已于 v2.1.0 弃用，请改用 .mortise 扩展包',
+      isError: true,
+    );
   }
 
   Future<PluginActionResult> runAction({

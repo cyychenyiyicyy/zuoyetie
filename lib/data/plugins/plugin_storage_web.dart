@@ -1,14 +1,11 @@
-import 'dart:typed_data';
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:mortise/mortise.dart';
 import 'package:web/web.dart' as web;
 
-import 'plugin_archive.dart';
-
-import 'package:crypto/crypto.dart';
-import 'package:mortise/mortise.dart';
-
 import '../../domain/entities/plugin_models.dart';
+import 'plugin_archive.dart';
 
 const _prefix = 'zyt.scene.1.';
 const _mortisePrefix = 'zyt.mortise.1.';
@@ -23,9 +20,7 @@ void _put(String key, String value) {
   }
 }
 
-Future<List<ZuoyetiePluginManifest>> scanPluginsDirectory(
-  String pluginsDir,
-) async {
+void _hydrateFromLocalStorage() {
   try {
     final store = web.window.localStorage;
     for (var i = 0; i < store.length; i++) {
@@ -36,13 +31,13 @@ Future<List<ZuoyetiePluginManifest>> scanPluginsDirectory(
       }
     }
   } catch (_) {}
+}
+
+Future<List<ZuoyetiePluginManifest>> scanPluginsDirectory(
+  String pluginsDir,
+) async {
+  _hydrateFromLocalStorage();
   final list = <ZuoyetiePluginManifest>[];
-  for (final e in _memory.entries.where((e) => e.key.startsWith(_prefix))) {
-    final parsed = ZuoyetiePluginManifest.tryParseJson(e.value);
-    if (parsed?.extension != null && e.key == _prefix + parsed!.id) {
-      list.add(parsed);
-    }
-  }
   for (final e in _memory.entries.where(
     (e) => e.key.startsWith(_mortisePrefix),
   )) {
@@ -55,6 +50,29 @@ Future<List<ZuoyetiePluginManifest>> scanPluginsDirectory(
     } catch (_) {}
   }
   return list;
+}
+
+Future<List<DeprecatedLegacyPlugin>> scanDeprecatedLegacyPlugins(
+  String pluginsDir,
+) async {
+  _hydrateFromLocalStorage();
+  final out = <DeprecatedLegacyPlugin>[];
+  for (final e in _memory.entries.where((e) => e.key.startsWith(_prefix))) {
+    final id = e.key.substring(_prefix.length);
+    var displayName = id;
+    var version = '';
+    try {
+      final decoded = jsonDecode(e.value);
+      if (decoded is Map) {
+        final n = decoded['name']?.toString().trim() ?? '';
+        if (n.isNotEmpty) displayName = n;
+        version = decoded['version']?.toString().trim() ?? '';
+      }
+    } catch (_) {}
+    out.add(DeprecatedLegacyPlugin(id: id, name: displayName, version: version));
+  }
+  out.sort((a, b) => a.id.compareTo(b.id));
+  return out;
 }
 
 Future<String?> readPluginStateJson(String pluginsDir) async {
@@ -82,37 +100,34 @@ Future<ZuoyetiePluginManifest?> importPluginFromZtpBytes(
   try {
     final pkg = await MortisePackage.parse(archiveBytes);
     if (reservedIds.contains(pkg.id)) return null;
+    // Validate Zuoyetie descriptor BEFORE writing to localStorage.
+    final manifest = ZuoyetiePluginManifest.fromMortise(
+      pkg,
+      archiveBytes: archiveBytes,
+    );
     _put(_mortisePrefix + pkg.id, base64Encode(archiveBytes));
-    return ZuoyetiePluginManifest.fromMortise(pkg, archiveBytes: archiveBytes);
-  } catch (_) {
-    // Fall through to legacy/scene .ztp parsing.
-  }
-  try {
-    if (archiveBytes.length > 3 * 1024 * 1024) return null;
-    final entries = PluginArchive.isZipBytes(archiveBytes)
-        ? PluginArchive.readZip(archiveBytes)
-        : {'manifest.json': archiveBytes};
-    if (entries.keys.any(
-      (k) => k != 'manifest.json' && k != 'package-meta.json',
-    )) {
-      return null;
-    }
-    final bytes = entries['manifest.json']!;
-    if (entries.containsKey('package-meta.json')) {
-      final hash = jsonDecode(
-        utf8.decode(entries['package-meta.json']!),
-      )['filesSha256']['manifest.json'];
-      if (hash != sha256.convert(bytes).toString()) return null;
-    }
-    final raw = utf8.decode(bytes);
-    final plugin = ZuoyetiePluginManifest.tryParseJson(raw);
-    if (plugin == null ||
-        plugin.extension == null ||
-        reservedIds.contains(plugin.id)) {
-      return null;
-    }
-    _put(_prefix + plugin.id, raw);
-    return plugin;
+    return manifest;
+  } on FormatException {
+    // Check if it was a legacy `.ztp` archive to return a clear migration notice.
+    try {
+      final entries = PluginArchive.isZipBytes(archiveBytes)
+          ? PluginArchive.readZip(archiveBytes)
+          : <String, Uint8List>{'manifest.json': archiveBytes};
+      final raw = entries['manifest.json'];
+      if (raw != null) {
+        final decoded = jsonDecode(utf8.decode(raw));
+        if (decoded is Map &&
+            (decoded.containsKey('schemaVersion') ||
+                decoded.containsKey('extension'))) {
+          throw const FormatException(
+            '旧版 .ztp 插件格式已于 v2.1.0 弃用，请改用 .mortise 扩展包',
+          );
+        }
+      }
+    } on FormatException {
+      rethrow;
+    } catch (_) {}
+    return null;
   } catch (_) {
     return null;
   }

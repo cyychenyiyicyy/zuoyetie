@@ -1,15 +1,61 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:zuoyetie/data/plugins/plugin_archive.dart';
 import 'package:zuoyetie/data/plugins/plugin_storage_native.dart';
 import 'package:zuoyetie/data/repositories/central_control_repository.dart';
 import 'package:zuoyetie/data/update_handoff.dart';
 import 'package:zuoyetie/domain/entities/central_control_models.dart';
+
+Uint8List _buildStoredMortiseZip(Map<String, String> entries) {
+  final body = BytesBuilder(copy: false);
+  final central = BytesBuilder(copy: false);
+  var count = 0;
+  for (final e in entries.entries) {
+    final nameBytes = Uint8List.fromList(utf8.encode(e.key));
+    final data = Uint8List.fromList(utf8.encode(e.value));
+    final checksum = PluginArchive.crc32(data);
+    final localOffset = body.length;
+    final lh = ByteData(30);
+    lh.setUint32(0, 0x04034b50, Endian.little);
+    lh.setUint16(4, 20, Endian.little);
+    lh.setUint16(12, 33, Endian.little);
+    lh.setUint32(14, checksum, Endian.little);
+    lh.setUint32(18, data.length, Endian.little);
+    lh.setUint32(22, data.length, Endian.little);
+    lh.setUint16(26, nameBytes.length, Endian.little);
+    final lhBytes = lh.buffer.asUint8List();
+    body.add(lhBytes);
+    body.add(nameBytes);
+    body.add(data);
+    final ch = ByteData(46);
+    ch.setUint32(0, 0x02014b50, Endian.little);
+    ch.setUint16(4, 20, Endian.little);
+    final chBytes = ch.buffer.asUint8List();
+    chBytes.setRange(6, 30, lhBytes, 4);
+    ch.setUint32(42, localOffset, Endian.little);
+    central.add(chBytes);
+    central.add(nameBytes);
+    count++;
+  }
+  final cdOffset = body.length;
+  final cdBytes = central.takeBytes();
+  body.add(cdBytes);
+  final eocd = ByteData(22);
+  eocd.setUint32(0, 0x06054b50, Endian.little);
+  eocd.setUint16(8, count, Endian.little);
+  eocd.setUint16(10, count, Endian.little);
+  eocd.setUint32(12, cdBytes.length, Endian.little);
+  eocd.setUint32(16, cdOffset, Endian.little);
+  body.add(eocd.buffer.asUint8List());
+  return body.takeBytes();
+}
 
 void main() {
   test('plugin bundles stay inside the configured server path', () async {
@@ -64,8 +110,25 @@ async function post(path,body){
 }
 await post('admin/setup',{orgName:'Test',username:'admin',password:'test-password',initialClasses:[{name:'Test',enrollCode:'ENROLL11'}]});
 const dev=await post('enroll/class',{enrollCode:'ENROLL11',platform:'windows',machineId:'TEST',deviceName:'Test'});
-await post('admin/plugins/install-official',{});
-const code='managed.exam-countdown';
+const {crc32} = await import('node:zlib');
+function zipStored(entries){
+ const body=[],index=[]; let offset=0;
+ for(const [name,content] of Object.entries(entries)){
+  const fn=Buffer.from(name,'ascii'), data=Buffer.from(content,'utf8');
+  const h=Buffer.alloc(30); h.writeUInt32LE(0x04034b50,0); h.writeUInt16LE(20,4); h.writeUInt16LE(33,12);
+  h.writeUInt32LE(crc32(data),14); h.writeUInt32LE(data.length,18); h.writeUInt32LE(data.length,22); h.writeUInt16LE(fn.length,26);
+  const c=Buffer.alloc(46); c.writeUInt32LE(0x02014b50,0); c.writeUInt16LE(20,4); h.copy(c,6,4); c.writeUInt32LE(offset,42);
+  index.push(c,fn); body.push(h,fn,data); offset+=h.length+fn.length+data.length;
+ }
+ const d=Buffer.concat(index), e=Buffer.alloc(22);
+ e.writeUInt32LE(0x06054b50,0); e.writeUInt16LE(Object.keys(entries).length,8); e.writeUInt16LE(Object.keys(entries).length,10);
+ e.writeUInt32LE(d.length,12); e.writeUInt32LE(offset,16);
+ return Buffer.concat([...body,d,e]);
+}
+const code='managed.mortise-countdown';
+const pkg=zipStored({'manifest.json':JSON.stringify({id:code,version:'1.0.0',permissions:['theme:write'],theme:{title:'倒计时主题',accent:'#0F766E'}})});
+const up=await fetch(base+'/api/v1/admin/plugins/upload-mortise',{method:'POST',headers:{cookie,'content-type':'application/octet-stream'},body:pkg});
+if(!up.ok)throw Error('upload-mortise '+up.status);
 const classes=await (await fetch(base+'/api/v1/admin/classes',{headers:{cookie}})).json();
 console.log(JSON.stringify({base,token:dev.deviceToken,id:dev.deviceId}));
 process.stdin.once('data',async()=>{
@@ -108,7 +171,7 @@ process.stdin.once('end',()=>process.exit(0));
           .timeout(const Duration(seconds: 10));
       final snapshot = await repo.fetchDeviceState(cfg);
       final directive = snapshot.config.managedPlugins.single;
-      expect(directive.id, 'managed.exam-countdown');
+      expect(directive.id, 'managed.mortise-countdown');
       final bundle = await repo.downloadPluginBundle(
         snapshot.config,
         directive.downloadUrl,
@@ -269,18 +332,54 @@ store.db.close();
     },
   );
 
-  test('managed plugin integrity check verifies live files against server-signed bundle SHA-256', () async {
+  test('managed plugin integrity check verifies Mortise bundle SHA-256 and rejects legacy bundles', () async {
     final tmp = await Directory.systemTemp.createTemp('zyt-plug-int-');
     addTearDown(() => tmp.delete(recursive: true));
+
+    // Legacy non-Mortise bundle must be rejected in v2.1.0
+    final legacyBundle = <String, dynamic>{
+      'id': 'school.legacy',
+      'version': '1.0.0',
+      'hasNodeRuntime': false,
+      'manifest': <String, dynamic>{
+        'id': 'school.legacy',
+        'name': 'Legacy',
+        'version': '1.0.0',
+        'permissions': <String>['dock:page'],
+      },
+      'files': <String, dynamic>{
+        'manifest.json': '{"id":"school.legacy","name":"Legacy","version":"1.0.0"}',
+      },
+    };
+    expect(await installPluginFromBundle(tmp.path, legacyBundle), isNull);
+
+    // Valid Mortise managed bundle installs and passes integrity verification
+    final mortiseBytes = _buildStoredMortiseZip({
+      'manifest.json': jsonEncode({
+        'id': 'school.demo',
+        'version': '1.0.0',
+        'permissions': ['theme:write'],
+        'theme': {'title': 'Demo', 'accent': '#0F766E'},
+      }),
+    });
+    final archiveDigest = (await Sha256().hash(mortiseBytes)).bytes
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
     final manifest = <String, dynamic>{
+      'schemaVersion': 3,
       'id': 'school.demo',
       'name': 'Demo',
       'version': '1.0.0',
-      'permissions': <String>['dock:page'],
+      'permissions': <String>['theme:write'],
+      'mortise': <String, dynamic>{
+        'api': 1,
+        'digest': archiveDigest,
+        'permissions': <String>['theme:write'],
+        'theme': <String, dynamic>{'title': 'Demo', 'accent': '#0F766E'},
+      },
     };
     final files = <String, dynamic>{
-      'manifest.json': jsonEncode(manifest),
-      'runtime.mjs': 'console.log("ok");',
+      'package.mortise.b64': base64Encode(mortiseBytes),
     };
     final bundle = <String, dynamic>{
       'id': 'school.demo',
@@ -300,13 +399,14 @@ store.db.close();
       bundleSha256: sha,
     );
     expect(installed, isNotNull);
+    expect(installed!.isMortise, isTrue);
     expect(
       await verifyManagedPluginIntegrity(tmp.path, 'school.demo', sha),
       isTrue,
     );
     // Tampering with an installed file must fail verification against signed sha
-    final runtime = File(p.join(tmp.path, 'school.demo', 'runtime.mjs'));
-    await runtime.writeAsString('console.log("tampered");');
+    final pkgFile = File(p.join(tmp.path, 'school.demo', 'package.mortise.b64'));
+    await pkgFile.writeAsString('tampered');
     expect(
       await verifyManagedPluginIntegrity(tmp.path, 'school.demo', sha),
       isFalse,

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/zuoyetie_tokens.dart';
+import '../plugins/mortise_brand_mark.dart';
 
 /// The optional server image is layered over the offline startup animation.
 class ZuoyetieSplashOverlay extends StatefulWidget {
@@ -234,41 +235,84 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
                   ),
                 ),
 
-                // Bottom signature: bundled offline GitHub avatar + HidaTerm
+                // Bottom signature: HidaTerm + powered by Mortise + Flutter
                 Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 24,
+                  left: 16,
+                  right: 16,
+                  bottom: 22,
                   child: Center(
-                    child: Opacity(
-                      opacity: 0.72,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          ClipOval(
-                            child: Image.asset(
-                              'assets/icons/author_avatar.png',
-                              width: 22,
-                              height: 22,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => Icon(
-                                Icons.account_circle_outlined,
-                                size: 22,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Opacity(
+                        opacity: 0.84,
+                        child: Row(
+                          key: const ValueKey('splash-default-footer'),
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: <Widget>[
+                            ClipOval(
+                              child: Image.asset(
+                                'assets/icons/author_avatar.png',
+                                width: 20,
+                                height: 20,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => Icon(
+                                  Icons.account_circle_outlined,
+                                  size: 20,
+                                  color: muted,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              'HidaTerm',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.25,
                                 color: muted,
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'HidaTerm',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.3,
-                              color: muted,
+                            Container(
+                              width: 1,
+                              height: 13,
+                              margin: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              color: muted.withValues(alpha: 0.34),
                             ),
-                          ),
-                        ],
+                            const MortiseBrandMark(size: 18),
+                            const SizedBox(width: 6),
+                            Text(
+                              'powered by Mortise',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.2,
+                                color: muted,
+                              ),
+                            ),
+                            Container(
+                              width: 1,
+                              height: 13,
+                              margin: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              color: muted.withValues(alpha: 0.34),
+                            ),
+                            const FlutterBrandMark(size: 17),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Flutter',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.2,
+                                color: muted,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -289,37 +333,88 @@ class _ZuoyetieSplashOverlayState extends State<ZuoyetieSplashOverlay>
                               Expanded(child: SizedBox.expand(child: picture)),
                               Padding(
                                 padding: const EdgeInsets.symmetric(
-                                  vertical: 16,
-                                  horizontal: 12,
+                                  vertical: 14,
+                                  horizontal: 16,
                                 ),
                                 child: FittedBox(
                                   fit: BoxFit.scaleDown,
                                   child: DefaultTextStyle(
                                     style: const TextStyle(
                                       color: Color(0xFF172820),
-                                      fontSize: 18,
+                                      fontSize: 17,
                                       fontWeight: FontWeight.w700,
                                     ),
                                     child: Row(
+                                      key: const ValueKey(
+                                        'splash-custom-footer',
+                                      ),
                                       mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
                                       children: [
                                         Image.asset(
                                           'assets/icons/icon256.png',
-                                          width: 36,
-                                          height: 36,
+                                          width: 34,
+                                          height: 34,
                                         ),
                                         const SizedBox(width: 8),
                                         const Text('作业帖'),
-                                        const SizedBox(width: 28),
+                                        Container(
+                                          width: 1,
+                                          height: 18,
+                                          margin: const EdgeInsets.symmetric(
+                                            horizontal: 18,
+                                          ),
+                                          color: const Color(0x33172820),
+                                        ),
                                         ClipOval(
                                           child: Image.asset(
                                             'assets/icons/author_avatar.png',
-                                            width: 36,
-                                            height: 36,
+                                            width: 32,
+                                            height: 32,
                                           ),
                                         ),
                                         const SizedBox(width: 8),
                                         const Text('HidaTerm'),
+                                        Container(
+                                          width: 1,
+                                          height: 18,
+                                          margin: const EdgeInsets.symmetric(
+                                            horizontal: 18,
+                                          ),
+                                          color: const Color(0x33172820),
+                                        ),
+                                        const MortiseBrandMark(
+                                          size: 24,
+                                          isDark: false,
+                                        ),
+                                        const SizedBox(width: 7),
+                                        const Text(
+                                          'powered by Mortise',
+                                          style: TextStyle(
+                                            color: Color(0xFF2D3E36),
+                                            fontSize: 15.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        Container(
+                                          width: 1,
+                                          height: 18,
+                                          margin: const EdgeInsets.symmetric(
+                                            horizontal: 18,
+                                          ),
+                                          color: const Color(0x33172820),
+                                        ),
+                                        const FlutterBrandMark(size: 23),
+                                        const SizedBox(width: 7),
+                                        const Text(
+                                          'Flutter',
+                                          style: TextStyle(
+                                            color: Color(0xFF2D3E36),
+                                            fontSize: 15.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   ),
